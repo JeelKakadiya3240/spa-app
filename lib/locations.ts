@@ -178,7 +178,6 @@ export async function getLocationStaff(locationId: string) {
           first_name,
           last_name,
           role,
-          is_active,
           created_at
         )
       `)
@@ -202,7 +201,6 @@ export async function getLocationStaff(locationId: string) {
           first_name: assignment.user_profiles?.first_name,
           last_name: assignment.user_profiles?.last_name,
           role: assignment.user_profiles?.role,
-          is_active: assignment.user_profiles?.is_active,
           created_at: assignment.user_profiles?.created_at,
         }))
         .filter((staff) => staff.id) || []
@@ -237,6 +235,22 @@ export async function getUserLocations(userId: string) {
 
 export async function assignUserToLocation(userId: string, locationId: string, assignedBy?: string) {
   try {
+    // Check if assignment already exists
+    const { data: existing, error: checkError } = await supabaseAdmin
+      .from("user_location_assignments")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("location_id", locationId)
+      .single()
+
+    if (checkError && checkError.code !== "PGRST116") {
+      return { error: checkError.message }
+    }
+
+    if (existing) {
+      return { error: "User is already assigned to this location" }
+    }
+
     const { error } = await supabaseAdmin.from("user_location_assignments").insert({
       user_id: userId,
       location_id: locationId,
@@ -307,12 +321,11 @@ export async function getAllUsers() {
 
 export async function getUnassignedUsers() {
   try {
-    // Get users who are aestheticician or consultant but not assigned to any location
+    // Get users who are aesthetician or consultant but not assigned to any location
     const { data: profiles, error: profileError } = await supabaseAdmin
       .from("user_profiles")
-      .select("id, email, first_name, last_name, role, is_active, created_at")
+      .select("id, email, first_name, last_name, role, created_at")
       .in("role", ["aesthetician", "consultant"])
-      .eq("is_active", true)
 
     if (profileError) {
       return { error: profileError.message }

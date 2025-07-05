@@ -29,7 +29,6 @@ interface StaffMember {
   first_name: string
   last_name: string
   role: string
-  is_active: boolean
   created_at: string
 }
 
@@ -39,7 +38,6 @@ interface AvailableUser {
   first_name: string
   last_name: string
   role: string
-  is_active: boolean
   created_at: string
 }
 
