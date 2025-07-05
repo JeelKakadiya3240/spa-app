@@ -15,7 +15,8 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
-  // Allow access to public routes
+  // Always allow access to public routes (including login)
+  // Let the login page handle its own redirect logic
   if (isPublicRoute) {
     return NextResponse.next()
   }
@@ -39,16 +40,9 @@ export async function middleware(request: NextRequest) {
 
   const isProtectedRoute = protectedRoutes.some((route) => pathname.startsWith(route))
 
-  // Redirect to login if accessing protected route without auth
+  // Only redirect to login if accessing protected route without auth
   if (isProtectedRoute && (!hasAuthCookie || !hasUserIdCookie)) {
-    console.log(`Redirecting ${pathname} to login - missing auth cookies`)
     return NextResponse.redirect(new URL("/login", request.url))
-  }
-
-  // If user is authenticated but trying to access login, redirect to dashboard
-  if (pathname === "/login" && hasAuthCookie && hasUserIdCookie) {
-    console.log("Authenticated user accessing login, redirecting to dashboard")
-    return NextResponse.redirect(new URL("/dashboard", request.url))
   }
 
   return NextResponse.next()

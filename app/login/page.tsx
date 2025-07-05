@@ -12,7 +12,6 @@ import { Loader2, Eye, EyeOff, MapPin } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { getCurrentUserWithProfile } from "@/lib/user"
 import { LocationSelectorModal } from "@/components/location-selector-modal"
-import { useRouter } from "next/navigation"
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
@@ -23,14 +22,13 @@ export default function LoginPage() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true)
   const [showLocationSelector, setShowLocationSelector] = useState(false)
   const [userContext, setUserContext] = useState<any>(null)
-  const router = useRouter()
 
   useEffect(() => {
     let isMounted = true
+    let redirectTimeout: NodeJS.Timeout
 
     async function checkSession() {
       try {
-        // Clear any existing auth state first
         const {
           data: { session },
           error: sessionError,
@@ -47,31 +45,32 @@ export default function LoginPage() {
         if (session?.user && isMounted) {
           console.log("Existing session found, checking user profile...")
 
-          // Add a small delay to prevent rapid redirects
-          await new Promise((resolve) => setTimeout(resolve, 500))
-
           try {
             const result = await getCurrentUserWithProfile()
 
-            if (!result) {
-              console.log("No user profile found, staying on login")
+            if (!result && isMounted) {
+              console.log("No user profile found, clearing session")
               await supabase.auth.signOut()
-              if (isMounted) {
-                setError("No profile found. Please contact your administrator.")
-                setIsCheckingAuth(false)
-              }
+              setError("No profile found. Please contact your administrator.")
+              setIsCheckingAuth(false)
               return
             }
 
-            if (result.needsLocationSelection && isMounted) {
-              console.log("User needs location selection")
-              setUserContext(result)
-              setShowLocationSelector(true)
-              setIsCheckingAuth(false)
-            } else if (isMounted) {
-              console.log("Redirecting to dashboard...")
-              // Use router.replace to prevent back button issues
-              router.replace("/dashboard")
+            if (result && isMounted) {
+              if (result.needsLocationSelection) {
+                console.log("User needs location selection")
+                setUserContext(result)
+                setShowLocationSelector(true)
+                setIsCheckingAuth(false)
+              } else {
+                console.log("Redirecting to dashboard...")
+                // Use window.location to ensure clean redirect
+                redirectTimeout = setTimeout(() => {
+                  if (isMounted) {
+                    window.location.href = "/dashboard"
+                  }
+                }, 100)
+              }
             }
           } catch (profileError) {
             console.error("Profile check error:", profileError)
@@ -95,29 +94,13 @@ export default function LoginPage() {
 
     checkSession()
 
-    // Set up auth state listener to handle auth changes
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
-      console.log("Auth state changed:", event, session?.user?.id)
-
-      if (event === "SIGNED_OUT" && isMounted) {
-        setUserContext(null)
-        setShowLocationSelector(false)
-        setError(null)
-      }
-
-      if (event === "SIGNED_IN" && session?.user && isMounted) {
-        // Handle sign in event, but avoid duplicate processing
-        console.log("Sign in event detected")
-      }
-    })
-
     return () => {
       isMounted = false
-      subscription.unsubscribe()
+      if (redirectTimeout) {
+        clearTimeout(redirectTimeout)
+      }
     }
-  }, [router])
+  }, [])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -129,7 +112,7 @@ export default function LoginPage() {
       await supabase.auth.signOut()
 
       // Small delay to ensure clean state
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await new Promise((resolve) => setTimeout(resolve, 300))
 
       console.log("Attempting login for:", email.trim())
 
@@ -151,7 +134,7 @@ export default function LoginPage() {
 
       console.log("Login successful, checking profile...")
 
-      // Wait a moment for the session to be established
+      // Wait for the session to be established
       await new Promise((resolve) => setTimeout(resolve, 500))
 
       // Get user context to check location requirements
@@ -172,7 +155,10 @@ export default function LoginPage() {
         setShowLocationSelector(true)
       } else {
         console.log("Redirecting to dashboard...")
-        router.replace("/dashboard")
+        // Use window.location for clean redirect
+        setTimeout(() => {
+          window.location.href = "/dashboard"
+        }, 200)
       }
     } catch (err) {
       console.error("Login error:", err)
@@ -186,9 +172,10 @@ export default function LoginPage() {
     console.log("Location selected:", location.name)
     setShowLocationSelector(false)
 
-    // Small delay before redirect
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    router.replace("/dashboard")
+    // Use window.location for clean redirect
+    setTimeout(() => {
+      window.location.href = "/dashboard"
+    }, 200)
   }
 
   if (isCheckingAuth) {

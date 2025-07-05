@@ -8,7 +8,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: true,
+    detectSessionInUrl: false, // Disable URL detection to prevent conflicts
     storage: typeof window !== "undefined" ? window.localStorage : undefined,
     storageKey: "jso-spa-auth",
     flowType: "pkce",
@@ -33,8 +33,8 @@ if (typeof window !== "undefined") {
         expires.setTime(expires.getTime() + 7 * 24 * 60 * 60 * 1000) // 7 days
 
         // Set auth cookies
-        document.cookie = `jso-auth=true; expires=${expires.toUTCString()}; path=/; SameSite=Lax; Secure=${location.protocol === "https:"}`
-        document.cookie = `jso-user-id=${session.user.id}; expires=${expires.toUTCString()}; path=/; SameSite=Lax; Secure=${location.protocol === "https:"}`
+        document.cookie = `jso-auth=true; expires=${expires.toUTCString()}; path=/; SameSite=Lax`
+        document.cookie = `jso-user-id=${session.user.id}; expires=${expires.toUTCString()}; path=/; SameSite=Lax`
 
         console.log("Auth cookies set successfully")
       } catch (error) {
@@ -58,10 +58,6 @@ if (typeof window !== "undefined") {
       } finally {
         isSettingCookies = false
       }
-    }
-
-    if (event === "TOKEN_REFRESHED" && session) {
-      console.log("Token refreshed successfully")
     }
   })
 }

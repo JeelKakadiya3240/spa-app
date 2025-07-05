@@ -2,210 +2,286 @@
 
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Calendar, Users, BarChart3, TrendingUp, MapPin, Building } from "lucide-react"
-import { DashboardLayout } from "@/components/dashboard-layout"
+import { Button } from "@/components/ui/button"
+import { Calendar, Users, MapPin, TrendingUp, Clock, DollarSign, UserCheck, AlertCircle } from "lucide-react"
 import { getCurrentUserWithProfile } from "@/lib/user"
+import { DashboardLayout } from "@/components/dashboard-layout"
+import { Skeleton } from "@/components/ui/skeleton"
+
+interface DashboardStats {
+  todayAppointments: number
+  totalClients: number
+  monthlyRevenue: number
+  activeLocations: number
+}
 
 export default function DashboardPage() {
   const [userContext, setUserContext] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
+  const [stats, setStats] = useState<DashboardStats | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    loadUserContext()
+    let isMounted = true
+
+    async function loadDashboard() {
+      try {
+        console.log("Loading dashboard...")
+
+        const result = await getCurrentUserWithProfile()
+
+        if (!result && isMounted) {
+          console.log("No user context found, redirecting to login")
+          window.location.href = "/login"
+          return
+        }
+
+        if (result && isMounted) {
+          console.log("User context loaded:", result.profile.role)
+          setUserContext(result)
+
+          // Mock stats for now
+          setStats({
+            todayAppointments: 12,
+            totalClients: 245,
+            monthlyRevenue: 15420,
+            activeLocations: result.availableLocations.length,
+          })
+        }
+      } catch (err) {
+        console.error("Dashboard load error:", err)
+        if (isMounted) {
+          setError("Failed to load dashboard")
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    loadDashboard()
+
+    return () => {
+      isMounted = false
+    }
   }, [])
 
-  const loadUserContext = async () => {
-    try {
-      const result = await getCurrentUserWithProfile()
-      setUserContext(result)
-    } catch (error) {
-      console.error("Failed to load user context:", error)
-    } finally {
-      setLoading(false)
-    }
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div>
+            <Skeleton className="h-8 w-48 mb-2" />
+            <Skeleton className="h-4 w-96" />
+          </div>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <Card key={i}>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-4 w-4" />
+                </CardHeader>
+                <CardContent>
+                  <Skeleton className="h-8 w-16 mb-2" />
+                  <Skeleton className="h-3 w-32" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      </DashboardLayout>
+    )
   }
 
-  const getLocationInfo = () => {
-    if (!userContext) return null
-
-    const { profile, currentLocation, availableLocations } = userContext
-
-    if (currentLocation?.isAllLocations) {
-      return {
-        type: "System-wide View",
-        current: "All Locations",
-        total: availableLocations.length,
-        badge: "system",
-      }
-    }
-
-    if (profile.role === "admin" || profile.role === "office") {
-      return {
-        type: "All Locations Access",
-        current: currentLocation?.name || "No location selected",
-        total: availableLocations.length,
-        badge: "admin",
-      }
-    } else {
-      return {
-        type: "Assigned Location",
-        current: currentLocation?.name || "No location assigned",
-        total: availableLocations.length,
-        badge: "staff",
-      }
-    }
+  if (error) {
+    return (
+      <DashboardLayout>
+        <div className="flex items-center justify-center min-h-[400px]">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-red-600">
+                <AlertCircle className="h-5 w-5" />
+                Error Loading Dashboard
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-gray-600 mb-4">{error}</p>
+              <Button onClick={() => window.location.reload()} className="w-full">
+                Retry
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </DashboardLayout>
+    )
   }
+
+  if (!userContext) {
+    return null
+  }
+
+  const { profile, currentLocation } = userContext
 
   return (
-    <DashboardLayout currentPath="/dashboard">
-      <div className="p-6">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
-          <p className="text-gray-600">Welcome to your JSO Spa dashboard</p>
-
-          {/* Location Context Info */}
-          {!loading && userContext && (
-            <div className="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <Building className="h-5 w-5 text-blue-600" />
-                  <div>
-                    <p className="font-medium text-blue-900">{getLocationInfo()?.current}</p>
-                    <p className="text-sm text-blue-700">
-                      {getLocationInfo()?.type} • {getLocationInfo()?.total} location(s) available
-                    </p>
-                  </div>
-                </div>
-                <Badge
-                  variant={
-                    getLocationInfo()?.badge === "admin"
-                      ? "destructive"
-                      : getLocationInfo()?.badge === "system"
-                        ? "default"
-                        : "secondary"
-                  }
-                >
-                  {userContext.profile.role.charAt(0).toUpperCase() + userContext.profile.role.slice(1)}
-                </Badge>
-              </div>
-            </div>
-          )}
+    <DashboardLayout>
+      <div className="space-y-6">
+        {/* Header */}
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Welcome back, {profile.first_name}!</h1>
+          <p className="text-muted-foreground">
+            Here's what's happening at{" "}
+            {currentLocation?.isAllLocations ? "all locations" : currentLocation?.name || "your location"} today.
+          </p>
         </div>
 
-        {/* Quick Stats */}
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 mb-8">
+        {/* Stats Cards */}
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-600">Today's Appointments</p>
-                  <p className="text-2xl font-bold text-gray-900">12</p>
-                </div>
-                <Calendar className="h-8 w-8 text-blue-600" />
-              </div>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Today's Appointments</CardTitle>
+              <Calendar className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{stats?.todayAppointments || 0}</div>
+              <p className="text-xs text-muted-foreground">+2 from yesterday</p>
             </CardContent>
           </Card>
 
           <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-600">Active Clients</p>
-                  <p className="text-2xl font-bold text-gray-900">248</p>
-                </div>
-                <Users className="h-8 w-8 text-green-600" />
-              </div>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Total Clients</CardTitle>
+              <Users className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{stats?.totalClients || 0}</div>
+              <p className="text-xs text-muted-foreground">+12 this month</p>
             </CardContent>
           </Card>
 
           <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-600">This Month</p>
-                  <p className="text-2xl font-bold text-gray-900">$12,450</p>
-                </div>
-                <TrendingUp className="h-8 w-8 text-purple-600" />
-              </div>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Monthly Revenue</CardTitle>
+              <DollarSign className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">${stats?.monthlyRevenue?.toLocaleString() || 0}</div>
+              <p className="text-xs text-muted-foreground">+8% from last month</p>
             </CardContent>
           </Card>
 
           <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-600">Current Location</p>
-                  <p className="text-lg font-bold text-gray-900">
-                    {userContext?.currentLocation?.name || "Loading..."}
-                  </p>
-                </div>
-                <MapPin className="h-8 w-8 text-orange-600" />
-              </div>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Active Locations</CardTitle>
+              <MapPin className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{stats?.activeLocations || 0}</div>
+              <p className="text-xs text-muted-foreground">All operational</p>
             </CardContent>
           </Card>
         </div>
 
-        {/* Main Content */}
-        <div className="grid gap-6 lg:grid-cols-2">
+        {/* Quick Actions */}
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           <Card>
             <CardHeader>
-              <CardTitle>Recent Activity</CardTitle>
-              <CardDescription>Latest updates and activities for your current location</CardDescription>
+              <CardTitle className="flex items-center gap-2">
+                <UserCheck className="h-5 w-5" />
+                Quick Actions
+              </CardTitle>
+              <CardDescription>Common tasks for your role</CardDescription>
             </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div className="flex items-center space-x-3">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium">New appointment scheduled</p>
-                    <p className="text-xs text-gray-500">Sarah Johnson - 2:00 PM today</p>
-                  </div>
-                </div>
-                <div className="flex items-center space-x-3">
-                  <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium">Treatment completed</p>
-                    <p className="text-xs text-gray-500">Michael Brown - Facial treatment</p>
-                  </div>
-                </div>
-                <div className="flex items-center space-x-3">
-                  <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium">Consultation pending</p>
-                    <p className="text-xs text-gray-500">Emma Davis - Awaiting review</p>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Quick Actions</CardTitle>
-              <CardDescription>Frequently used actions for your current location</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-3">
-                <Button variant="outline" className="justify-start bg-transparent">
-                  <Calendar className="h-4 w-4 mr-2" />
-                  Schedule New Appointment
-                </Button>
-                <Button variant="outline" className="justify-start bg-transparent">
-                  <Users className="h-4 w-4 mr-2" />
-                  Add New Client
-                </Button>
-                <Button variant="outline" className="justify-start bg-transparent">
-                  <BarChart3 className="h-4 w-4 mr-2" />
-                  View Reports
-                </Button>
-                {(userContext?.profile.role === "admin" || userContext?.profile.role === "office") && (
-                  <Button variant="outline" className="justify-start bg-transparent">
-                    <Building className="h-4 w-4 mr-2" />
-                    Manage Locations
+            <CardContent className="space-y-2">
+              {profile.role === "admin" && (
+                <>
+                  <Button variant="outline" className="w-full justify-start bg-transparent" asChild>
+                    <a href="/users">
+                      <Users className="mr-2 h-4 w-4" />
+                      Manage Users
+                    </a>
                   </Button>
-                )}
+                  <Button variant="outline" className="w-full justify-start bg-transparent" asChild>
+                    <a href="/locations">
+                      <MapPin className="mr-2 h-4 w-4" />
+                      Manage Locations
+                    </a>
+                  </Button>
+                </>
+              )}
+              <Button variant="outline" className="w-full justify-start bg-transparent" asChild>
+                <a href="/first-visit">
+                  <UserCheck className="mr-2 h-4 w-4" />
+                  New Client Form
+                </a>
+              </Button>
+              <Button variant="outline" className="w-full justify-start bg-transparent" asChild>
+                <a href="/appointments">
+                  <Calendar className="mr-2 h-4 w-4" />
+                  View Appointments
+                </a>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Clock className="h-5 w-5" />
+                Recent Activity
+              </CardTitle>
+              <CardDescription>Latest updates and changes</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                  <div className="text-sm">
+                    <p className="font-medium">New client registered</p>
+                    <p className="text-muted-foreground">2 minutes ago</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
+                  <div className="text-sm">
+                    <p className="font-medium">Appointment scheduled</p>
+                    <p className="text-muted-foreground">15 minutes ago</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
+                  <div className="text-sm">
+                    <p className="font-medium">Treatment completed</p>
+                    <p className="text-muted-foreground">1 hour ago</p>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <TrendingUp className="h-5 w-5" />
+                Performance
+              </CardTitle>
+              <CardDescription>Your current status</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">Role</span>
+                  <Badge variant="secondary">{profile.role}</Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">Location Access</span>
+                  <Badge variant="outline">{currentLocation?.isAllLocations ? "All" : "Single"}</Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">Status</span>
+                  <Badge variant="default">Active</Badge>
+                </div>
               </div>
             </CardContent>
           </Card>
