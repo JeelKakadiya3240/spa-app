@@ -19,35 +19,23 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Plus, Search, Edit, Trash2, Clock, DollarSign, X } from "lucide-react"
-import { supabase } from "@/lib/supabase"
-import { getActiveCategories, type TreatmentCategory } from "@/lib/categories"
 import { useToast } from "@/hooks/use-toast"
-
-interface Treatment {
-  id: string
-  name: string
-  description: string | null
-  duration: number
-  price: number
-  treatment_categories: string | null
-  location_id: string | null
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
-interface TreatmentAddon {
-  id: string
-  name: string
-  description: string | null
-  duration: number
-  price: number
-  treatment_categories: string | null
-  location_id: string | null
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
+import {
+  getTreatments,
+  getTreatmentAddons,
+  createTreatment,
+  createTreatmentAddon,
+  updateTreatment,
+  updateTreatmentAddon,
+  deleteTreatment,
+  deleteTreatmentAddon,
+  type Treatment,
+  type TreatmentAddon,
+  type CreateTreatmentData,
+  type CreateAddonData,
+} from "@/lib/treatments"
+import { getCategories, type TreatmentCategory } from "@/lib/categories"
+import { supabase } from "@/lib/supabase"
 
 interface Location {
   id: string
@@ -98,7 +86,7 @@ export default function TreatmentsPage() {
       setLoading(true)
 
       // Load categories
-      const categoriesData = await getActiveCategories()
+      const categoriesData = await getCategories(true)
       setCategories(categoriesData)
 
       // Load locations
@@ -111,18 +99,12 @@ export default function TreatmentsPage() {
       setLocations(locationsData || [])
 
       // Load treatments
-      const { data: treatmentsData } = await supabase.from("treatments").select("*").eq("is_active", true).order("name")
-
-      setTreatments(treatmentsData || [])
+      const treatmentsData = await getTreatments({ isActive: true })
+      setTreatments(treatmentsData)
 
       // Load add-ons
-      const { data: addonsData } = await supabase
-        .from("treatment_addons")
-        .select("*")
-        .eq("is_active", true)
-        .order("name")
-
-      setAddons(addonsData || [])
+      const addonsData = await getTreatmentAddons({ isActive: true })
+      setAddons(addonsData)
     } catch (error) {
       console.error("Error loading data:", error)
       toast({
@@ -182,23 +164,18 @@ export default function TreatmentsPage() {
 
   const handleCreateTreatment = async () => {
     try {
-      const { data, error } = await supabase
-        .from("treatments")
-        .insert({
-          name: treatmentForm.name,
-          description: treatmentForm.description || null,
-          duration: Number.parseInt(treatmentForm.duration),
-          price: Number.parseFloat(treatmentForm.price),
-          treatment_categories: treatmentForm.treatment_categories || null,
-          location_id: treatmentForm.location_id || null,
-          is_active: true,
-        })
-        .select()
-        .single()
+      const treatmentData: CreateTreatmentData = {
+        name: treatmentForm.name,
+        description: treatmentForm.description || undefined,
+        duration: Number.parseInt(treatmentForm.duration),
+        price: Number.parseFloat(treatmentForm.price),
+        treatment_categories: treatmentForm.treatment_categories || undefined,
+        location_id: treatmentForm.location_id || undefined,
+      }
 
-      if (error) throw error
+      const newTreatment = await createTreatment(treatmentData)
+      setTreatments([...treatments, newTreatment])
 
-      setTreatments([...treatments, data])
       setTreatmentForm({
         name: "",
         description: "",
@@ -217,7 +194,7 @@ export default function TreatmentsPage() {
       console.error("Error creating treatment:", error)
       toast({
         title: "Error",
-        description: "Failed to create treatment",
+        description: error instanceof Error ? error.message : "Failed to create treatment",
         variant: "destructive",
       })
     }
@@ -227,24 +204,16 @@ export default function TreatmentsPage() {
     if (!editingTreatment) return
 
     try {
-      const { data, error } = await supabase
-        .from("treatments")
-        .update({
-          name: treatmentForm.name,
-          description: treatmentForm.description || null,
-          duration: Number.parseInt(treatmentForm.duration),
-          price: Number.parseFloat(treatmentForm.price),
-          treatment_categories: treatmentForm.treatment_categories || null,
-          location_id: treatmentForm.location_id || null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", editingTreatment.id)
-        .select()
-        .single()
+      const updatedTreatment = await updateTreatment(editingTreatment.id, {
+        name: treatmentForm.name,
+        description: treatmentForm.description || undefined,
+        duration: Number.parseInt(treatmentForm.duration),
+        price: Number.parseFloat(treatmentForm.price),
+        treatment_categories: treatmentForm.treatment_categories || undefined,
+        location_id: treatmentForm.location_id || undefined,
+      })
 
-      if (error) throw error
-
-      setTreatments(treatments.map((t) => (t.id === editingTreatment.id ? data : t)))
+      setTreatments(treatments.map((t) => (t.id === editingTreatment.id ? updatedTreatment : t)))
       setEditingTreatment(null)
       setTreatmentForm({
         name: "",
@@ -263,7 +232,7 @@ export default function TreatmentsPage() {
       console.error("Error updating treatment:", error)
       toast({
         title: "Error",
-        description: "Failed to update treatment",
+        description: error instanceof Error ? error.message : "Failed to update treatment",
         variant: "destructive",
       })
     }
@@ -271,10 +240,7 @@ export default function TreatmentsPage() {
 
   const handleDeleteTreatment = async (id: string) => {
     try {
-      const { error } = await supabase.from("treatments").update({ is_active: false }).eq("id", id)
-
-      if (error) throw error
-
+      await deleteTreatment(id)
       setTreatments(treatments.filter((t) => t.id !== id))
 
       toast({
@@ -285,7 +251,7 @@ export default function TreatmentsPage() {
       console.error("Error deleting treatment:", error)
       toast({
         title: "Error",
-        description: "Failed to delete treatment",
+        description: error instanceof Error ? error.message : "Failed to delete treatment",
         variant: "destructive",
       })
     }
@@ -293,23 +259,18 @@ export default function TreatmentsPage() {
 
   const handleCreateAddon = async () => {
     try {
-      const { data, error } = await supabase
-        .from("treatment_addons")
-        .insert({
-          name: addonForm.name,
-          description: addonForm.description || null,
-          duration: Number.parseInt(addonForm.duration),
-          price: Number.parseFloat(addonForm.price),
-          treatment_categories: addonForm.treatment_categories || null,
-          location_id: addonForm.location_id || null,
-          is_active: true,
-        })
-        .select()
-        .single()
+      const addonData: CreateAddonData = {
+        name: addonForm.name,
+        description: addonForm.description || undefined,
+        duration: Number.parseInt(addonForm.duration),
+        price: Number.parseFloat(addonForm.price),
+        treatment_categories: addonForm.treatment_categories || undefined,
+        location_id: addonForm.location_id || undefined,
+      }
 
-      if (error) throw error
+      const newAddon = await createTreatmentAddon(addonData)
+      setAddons([...addons, newAddon])
 
-      setAddons([...addons, data])
       setAddonForm({
         name: "",
         description: "",
@@ -328,7 +289,7 @@ export default function TreatmentsPage() {
       console.error("Error creating add-on:", error)
       toast({
         title: "Error",
-        description: "Failed to create add-on",
+        description: error instanceof Error ? error.message : "Failed to create add-on",
         variant: "destructive",
       })
     }
@@ -338,24 +299,16 @@ export default function TreatmentsPage() {
     if (!editingAddon) return
 
     try {
-      const { data, error } = await supabase
-        .from("treatment_addons")
-        .update({
-          name: addonForm.name,
-          description: addonForm.description || null,
-          duration: Number.parseInt(addonForm.duration),
-          price: Number.parseFloat(addonForm.price),
-          treatment_categories: addonForm.treatment_categories || null,
-          location_id: addonForm.location_id || null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", editingAddon.id)
-        .select()
-        .single()
+      const updatedAddon = await updateTreatmentAddon(editingAddon.id, {
+        name: addonForm.name,
+        description: addonForm.description || undefined,
+        duration: Number.parseInt(addonForm.duration),
+        price: Number.parseFloat(addonForm.price),
+        treatment_categories: addonForm.treatment_categories || undefined,
+        location_id: addonForm.location_id || undefined,
+      })
 
-      if (error) throw error
-
-      setAddons(addons.map((a) => (a.id === editingAddon.id ? data : a)))
+      setAddons(addons.map((a) => (a.id === editingAddon.id ? updatedAddon : a)))
       setEditingAddon(null)
       setAddonForm({
         name: "",
@@ -374,7 +327,7 @@ export default function TreatmentsPage() {
       console.error("Error updating add-on:", error)
       toast({
         title: "Error",
-        description: "Failed to update add-on",
+        description: error instanceof Error ? error.message : "Failed to update add-on",
         variant: "destructive",
       })
     }
@@ -382,10 +335,7 @@ export default function TreatmentsPage() {
 
   const handleDeleteAddon = async (id: string) => {
     try {
-      const { error } = await supabase.from("treatment_addons").update({ is_active: false }).eq("id", id)
-
-      if (error) throw error
-
+      await deleteTreatmentAddon(id)
       setAddons(addons.filter((a) => a.id !== id))
 
       toast({
@@ -396,7 +346,7 @@ export default function TreatmentsPage() {
       console.error("Error deleting add-on:", error)
       toast({
         title: "Error",
-        description: "Failed to delete add-on",
+        description: error instanceof Error ? error.message : "Failed to delete add-on",
         variant: "destructive",
       })
     }
