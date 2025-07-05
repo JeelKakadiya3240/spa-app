@@ -110,17 +110,27 @@ export async function getAllLocations() {
       return { error: locationsError.message }
     }
 
-    // Get staff count for each location
+    // Get staff count for each location using a more reliable method
     const locationsWithStats = await Promise.all(
       (locations || []).map(async (location) => {
-        const { data: assignments, error: assignmentError } = await supabaseAdmin
-          .from("user_location_assignments")
-          .select("id")
-          .eq("location_id", location.id)
+        try {
+          const { data: assignments, error: assignmentError } = await supabaseAdmin
+            .from("user_location_assignments")
+            .select("user_id")
+            .eq("location_id", location.id)
 
-        return {
-          ...location,
-          staff_count: assignmentError ? 0 : assignments?.length || 0,
+          const staffCount = assignmentError ? 0 : assignments?.length || 0
+
+          return {
+            ...location,
+            staff_count: staffCount,
+          }
+        } catch (error) {
+          console.error(`Error getting staff count for location ${location.id}:`, error)
+          return {
+            ...location,
+            staff_count: 0,
+          }
         }
       }),
     )
@@ -201,10 +211,27 @@ export async function deactivateLocation(locationId: string) {
 
 export async function getLocationStaff(locationId: string) {
   try {
-    console.log("Getting staff for location:", locationId)
+    console.log("=== getLocationStaff called ===")
+    console.log("Location ID:", locationId)
 
-    // Use a more explicit query to ensure we get the data
-    const { data: assignments, error } = await supabaseAdmin
+    // First, verify the location exists
+    const { data: location, error: locationError } = await supabaseAdmin
+      .from("locations")
+      .select("id, name")
+      .eq("id", locationId)
+      .single()
+
+    if (locationError) {
+      console.error("Location verification error:", locationError)
+      return { error: `Location not found: ${locationError.message}` }
+    }
+
+    console.log("Location found:", location)
+
+    // Try multiple query approaches to ensure we get the data
+
+    // Approach 1: Direct join with explicit column selection
+    const { data: assignments1, error: error1 } = await supabaseAdmin
       .from("user_location_assignments")
       .select(`
         user_id,
@@ -224,24 +251,72 @@ export async function getLocationStaff(locationId: string) {
       .eq("location_id", locationId)
       .order("assigned_at", { ascending: false })
 
-    if (error) {
-      console.error("Get location staff error:", error)
-      return { error: error.message }
+    console.log("Approach 1 - Direct join result:", { data: assignments1, error: error1 })
+
+    // Approach 2: Separate queries if the join fails
+    let assignments2 = null
+    let error2 = null
+
+    if (error1 || !assignments1 || assignments1.length === 0) {
+      console.log("Trying approach 2 - separate queries")
+
+      const { data: assignmentData, error: assignmentError } = await supabaseAdmin
+        .from("user_location_assignments")
+        .select("*")
+        .eq("location_id", locationId)
+        .order("assigned_at", { ascending: false })
+
+      if (assignmentError) {
+        error2 = assignmentError
+        console.error("Assignment query error:", assignmentError)
+      } else if (assignmentData && assignmentData.length > 0) {
+        const userIds = assignmentData.map((a) => a.user_id)
+
+        const { data: userData, error: userError } = await supabaseAdmin
+          .from("user_profiles")
+          .select("*")
+          .in("id", userIds)
+
+        if (userError) {
+          error2 = userError
+          console.error("User query error:", userError)
+        } else {
+          // Combine the data manually
+          assignments2 = assignmentData
+            .map((assignment) => {
+              const userProfile = userData?.find((user) => user.id === assignment.user_id)
+              return {
+                ...assignment,
+                user_profiles: userProfile,
+              }
+            })
+            .filter((a) => a.user_profiles)
+        }
+      }
     }
 
-    console.log("Raw assignments data:", assignments)
+    console.log("Approach 2 result:", { data: assignments2, error: error2 })
+
+    // Use whichever approach worked
+    const assignments = assignments1 && assignments1.length > 0 ? assignments1 : assignments2
+    const finalError = error1 && error2 ? error1 : null
+
+    if (finalError && (!assignments || assignments.length === 0)) {
+      console.error("Both approaches failed:", { error1, error2 })
+      return { error: `Failed to fetch staff: ${finalError.message}` }
+    }
+
+    console.log("Final assignments data:", JSON.stringify(assignments, null, 2))
 
     // Transform the data to flatten the user profile information
-    const staff: StaffMember[] =
-      assignments
-        ?.map((assignment) => {
-          const userProfile = assignment.user_profiles
-          if (!userProfile) {
-            console.warn("Assignment without user profile:", assignment)
-            return null
-          }
+    const staff: StaffMember[] = []
 
-          return {
+    if (assignments && assignments.length > 0) {
+      for (const assignment of assignments) {
+        const userProfile = assignment.user_profiles
+
+        if (userProfile) {
+          const staffMember: StaffMember = {
             id: userProfile.id,
             user_id: assignment.user_id,
             location_id: assignment.location_id,
@@ -251,13 +326,18 @@ export async function getLocationStaff(locationId: string) {
             first_name: userProfile.first_name,
             last_name: userProfile.last_name,
             role: userProfile.role,
-            is_active: userProfile.is_active,
+            is_active: userProfile.is_active ?? true, // Default to true if undefined
             created_at: userProfile.created_at,
           }
-        })
-        .filter((staff): staff is StaffMember => staff !== null) || []
+          staff.push(staffMember)
+        } else {
+          console.warn("Assignment without user profile:", assignment)
+        }
+      }
+    }
 
-    console.log("Processed staff data:", staff)
+    console.log("Processed staff data:", JSON.stringify(staff, null, 2))
+    console.log("Staff count:", staff.length)
 
     return { success: true, staff }
   } catch (error) {
@@ -292,7 +372,49 @@ export async function getUserLocations(userId: string) {
 
 export async function assignUserToLocation(userId: string, locationId: string, assignedBy?: string) {
   try {
-    console.log("Assigning user to location:", { userId, locationId, assignedBy })
+    console.log("=== assignUserToLocation called ===")
+    console.log("User ID:", userId)
+    console.log("Location ID:", locationId)
+    console.log("Assigned by:", assignedBy)
+
+    // Verify user exists and is eligible
+    const { data: user, error: userError } = await supabaseAdmin
+      .from("user_profiles")
+      .select("id, email, first_name, last_name, role, is_active")
+      .eq("id", userId)
+      .single()
+
+    if (userError) {
+      console.error("User verification error:", userError)
+      return { error: `User not found: ${userError.message}` }
+    }
+
+    // Default is_active to true if it's undefined (for backward compatibility)
+    const isUserActive = user.is_active ?? true
+
+    if (!isUserActive) {
+      return { error: "Cannot assign inactive user to location" }
+    }
+
+    console.log("User found:", user)
+
+    // Verify location exists
+    const { data: location, error: locationError } = await supabaseAdmin
+      .from("locations")
+      .select("id, name, is_active")
+      .eq("id", locationId)
+      .single()
+
+    if (locationError) {
+      console.error("Location verification error:", locationError)
+      return { error: `Location not found: ${locationError.message}` }
+    }
+
+    if (!location.is_active) {
+      return { error: "Cannot assign user to inactive location" }
+    }
+
+    console.log("Location found:", location)
 
     // Check if assignment already exists
     const { data: existing, error: checkError } = await supabaseAdmin
@@ -311,6 +433,7 @@ export async function assignUserToLocation(userId: string, locationId: string, a
       return { error: "User is already assigned to this location" }
     }
 
+    // Create the assignment
     const { data, error } = await supabaseAdmin
       .from("user_location_assignments")
       .insert({
@@ -326,7 +449,7 @@ export async function assignUserToLocation(userId: string, locationId: string, a
       return { error: error.message }
     }
 
-    console.log("Assignment created:", data)
+    console.log("Assignment created successfully:", data)
     return { success: true }
   } catch (error) {
     console.error("Assign user to location exception:", error)
@@ -336,7 +459,9 @@ export async function assignUserToLocation(userId: string, locationId: string, a
 
 export async function removeUserFromLocation(userId: string, locationId: string) {
   try {
-    console.log("Removing user from location:", { userId, locationId })
+    console.log("=== removeUserFromLocation called ===")
+    console.log("User ID:", userId)
+    console.log("Location ID:", locationId)
 
     const { error } = await supabaseAdmin
       .from("user_location_assignments")
@@ -349,6 +474,7 @@ export async function removeUserFromLocation(userId: string, locationId: string)
       return { error: error.message }
     }
 
+    console.log("User removed from location successfully")
     return { success: true }
   } catch (error) {
     console.error("Remove user from location exception:", error)
@@ -396,21 +522,23 @@ export async function getAllUsers() {
 
 export async function getUnassignedUsers() {
   try {
-    console.log("Getting unassigned users...")
+    console.log("=== getUnassignedUsers called ===")
 
-    // Get all users who are aesthetician or consultant
+    // Get all users who are aesthetician or consultant and active
     const { data: profiles, error: profileError } = await supabaseAdmin
       .from("user_profiles")
       .select("id, email, first_name, last_name, role, created_at, is_active")
       .in("role", ["aesthetician", "consultant"])
-      .eq("is_active", true)
 
     if (profileError) {
       console.error("Get profiles error:", profileError)
       return { error: profileError.message }
     }
 
-    console.log("All aestheticians and consultants:", profiles)
+    // Filter for active users (default to true if is_active is undefined)
+    const activeProfiles = profiles?.filter((user) => user.is_active ?? true) || []
+
+    console.log("All eligible users:", activeProfiles)
 
     // Get all user assignments
     const { data: assignments, error: assignmentError } = await supabaseAdmin
@@ -425,7 +553,7 @@ export async function getUnassignedUsers() {
     console.log("All assignments:", assignments)
 
     const assignedUserIds = assignments?.map((a) => a.user_id) || []
-    const unassignedUsers = profiles?.filter((user) => !assignedUserIds.includes(user.id)) || []
+    const unassignedUsers = activeProfiles?.filter((user) => !assignedUserIds.includes(user.id)) || []
 
     console.log("Assigned user IDs:", assignedUserIds)
     console.log("Unassigned users:", unassignedUsers)
@@ -502,7 +630,55 @@ export async function debugLocationStaff(locationId: string) {
     console.log("Joined data:", joinedData)
     if (joinError) console.log("Join error:", joinError)
 
-    return { success: true, debug: { location, assignments, profiles, joinedData } }
+    // Test the exact query used in getLocationStaff
+    const { data: testQuery, error: testError } = await supabaseAdmin
+      .from("user_location_assignments")
+      .select(`
+        user_id,
+        location_id,
+        assigned_at,
+        assigned_by,
+        user_profiles!inner (
+          id,
+          email,
+          first_name,
+          last_name,
+          role,
+          created_at,
+          is_active
+        )
+      `)
+      .eq("location_id", locationId)
+      .order("assigned_at", { ascending: false })
+
+    console.log("Test query result:", testQuery)
+    if (testError) console.log("Test query error:", testError)
+
+    // Test alternative query without inner join
+    const { data: altQuery, error: altError } = await supabaseAdmin
+      .from("user_location_assignments")
+      .select(`
+        user_id,
+        location_id,
+        assigned_at,
+        assigned_by,
+        user_profiles (
+          id,
+          email,
+          first_name,
+          last_name,
+          role,
+          created_at,
+          is_active
+        )
+      `)
+      .eq("location_id", locationId)
+      .order("assigned_at", { ascending: false })
+
+    console.log("Alternative query result:", altQuery)
+    if (altError) console.log("Alternative query error:", altError)
+
+    return { success: true, debug: { location, assignments, profiles, joinedData, testQuery, altQuery } }
   } catch (error) {
     console.error("Debug exception:", error)
     return { error: "Debug failed" }

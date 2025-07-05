@@ -1,129 +1,144 @@
--- Diagnostic script to troubleshoot staff assignment issues
--- Run this to understand the current state of the database
+-- Comprehensive diagnostic script for staff assignment issues
+-- This script will help identify problems with staff assignments and data retrieval
 
-BEGIN;
-
--- Check if required tables exist
-SELECT 'Table Existence Check' as check_type;
-SELECT 
-    table_name,
-    CASE WHEN table_name IS NOT NULL THEN 'EXISTS' ELSE 'MISSING' END as status
-FROM information_schema.tables 
-WHERE table_name IN ('user_profiles', 'locations', 'user_location_assignments')
-ORDER BY table_name;
-
--- Check user_profiles structure
-SELECT 'User Profiles Structure' as check_type;
-SELECT 
-    column_name,
-    data_type,
-    is_nullable,
-    column_default
+-- Check the structure of key tables
+SELECT 'user_profiles table structure' as check_type;
+SELECT column_name, data_type, is_nullable, column_default
 FROM information_schema.columns 
 WHERE table_name = 'user_profiles' 
 ORDER BY ordinal_position;
 
--- Check locations structure  
-SELECT 'Locations Structure' as check_type;
-SELECT 
-    column_name,
-    data_type,
-    is_nullable,
-    column_default
-FROM information_schema.columns 
-WHERE table_name = 'locations' 
-ORDER BY ordinal_position;
-
--- Check user_location_assignments structure
-SELECT 'User Location Assignments Structure' as check_type;
-SELECT 
-    column_name,
-    data_type,
-    is_nullable,
-    column_default
+SELECT 'user_location_assignments table structure' as check_type;
+SELECT column_name, data_type, is_nullable, column_default
 FROM information_schema.columns 
 WHERE table_name = 'user_location_assignments' 
 ORDER BY ordinal_position;
 
--- Check data counts
-SELECT 'Data Counts' as check_type;
-SELECT 
-    'user_profiles' as table_name,
-    COUNT(*) as total_count,
-    COUNT(*) FILTER (WHERE role IN ('aesthetician', 'consultant')) as staff_count,
-    COUNT(*) FILTER (WHERE is_active = true) as active_count
-FROM user_profiles
-UNION ALL
-SELECT 
-    'locations' as table_name,
-    COUNT(*) as total_count,
-    COUNT(*) FILTER (WHERE is_active = true) as active_count,
-    NULL as staff_count
-FROM locations
-UNION ALL
-SELECT 
-    'user_location_assignments' as table_name,
-    COUNT(*) as total_count,
-    COUNT(DISTINCT user_id) as unique_users,
-    COUNT(DISTINCT location_id) as unique_locations
+SELECT 'locations table structure' as check_type;
+SELECT column_name, data_type, is_nullable, column_default
+FROM information_schema.columns 
+WHERE table_name = 'locations' 
+ORDER BY ordinal_position;
+
+-- Check current data in tables
+SELECT 'Total users by role' as check_type;
+SELECT role, COUNT(*) as count, 
+       COUNT(CASE WHEN is_active = true THEN 1 END) as active_count
+FROM user_profiles 
+GROUP BY role 
+ORDER BY role;
+
+SELECT 'Total locations' as check_type;
+SELECT COUNT(*) as total_locations,
+       COUNT(CASE WHEN is_active = true THEN 1 END) as active_locations
+FROM locations;
+
+SELECT 'Total assignments' as check_type;
+SELECT COUNT(*) as total_assignments
 FROM user_location_assignments;
 
--- Check specific staff assignments
-SELECT 'Current Staff Assignments' as check_type;
-SELECT 
-    l.name as location_name,
-    up.first_name,
-    up.last_name,
-    up.email,
-    up.role,
-    up.is_active,
-    ula.assigned_at
+-- Check assignments by location
+SELECT 'Assignments by location' as check_type;
+SELECT l.name as location_name, 
+       l.id as location_id,
+       COUNT(ula.user_id) as staff_count
+FROM locations l
+LEFT JOIN user_location_assignments ula ON l.id = ula.location_id
+WHERE l.is_active = true
+GROUP BY l.id, l.name
+ORDER BY l.name;
+
+-- Check detailed assignment data
+SELECT 'Detailed assignment data' as check_type;
+SELECT l.name as location_name,
+       up.first_name,
+       up.last_name,
+       up.email,
+       up.role,
+       up.is_active as user_active,
+       ula.assigned_at
 FROM user_location_assignments ula
-JOIN locations l ON l.id = ula.location_id
-JOIN user_profiles up ON up.id = ula.user_id
+JOIN locations l ON ula.location_id = l.id
+JOIN user_profiles up ON ula.user_id = up.id
 ORDER BY l.name, up.last_name;
 
--- Check unassigned staff
-SELECT 'Unassigned Staff' as check_type;
-SELECT 
-    up.first_name,
-    up.last_name,
-    up.email,
-    up.role,
-    up.is_active
-FROM user_profiles up
-WHERE up.role IN ('aesthetician', 'consultant')
-AND up.id NOT IN (SELECT user_id FROM user_location_assignments)
-ORDER BY up.last_name;
-
 -- Check for potential issues
-SELECT 'Potential Issues' as check_type;
+SELECT 'Potential issues' as check_type;
 SELECT 
-    'Inactive users with assignments' as issue_type,
-    COUNT(*) as count
-FROM user_profiles up
-JOIN user_location_assignments ula ON up.id = ula.user_id
+  'Inactive users with assignments' as issue_type,
+  COUNT(*) as count
+FROM user_location_assignments ula
+JOIN user_profiles up ON ula.user_id = up.id
 WHERE up.is_active = false
+
 UNION ALL
+
 SELECT 
-    'Assignments to inactive locations' as issue_type,
-    COUNT(*) as count
-FROM locations l
-JOIN user_location_assignments ula ON l.id = ula.location_id
+  'Assignments to inactive locations' as issue_type,
+  COUNT(*) as count
+FROM user_location_assignments ula
+JOIN locations l ON ula.location_id = l.id
 WHERE l.is_active = false
+
 UNION ALL
+
 SELECT 
-    'Orphaned assignments (no user)' as issue_type,
-    COUNT(*) as count
+  'Orphaned assignments (no user)' as issue_type,
+  COUNT(*) as count
 FROM user_location_assignments ula
-LEFT JOIN user_profiles up ON up.id = ula.user_id
+LEFT JOIN user_profiles up ON ula.user_id = up.id
 WHERE up.id IS NULL
+
 UNION ALL
+
 SELECT 
-    'Orphaned assignments (no location)' as issue_type,
-    COUNT(*) as count
+  'Orphaned assignments (no location)' as issue_type,
+  COUNT(*) as count
 FROM user_location_assignments ula
-LEFT JOIN locations l ON l.id = ula.location_id
+LEFT JOIN locations l ON ula.location_id = l.id
 WHERE l.id IS NULL;
 
-COMMIT;
+-- Test the exact query used by the application
+SELECT 'Application query test' as check_type;
+SELECT 
+  ula.user_id,
+  ula.location_id,
+  ula.assigned_at,
+  ula.assigned_by,
+  up.id,
+  up.email,
+  up.first_name,
+  up.last_name,
+  up.role,
+  up.created_at,
+  up.is_active
+FROM user_location_assignments ula
+JOIN user_profiles up ON ula.user_id = up.id
+WHERE ula.location_id IN (
+  SELECT id FROM locations WHERE name LIKE '%Summerlin%'
+)
+ORDER BY ula.assigned_at DESC;
+
+-- Test the inner join query that should work
+SELECT 'Inner join test' as check_type;
+SELECT 
+  ula.user_id,
+  ula.location_id,
+  ula.assigned_at,
+  ula.assigned_by,
+  up.id as profile_id,
+  up.email,
+  up.first_name,
+  up.last_name,
+  up.role,
+  up.is_active
+FROM user_location_assignments ula
+INNER JOIN user_profiles up ON ula.user_id = up.id
+ORDER BY ula.assigned_at DESC;
+
+-- Check if there are any RLS policies blocking the queries
+SELECT 'RLS policies check' as check_type;
+SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual
+FROM pg_policies 
+WHERE tablename IN ('user_profiles', 'user_location_assignments', 'locations')
+ORDER BY tablename, policyname;

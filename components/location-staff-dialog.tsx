@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Users, Plus, X, Loader2, RefreshCw } from "lucide-react"
+import { Users, Plus, X, Loader2, RefreshCw, Bug } from "lucide-react"
 import {
   getLocationStaff,
   assignUserToLocation,
@@ -37,9 +37,11 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
   const [initialLoading, setInitialLoading] = useState(false)
   const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null)
   const [debugMode, setDebugMode] = useState(false)
+  const [debugInfo, setDebugInfo] = useState<any>(null)
 
   useEffect(() => {
     if (open) {
+      console.log("Dialog opened for location:", location)
       loadData()
     } else {
       // Reset state when dialog closes
@@ -48,14 +50,16 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
       setSelectedUserId("")
       setMessage(null)
       setDebugMode(false)
+      setDebugInfo(null)
     }
-  }, [open, location.id])
+  }, [open]) // Removed location.id from the dependency array
 
   const loadData = async () => {
     setInitialLoading(true)
     setMessage(null)
 
     try {
+      console.log("Loading data for location:", location.id)
       await Promise.all([loadStaff(), loadAvailableUsers()])
     } catch (error) {
       console.error("Load data error:", error)
@@ -67,8 +71,12 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
 
   const loadStaff = async () => {
     try {
-      console.log("Loading staff for location:", location.id)
+      console.log("=== Loading staff for location ===")
+      console.log("Location ID:", location.id)
+      console.log("Location name:", location.name)
+
       const result = await getLocationStaff(location.id)
+      console.log("getLocationStaff result:", result)
 
       if (result.error) {
         console.error("Load staff error:", result.error)
@@ -77,8 +85,18 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
       } else {
         console.log("Staff loaded successfully:", result.staff)
         setStaff(result.staff || [])
+
         if (result.staff && result.staff.length > 0) {
           setMessage({ type: "info", text: `Found ${result.staff.length} staff member(s)` })
+        } else {
+          console.log("No staff found for this location")
+          // Check if there's a data inconsistency
+          if (location.staff_count > 0) {
+            setMessage({
+              type: "error",
+              text: `Data inconsistency: Expected ${location.staff_count} staff but found 0. Click Debug for details.`,
+            })
+          }
         }
       }
     } catch (error) {
@@ -90,8 +108,9 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
 
   const loadAvailableUsers = async () => {
     try {
-      console.log("Loading available users...")
+      console.log("=== Loading available users ===")
       const result = await getUnassignedUsers()
+      console.log("getUnassignedUsers result:", result)
 
       if (result.error) {
         console.error("Load available users error:", result.error)
@@ -115,8 +134,12 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
     setMessage(null)
 
     try {
-      console.log("Assigning staff:", selectedUserId, "to location:", location.id)
+      console.log("=== Assigning staff ===")
+      console.log("User ID:", selectedUserId)
+      console.log("Location ID:", location.id)
+
       const result = await assignUserToLocation(selectedUserId, location.id)
+      console.log("assignUserToLocation result:", result)
 
       if (result.error) {
         setMessage({ type: "error", text: result.error })
@@ -143,7 +166,12 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
     setMessage(null)
 
     try {
+      console.log("=== Removing staff ===")
+      console.log("User ID:", userId)
+      console.log("Location ID:", location.id)
+
       const result = await removeUserFromLocation(userId, location.id)
+      console.log("removeUserFromLocation result:", result)
 
       if (result.error) {
         setMessage({ type: "error", text: result.error })
@@ -163,9 +191,11 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
   const handleDebug = async () => {
     setDebugMode(true)
     try {
+      console.log("=== Running debug ===")
       const result = await debugLocationStaff(location.id)
       console.log("Debug result:", result)
-      setMessage({ type: "info", text: "Debug information logged to console" })
+      setDebugInfo(result.debug)
+      setMessage({ type: "info", text: "Debug information logged to console and displayed below" })
     } catch (error) {
       console.error("Debug error:", error)
       setMessage({ type: "error", text: "Debug failed" })
@@ -216,20 +246,27 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Users className="h-5 w-5" />
             Manage Staff - {location.name}
-            <Button variant="ghost" size="sm" onClick={() => loadData()} disabled={loading} className="ml-auto">
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            </Button>
+            <div className="ml-auto flex gap-2">
+              <Button variant="ghost" size="sm" onClick={() => loadData()} disabled={loading}>
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              </Button>
+              <Button variant="ghost" size="sm" onClick={handleDebug}>
+                <Bug className="h-4 w-4" />
+                Debug
+              </Button>
+            </div>
           </DialogTitle>
           <DialogDescription>
             Assign and manage staff for this location
-            <Button variant="ghost" size="sm" onClick={handleDebug} className="ml-2 text-xs">
-              Debug
-            </Button>
+            <br />
+            <span className="text-xs text-gray-500">
+              Location ID: {location.id} | Expected Staff: {location.staff_count} | Actual Staff: {staff.length}
+            </span>
           </DialogDescription>
         </DialogHeader>
 
@@ -250,11 +287,13 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
                 <Users className="h-12 w-12 mx-auto mb-4 text-gray-400" />
                 <p className="font-medium">No staff assigned to this location</p>
                 <p className="text-sm">Assign staff members to get started</p>
-                {debugMode && (
-                  <div className="mt-4 text-xs text-left bg-gray-100 p-2 rounded">
-                    <p>Debug Info:</p>
-                    <p>Location ID: {location.id}</p>
-                    <p>Staff Array Length: {staff.length}</p>
+                {location.staff_count > 0 && (
+                  <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                    <p className="text-sm text-yellow-800">
+                      ⚠️ Data inconsistency detected: Location shows {location.staff_count} staff but none are displayed.
+                      <br />
+                      Click Debug to investigate.
+                    </p>
                   </div>
                 )}
               </div>
@@ -329,15 +368,36 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
                 <Users className="h-8 w-8 mx-auto mb-2 text-gray-400" />
                 <p>No unassigned staff available</p>
                 <p className="text-sm">All aestheticians and consultants are already assigned to locations</p>
-                {debugMode && (
-                  <div className="mt-4 text-xs text-left bg-gray-100 p-2 rounded">
-                    <p>Debug Info:</p>
-                    <p>Available Users: {availableUsers.length}</p>
-                  </div>
-                )}
               </div>
             )}
           </div>
+
+          {/* Debug Information */}
+          {debugMode && debugInfo && (
+            <div className="space-y-4">
+              <h4 className="font-medium">Debug Information</h4>
+              <div className="bg-gray-50 p-4 rounded-lg text-xs font-mono max-h-60 overflow-y-auto">
+                <div className="space-y-2">
+                  <div>
+                    <strong>Location:</strong>
+                    <pre className="mt-1">{JSON.stringify(debugInfo.location, null, 2)}</pre>
+                  </div>
+                  <div>
+                    <strong>Raw Assignments:</strong>
+                    <pre className="mt-1">{JSON.stringify(debugInfo.assignments, null, 2)}</pre>
+                  </div>
+                  <div>
+                    <strong>Join Query Result:</strong>
+                    <pre className="mt-1">{JSON.stringify(debugInfo.testQuery, null, 2)}</pre>
+                  </div>
+                  <div>
+                    <strong>Alternative Query Result:</strong>
+                    <pre className="mt-1">{JSON.stringify(debugInfo.altQuery, null, 2)}</pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Quick Actions */}
           <div className="flex justify-between items-center pt-4 border-t">
