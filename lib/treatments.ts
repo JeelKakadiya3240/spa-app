@@ -1,12 +1,10 @@
-"use client"
-
 import { supabase } from "./supabase"
 
 export interface Treatment {
   id: string
   name: string
   description: string
-  duration: number
+  duration_minutes: number
   price: number
   category: string
   is_active: boolean
@@ -38,31 +36,43 @@ export interface Client {
   zip_code?: string
   emergency_contact_name?: string
   emergency_contact_phone?: string
-  location_id: string
+  medical_conditions?: string
+  medications?: string
+  allergies?: string
+  skin_type?: string
+  skin_concerns?: string
+  previous_treatments?: string
+  notes?: string
   created_at: string
   updated_at: string
 }
 
-export interface FirstVisitFormData {
+export interface FirstVisitForm {
+  id: string
   client_id: string
   location_id: string
+  staff_id: string
   medical_conditions?: string
   medications?: string
   allergies?: string
+  skin_type?: string
   skin_concerns?: string
   previous_treatments?: string
   treatment_goals?: string
   selected_treatments: string[]
   selected_addons: string[]
   total_amount: number
-  notes?: string
   consent_given: boolean
-  created_by: string
+  status: "draft" | "completed"
+  completed_at?: string
+  notes?: string
+  created_at: string
+  updated_at: string
 }
 
 export async function getAllTreatments(): Promise<Treatment[]> {
   try {
-    const { data: treatments, error } = await supabase
+    const { data, error } = await supabase
       .from("treatments")
       .select("*")
       .eq("is_active", true)
@@ -74,16 +84,20 @@ export async function getAllTreatments(): Promise<Treatment[]> {
       return []
     }
 
-    return treatments || []
+    return data || []
   } catch (error) {
-    console.error("Exception in getAllTreatments:", error)
+    console.error("Error in getAllTreatments:", error)
     return []
   }
 }
 
+export async function getTreatments(): Promise<Treatment[]> {
+  return getAllTreatments()
+}
+
 export async function getTreatmentAddons(): Promise<TreatmentAddon[]> {
   try {
-    const { data: addons, error } = await supabase
+    const { data, error } = await supabase
       .from("treatment_addons")
       .select("*")
       .eq("is_active", true)
@@ -95,87 +109,105 @@ export async function getTreatmentAddons(): Promise<TreatmentAddon[]> {
       return []
     }
 
-    return addons || []
+    return data || []
   } catch (error) {
-    console.error("Exception in getTreatmentAddons:", error)
+    console.error("Error in getTreatmentAddons:", error)
     return []
   }
 }
 
-export async function findClient(email: string, phone: string): Promise<Client | null> {
+export async function findClient(email: string, phone?: string): Promise<Client | null> {
   try {
-    const { data: clients, error } = await supabase
-      .from("clients")
-      .select("*")
-      .or(`email.eq.${email},phone.eq.${phone}`)
-      .limit(1)
+    let query = supabase.from("clients").select("*").eq("email", email.toLowerCase().trim())
 
-    if (error) {
+    if (phone) {
+      query = query.or(`phone.eq.${phone.replace(/\D/g, "")}`)
+    }
+
+    const { data, error } = await query.single()
+
+    if (error && error.code !== "PGRST116") {
       console.error("Error finding client:", error)
       return null
     }
 
-    return clients && clients.length > 0 ? clients[0] : null
+    return data || null
   } catch (error) {
-    console.error("Exception in findClient:", error)
+    console.error("Error in findClient:", error)
     return null
   }
 }
 
-export async function createClient(clientData: Partial<Client>): Promise<Client | null> {
+export async function createClient(
+  clientData: Omit<Client, "id" | "created_at" | "updated_at">,
+): Promise<Client | null> {
   try {
-    const { data: client, error } = await supabase.from("clients").insert([clientData]).select().single()
+    const { data, error } = await supabase
+      .from("clients")
+      .insert([
+        {
+          ...clientData,
+          email: clientData.email.toLowerCase().trim(),
+          phone: clientData.phone.replace(/\D/g, ""),
+        },
+      ])
+      .select()
+      .single()
 
     if (error) {
       console.error("Error creating client:", error)
       return null
     }
 
-    return client
+    return data
   } catch (error) {
-    console.error("Exception in createClient:", error)
+    console.error("Error in createClient:", error)
     return null
   }
 }
 
-export async function createFirstVisitForm(formData: FirstVisitFormData): Promise<{ id: string } | null> {
+export async function createFirstVisitForm(
+  formData: Omit<FirstVisitForm, "id" | "created_at" | "updated_at">,
+): Promise<FirstVisitForm | null> {
   try {
-    const { data: form, error } = await supabase.from("first_visit_forms").insert([formData]).select("id").single()
+    const { data, error } = await supabase.from("first_visit_forms").insert([formData]).select().single()
 
     if (error) {
       console.error("Error creating first visit form:", error)
       return null
     }
 
-    return form
+    return data
   } catch (error) {
-    console.error("Exception in createFirstVisitForm:", error)
+    console.error("Error in createFirstVisitForm:", error)
     return null
   }
 }
 
-export async function completeFirstVisitForm(formId: string, completionData: any): Promise<boolean> {
+export async function completeFirstVisitForm(
+  formId: string,
+  updates: Partial<FirstVisitForm>,
+): Promise<FirstVisitForm | null> {
   try {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("first_visit_forms")
       .update({
+        ...updates,
         status: "completed",
         completed_at: new Date().toISOString(),
-        ...completionData,
       })
       .eq("id", formId)
+      .select()
+      .single()
 
     if (error) {
       console.error("Error completing first visit form:", error)
-      return false
+      return null
     }
 
-    return true
+    return data
   } catch (error) {
-    console.error("Exception in completeFirstVisitForm:", error)
-    return false
+    console.error("Error in completeFirstVisitForm:", error)
+    return null
   }
 }
-
-// Alias for backward compatibility
-export const getTreatments = getAllTreatments

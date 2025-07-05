@@ -8,20 +8,38 @@ export type UserRole = "admin" | "office" | "aesthetician" | "consultant"
 export interface UserProfile {
   id: string
   email: string
-  role: UserRole
   first_name: string
   last_name: string
-  current_location_id?: string
-  view_all_locations?: boolean
+  role: "admin" | "office" | "aesthetician" | "consultant"
+  location_id?: string
+  is_active: boolean
   created_at: string
   updated_at: string
+  location?: {
+    id: string
+    name: string
+    city: string
+    state: string
+    address: string
+    phone: string
+    is_active: boolean
+  }
 }
 
 export interface UserWithLocationContext {
-  user: any
   profile: UserProfile
-  availableLocations: any[]
-  currentLocation: any | null
+  currentLocation: {
+    id: string
+    name: string
+    city?: string
+    isAllLocations?: boolean
+  } | null
+  availableLocations: Array<{
+    id: string
+    name: string
+    city: string
+    state: string
+  }>
   needsLocationSelection: boolean
 }
 
@@ -51,121 +69,77 @@ export async function getCurrentUserWithProfile(): Promise<UserWithLocationConte
       error: authError,
     } = await supabase.auth.getUser()
 
-    if (authError) {
-      console.error("Auth error in getCurrentUserWithProfile:", authError)
+    if (authError || !user) {
+      console.error("Auth error:", authError)
       return null
     }
 
-    if (!user) {
-      console.log("No user found in getCurrentUserWithProfile")
-      return null
-    }
+    // Get user profile
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select(`
+        *,
+        location:locations(*)
+      `)
+      .eq("id", user.id)
+      .single()
 
-    console.log("Getting profile for user:", user.id)
-
-    const { data: profiles, error: profileError } = await supabase.from("user_profiles").select("*").eq("id", user.id)
-
-    if (profileError) {
+    if (profileError || !profile) {
       console.error("Profile error:", profileError)
       return null
     }
 
-    if (!profiles || profiles.length === 0) {
-      console.error("No profile found for user:", user.id)
-      return null
-    }
-
-    const profile = profiles[0] as UserProfile
-    console.log("Profile found:", profile.role, profile.email)
-
-    // Get available locations based on user role
-    let availableLocations: any[] = []
+    // Get available locations based on role
+    let availableLocations = []
+    let currentLocation = null
     let needsLocationSelection = false
 
     if (profile.role === "admin" || profile.role === "office") {
-      // Admin and office users have access to all active locations
-      const { data: allLocations, error: locationsError } = await supabase
+      // Admin and office users can see all locations
+      const { data: locations } = await supabase
         .from("locations")
-        .select("*")
+        .select("id, name, city, state")
         .eq("is_active", true)
         .order("name")
 
-      if (locationsError) {
-        console.error("Error fetching locations:", locationsError)
-      } else {
-        availableLocations = allLocations || []
-      }
-    } else {
-      // Aesthetician and consultant users only see their assigned locations
-      const { data: assignments, error: assignmentsError } = await supabase
-        .from("user_location_assignments")
-        .select(`
-          location_id,
-          location:locations(*)
-        `)
-        .eq("user_id", user.id)
+      availableLocations = locations || []
 
-      if (assignmentsError) {
-        console.error("Error fetching location assignments:", assignmentsError)
-      } else {
-        availableLocations = assignments?.map((a) => a.location).filter(Boolean) || []
-      }
-    }
-
-    console.log("Available locations:", availableLocations.length)
-
-    // Get current location context using the new function
-    let currentLocation = null
-
-    try {
-      const { data: locationContext, error: contextError } = await supabase.rpc("get_user_location_context", {
-        target_user_id: user.id,
+      // Add "All Locations" option for admin/office
+      availableLocations.unshift({
+        id: "all",
+        name: "All Locations",
+        city: "System-wide",
+        state: "",
       })
 
-      if (contextError) {
-        console.error("Location context error:", contextError)
-      } else if (locationContext?.success) {
-        if (locationContext.context === "all_locations") {
-          currentLocation = {
-            id: "all",
-            name: "All Locations",
-            isAllLocations: true,
-          }
-        } else if (locationContext.context === "specific_location" && locationContext.location) {
-          currentLocation = locationContext.location
+      // Default to "All Locations" for admin/office users
+      currentLocation = {
+        id: "all",
+        name: "All Locations",
+        isAllLocations: true,
+      }
+    } else if (profile.role === "aesthetician" || profile.role === "consultant") {
+      // Location staff can only see their assigned location
+      if (profile.location) {
+        availableLocations = [profile.location]
+        currentLocation = {
+          id: profile.location.id,
+          name: profile.location.name,
+          city: profile.location.city,
         }
+      } else {
+        needsLocationSelection = true
       }
-    } catch (error) {
-      console.error("Error getting location context:", error)
-    }
-
-    // Determine if user needs to select a location
-    if (availableLocations.length > 1 && !currentLocation) {
-      needsLocationSelection = true
-      console.log("User needs location selection")
-    } else if (availableLocations.length === 1 && !currentLocation) {
-      // Auto-select single location for staff users
-      if (profile.role === "aesthetician" || profile.role === "consultant") {
-        const singleLocation = availableLocations[0]
-        console.log("Auto-selecting single location:", singleLocation.name)
-        await setCurrentLocation(singleLocation.id)
-        currentLocation = singleLocation
-      }
-    } else if (availableLocations.length === 0 && (profile.role === "aesthetician" || profile.role === "consultant")) {
-      // Staff user with no location assignments
-      console.error("Staff user with no location assignments")
-      return null
     }
 
     return {
-      user,
       profile,
-      availableLocations,
       currentLocation,
+      availableLocations,
       needsLocationSelection,
     }
   } catch (error) {
-    console.error("Exception in getCurrentUserWithProfile:", error)
+    console.error("Error getting user with profile:", error)
     return null
   }
 }
@@ -211,19 +185,82 @@ export async function setCurrentLocation(locationId: string) {
   }
 }
 
-export async function getUserProfile(userId: string): Promise<UserProfile | null> {
+export async function getUserProfile(
+  userId?: string,
+): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
   try {
-    const { data: profile, error } = await supabase.from("user_profiles").select("*").eq("id", userId).single()
+    let targetUserId = userId
+
+    if (!targetUserId) {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser()
+      if (authError || !user) {
+        return { success: false, error: "Not authenticated" }
+      }
+      targetUserId = user.id
+    }
+
+    const { data: profile, error } = await supabase
+      .from("user_profiles")
+      .select(`
+        *,
+        location:locations(*)
+      `)
+      .eq("id", targetUserId)
+      .single()
 
     if (error) {
       console.error("Error fetching user profile:", error)
-      return null
+      return { success: false, error: error.message }
     }
 
-    return profile as UserProfile
+    return { success: true, user: profile }
   } catch (error) {
-    console.error("Exception in getUserProfile:", error)
-    return null
+    console.error("Error in getUserProfile:", error)
+    return { success: false, error: "Failed to fetch user profile" }
+  }
+}
+
+export async function updateUserProfile(
+  userId: string,
+  updates: Partial<UserProfile>,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from("user_profiles").update(updates).eq("id", userId)
+
+    if (error) {
+      console.error("Error updating user profile:", error)
+      return { success: false, error: error.message }
+    }
+
+    return { success: true }
+  } catch (error) {
+    console.error("Error in updateUserProfile:", error)
+    return { success: false, error: "Failed to update user profile" }
+  }
+}
+
+export async function createUserProfile(userData: {
+  email: string
+  first_name: string
+  last_name: string
+  role: string
+  location_id?: string
+}): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+  try {
+    const { data: profile, error } = await supabase.from("user_profiles").insert([userData]).select().single()
+
+    if (error) {
+      console.error("Error creating user profile:", error)
+      return { success: false, error: error.message }
+    }
+
+    return { success: true, user: profile }
+  } catch (error) {
+    console.error("Error in createUserProfile:", error)
+    return { success: false, error: "Failed to create user profile" }
   }
 }
 
@@ -244,7 +281,7 @@ export function useUser() {
         if (!isMounted) return
 
         if (result) {
-          setUser(result.user)
+          setUser(result.profile)
           setProfile(result.profile)
           setError(null)
         } else {
