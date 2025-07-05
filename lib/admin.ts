@@ -42,14 +42,17 @@ export async function createUserWithProfile(userData: CreateUserData) {
       return { error: authError?.message || "Failed to create user" }
     }
 
-    // Create user profile
-    const { error: profileError } = await supabaseAdmin.from("user_profiles").insert({
+    // Create user profile with proper initial settings
+    const profileData: any = {
       id: authData.user.id,
       email: userData.email,
       role: userData.role,
       first_name: userData.firstName,
       last_name: userData.lastName,
-    })
+      view_all_locations: userData.role === "admin" || userData.role === "office",
+    }
+
+    const { error: profileError } = await supabaseAdmin.from("user_profiles").insert(profileData)
 
     if (profileError) {
       // Clean up auth user if profile creation fails
@@ -57,7 +60,7 @@ export async function createUserWithProfile(userData: CreateUserData) {
       return { error: `Profile creation failed: ${profileError.message}` }
     }
 
-    // Assign locations if provided (only for aesthetician and consultant)
+    // Handle location assignments for staff users
     if (
       userData.locationIds &&
       userData.locationIds.length > 0 &&
@@ -66,7 +69,7 @@ export async function createUserWithProfile(userData: CreateUserData) {
       const locationAssignments = userData.locationIds.map((locationId) => ({
         user_id: authData.user.id,
         location_id: locationId,
-        assigned_by: null, // Could be set to current admin user
+        assigned_by: null,
       }))
 
       const { error: assignmentError } = await supabaseAdmin
@@ -89,23 +92,34 @@ export async function createUserWithProfile(userData: CreateUserData) {
 
     return { success: true, user: authData.user }
   } catch (error) {
+    console.error("Error creating user:", error)
     return { error: "An unexpected error occurred" }
   }
 }
 
 export async function getAllUsers() {
   try {
-    // Get user profiles with explicit location assignments
+    // Get all user profiles
     const { data: profiles, error: profileError } = await supabaseAdmin
       .from("user_profiles")
-      .select("*, view_all_locations")
+      .select("*")
       .order("created_at", { ascending: false })
 
     if (profileError) {
       return { error: profileError.message }
     }
 
-    // Get location assignments separately to avoid relationship conflicts
+    // Get all locations for reference
+    const { data: allLocations, error: locationsError } = await supabaseAdmin
+      .from("locations")
+      .select("*")
+      .eq("is_active", true)
+
+    if (locationsError) {
+      console.warn("Failed to fetch locations:", locationsError.message)
+    }
+
+    // Get all location assignments
     const { data: assignments, error: assignmentError } = await supabaseAdmin.from("user_location_assignments").select(`
         user_id,
         location_id,
@@ -124,7 +138,7 @@ export async function getAllUsers() {
       return { error: authError.message }
     }
 
-    // Combine all data
+    // Combine all data with proper location access logic
     const usersWithStatus = profiles.map((profile) => {
       const authUser = authUsers.users.find((user) => user.id === profile.id)
       const userAssignments = assignments?.filter((a) => a.user_id === profile.id) || []
@@ -132,15 +146,12 @@ export async function getAllUsers() {
 
       // Determine effective location access
       let effectiveLocations = assignedLocations
-      let locationAccess = "limited"
-
-      // TODO: Fetch all locations
-      const locations: any[] = []
+      let hasAllLocationAccess = false
 
       if (profile.role === "admin" || profile.role === "office" || profile.view_all_locations) {
         // Admin/office users have access to all locations
-        effectiveLocations = locations || [] // You'll need to fetch all locations too
-        locationAccess = "all"
+        effectiveLocations = allLocations || []
+        hasAllLocationAccess = true
       }
 
       return {
@@ -150,13 +161,14 @@ export async function getAllUsers() {
         emailConfirmed: authUser?.email_confirmed_at ? true : false,
         assignedLocations: effectiveLocations,
         locationCount: effectiveLocations.length,
-        locationAccess,
-        hasAllLocationAccess: locationAccess === "all",
+        hasAllLocationAccess,
+        locationAccess: hasAllLocationAccess ? "all" : "limited",
       }
     })
 
     return { success: true, users: usersWithStatus }
   } catch (error) {
+    console.error("Error fetching users:", error)
     return { error: "Failed to fetch users" }
   }
 }
@@ -165,34 +177,70 @@ export async function updateUserProfile(userData: UpdateUserData) {
   try {
     const { id, locationIds, ...updateData } = userData
 
-    // Update profile
-    const profileUpdates: any = {}
-    if (updateData.email) profileUpdates.email = updateData.email
-    if (updateData.firstName) profileUpdates.first_name = updateData.firstName
-    if (updateData.lastName) profileUpdates.last_name = updateData.lastName
-    if (updateData.role) profileUpdates.role = updateData.role
+    console.log("Updating user profile:", { id, updateData, locationIds })
 
+    // Get current user data to compare changes
+    const { data: currentUser, error: fetchError } = await supabaseAdmin
+      .from("user_profiles")
+      .select("*")
+      .eq("id", id)
+      .single()
+
+    if (fetchError || !currentUser) {
+      return { error: "User not found" }
+    }
+
+    // Prepare profile updates
+    const profileUpdates: any = {}
+    if (updateData.email && updateData.email !== currentUser.email) {
+      profileUpdates.email = updateData.email
+    }
+    if (updateData.firstName && updateData.firstName !== currentUser.first_name) {
+      profileUpdates.first_name = updateData.firstName
+    }
+    if (updateData.lastName && updateData.lastName !== currentUser.last_name) {
+      profileUpdates.last_name = updateData.lastName
+    }
+
+    // Handle role changes with proper location access logic
+    const roleChanged = updateData.role && updateData.role !== currentUser.role
+    if (roleChanged) {
+      profileUpdates.role = updateData.role
+
+      // Set view_all_locations based on new role
+      if (updateData.role === "admin" || updateData.role === "office") {
+        profileUpdates.view_all_locations = true
+        profileUpdates.current_location_id = null
+      } else {
+        profileUpdates.view_all_locations = false
+        // current_location_id will be set later based on location assignments
+      }
+    }
+
+    // Update profile if there are changes
     if (Object.keys(profileUpdates).length > 0) {
       const { error: profileError } = await supabaseAdmin.from("user_profiles").update(profileUpdates).eq("id", id)
 
       if (profileError) {
+        console.error("Profile update error:", profileError)
         return { error: `Profile update failed: ${profileError.message}` }
       }
     }
 
     // Update auth user if email changed
-    if (updateData.email) {
+    if (updateData.email && updateData.email !== currentUser.email) {
       const { error: authError } = await supabaseAdmin.auth.admin.updateUserById(id, {
         email: updateData.email,
       })
 
       if (authError) {
+        console.error("Auth update error:", authError)
         return { error: `Auth update failed: ${authError.message}` }
       }
     }
 
     // Handle user activation/deactivation
-    if (typeof updateData.isActive === "boolean") {
+    if (typeof updateData.isActive === "boolean" && updateData.isActive !== currentUser.isActive) {
       if (updateData.isActive) {
         const { error: unbanError } = await supabaseAdmin.auth.admin.updateUserById(id, {
           ban_duration: "none",
@@ -212,88 +260,72 @@ export async function updateUserProfile(userData: UpdateUserData) {
       }
     }
 
-    // Handle location assignments based on role changes
-    if (locationIds !== undefined || updateData.role) {
-      const newRole = updateData.role || profileUpdates.role
+    // Handle location assignments based on role
+    const finalRole = updateData.role || currentUser.role
 
-      // If user is becoming admin/office OR locationIds is explicitly provided
-      if (newRole === "admin" || newRole === "office") {
-        // Remove all existing location assignments for admin/office users
-        await supabaseAdmin.from("user_location_assignments").delete().eq("user_id", id)
+    if (finalRole === "admin" || finalRole === "office") {
+      // Remove all location assignments for admin/office users
+      const { error: deleteError } = await supabaseAdmin.from("user_location_assignments").delete().eq("user_id", id)
 
-        // Set view_all_locations to true and clear current_location_id
-        await supabaseAdmin
-          .from("user_profiles")
-          .update({
-            view_all_locations: true,
-            current_location_id: null,
-          })
-          .eq("id", id)
+      if (deleteError) {
+        console.error("Failed to remove location assignments:", deleteError)
+      }
+
+      await logUserActivity(
+        id,
+        null,
+        "role_updated",
+        `User role changed to ${finalRole} - granted all locations access`,
+      )
+    } else if (finalRole === "aesthetician" || finalRole === "consultant") {
+      // Handle location assignments for staff users
+
+      // Always remove existing assignments first to ensure clean state
+      await supabaseAdmin.from("user_location_assignments").delete().eq("user_id", id)
+
+      // Add new assignments if provided
+      if (locationIds && locationIds.length > 0) {
+        const locationAssignments = locationIds.map((locationId) => ({
+          user_id: id,
+          location_id: locationId,
+          assigned_by: null,
+        }))
+
+        const { error: assignmentError } = await supabaseAdmin
+          .from("user_location_assignments")
+          .insert(locationAssignments)
+
+        if (assignmentError) {
+          console.error("Location assignment error:", assignmentError)
+          return { error: `Location assignment failed: ${assignmentError.message}` }
+        }
+
+        // Set current location to first assigned location if user doesn't have one
+        const shouldUpdateCurrentLocation =
+          !currentUser.current_location_id || !locationIds.includes(currentUser.current_location_id)
+
+        if (shouldUpdateCurrentLocation) {
+          await supabaseAdmin.from("user_profiles").update({ current_location_id: locationIds[0] }).eq("id", id)
+        }
 
         await logUserActivity(
           id,
-          null,
-          "role_updated",
-          `User role changed to ${newRole} - granted all locations access`,
+          locationIds[0],
+          "locations_updated",
+          `Assigned to ${locationIds.length} location(s): ${locationIds.join(", ")}`,
         )
-      } else if (newRole === "aesthetician" || newRole === "consultant") {
-        // Handle location assignments for staff users
-
-        // Remove existing assignments first
-        await supabaseAdmin.from("user_location_assignments").delete().eq("user_id", id)
-
-        // Set view_all_locations to false
-        await supabaseAdmin
-          .from("user_profiles")
-          .update({
-            view_all_locations: false,
-          })
-          .eq("id", id)
-
-        // Add new assignments if provided
-        if (locationIds && locationIds.length > 0) {
-          const locationAssignments = locationIds.map((locationId) => ({
-            user_id: id,
-            location_id: locationId,
-            assigned_by: null,
-          }))
-
-          const { error: assignmentError } = await supabaseAdmin
-            .from("user_location_assignments")
-            .insert(locationAssignments)
-
-          if (assignmentError) {
-            return { error: `Location assignment failed: ${assignmentError.message}` }
-          }
-
-          // Update current location if user doesn't have one or it's not in new assignments
-          const { data: currentUser } = await supabaseAdmin
-            .from("user_profiles")
-            .select("current_location_id")
-            .eq("id", id)
-            .single()
-
-          if (!currentUser?.current_location_id || !locationIds.includes(currentUser.current_location_id)) {
-            await supabaseAdmin.from("user_profiles").update({ current_location_id: locationIds[0] }).eq("id", id)
-          }
-
-          await logUserActivity(
-            id,
-            locationIds[0],
-            "locations_updated",
-            `Assigned to ${locationIds.length} location(s)`,
-          )
-        } else {
-          // Clear current location if no assignments
-          await supabaseAdmin.from("user_profiles").update({ current_location_id: null }).eq("id", id)
-          await logUserActivity(id, null, "locations_cleared", "All location assignments removed")
-        }
+      } else {
+        // Clear current location if no assignments
+        await supabaseAdmin.from("user_profiles").update({ current_location_id: null }).eq("id", id)
+        await logUserActivity(id, null, "locations_cleared", "All location assignments removed")
       }
     }
 
+    console.log("User profile update completed successfully")
     return { success: true }
   } catch (error) {
-    return { error: "An unexpected error occurred" }
+    console.error("Unexpected error in updateUserProfile:", error)
+    return { error: "An unexpected error occurred during update" }
   }
 }
 
@@ -371,7 +403,6 @@ export async function getUserActivity(userId: string, locationId?: string, limit
       return { error: error.message }
     }
 
-    // Transform the data to match expected format
     const transformedActivities =
       activities?.map((activity) => ({
         ...activity,
@@ -406,7 +437,6 @@ export async function getLocationActivity(locationId: string, limit = 100) {
       return { error: error.message }
     }
 
-    // Transform the data to match expected format
     const transformedActivities =
       activities?.map((activity) => ({
         ...activity,
@@ -455,7 +485,6 @@ export async function getUserLocationStats(userId: string) {
       return { error: error.message }
     }
 
-    // Group activities by location
     const locationStats = activities?.reduce((acc: any, activity: any) => {
       const locationId = activity.location_id
       if (!locationId || !activity.locations) return acc
@@ -497,7 +526,6 @@ export async function bulkAssignUsersToLocation(userIds: string[], locationId: s
       return { error: error.message }
     }
 
-    // Log bulk assignment
     for (const userId of userIds) {
       await logUserActivity(userId, locationId, "bulk_location_assigned", `Bulk assigned to location`)
     }
@@ -510,14 +538,12 @@ export async function bulkAssignUsersToLocation(userIds: string[], locationId: s
 
 export async function exportUserData(locationId?: string) {
   try {
-    // Get users with their location assignments
     const { data: users, error: usersError } = await supabaseAdmin.from("user_profiles").select("*")
 
     if (usersError) {
       return { error: usersError.message }
     }
 
-    // Get location assignments separately
     const { data: assignments, error: assignmentsError } = await supabaseAdmin
       .from("user_location_assignments")
       .select(`
@@ -529,7 +555,6 @@ export async function exportUserData(locationId?: string) {
       console.warn("Failed to fetch assignments for export:", assignmentsError.message)
     }
 
-    // Combine data
     const usersWithLocations = users?.map((user) => {
       const userAssignments = assignments?.filter((a) => a.user_id === user.id) || []
       const locationNames = userAssignments.map((a) => a.locations?.name).filter(Boolean)
@@ -540,7 +565,6 @@ export async function exportUserData(locationId?: string) {
       }
     })
 
-    // Filter by location if specified
     let filteredUsers = usersWithLocations
     if (locationId && assignments) {
       const usersInLocation = assignments
@@ -549,7 +573,6 @@ export async function exportUserData(locationId?: string) {
       filteredUsers = usersWithLocations?.filter((user) => usersInLocation.includes(user.id)) || []
     }
 
-    // Format for export
     const exportData = filteredUsers?.map((user) => ({
       id: user.id,
       email: user.email,
@@ -563,5 +586,22 @@ export async function exportUserData(locationId?: string) {
     return { success: true, data: exportData }
   } catch (error) {
     return { error: "Failed to export user data" }
+  }
+}
+
+// New function to verify user location access
+export async function verifyUserLocationAccess(userId: string) {
+  try {
+    const { data: result, error } = await supabaseAdmin.rpc("get_user_effective_locations", {
+      target_user_id: userId,
+    })
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    return { success: true, locationAccess: result }
+  } catch (error) {
+    return { error: "Failed to verify user location access" }
   }
 }

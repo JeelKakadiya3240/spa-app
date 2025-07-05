@@ -98,13 +98,17 @@ export default function UsersPage() {
   const loadUsers = async () => {
     setLoading(true)
     try {
+      console.log("Loading users...")
       const result = await getAllUsers()
       if (result.error) {
+        console.error("Error loading users:", result.error)
         setMessage({ type: "error", text: result.error })
       } else {
+        console.log("Users loaded successfully:", result.users?.length)
         setUsers(result.users || [])
       }
     } catch (error) {
+      console.error("Unexpected error loading users:", error)
       setMessage({ type: "error", text: "Failed to load users" })
     } finally {
       setLoading(false)
@@ -152,11 +156,15 @@ export default function UsersPage() {
     setMessage({ type: "success", text: "User created successfully" })
   }
 
-  const handleUserUpdated = () => {
+  const handleUserUpdated = async () => {
     setShowEditDialog(false)
     setSelectedUser(null)
-    loadUsers()
     setMessage({ type: "success", text: "User updated successfully" })
+
+    // Add a small delay to ensure database changes are reflected
+    setTimeout(() => {
+      loadUsers()
+    }, 500)
   }
 
   const handleToggleUserStatus = async (user: ExtendedUserProfile) => {

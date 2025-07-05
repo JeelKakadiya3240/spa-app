@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -12,7 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
-import { MapPin } from "lucide-react"
+import { MapPin, AlertTriangle, CheckCircle } from "lucide-react"
 import { updateUserProfile } from "@/lib/admin"
 import type { UserRole } from "@/lib/user"
 
@@ -29,6 +29,7 @@ interface ExtendedUserProfile {
   emailConfirmed: boolean
   assignedLocations: any[]
   locationCount: number
+  hasAllLocationAccess: boolean
 }
 
 interface EditUserFormProps {
@@ -39,18 +40,32 @@ interface EditUserFormProps {
 
 export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) {
   const [isLoading, setIsLoading] = useState(false)
-  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
+  const [message, setMessage] = useState<{ type: "success" | "error" | "warning"; text: string } | null>(null)
   const [formData, setFormData] = useState({
     email: user.email,
     firstName: user.first_name,
     lastName: user.last_name,
     role: user.role,
     isActive: user.isActive,
-    locationIds: user.assignedLocations.map((loc) => loc.id),
+    locationIds: user.hasAllLocationAccess ? [] : user.assignedLocations.map((loc) => loc.id),
   })
 
-  const [hasRoleChanged, setHasRoleChanged] = useState(false)
-  const [originalRole, setOriginalRole] = useState(user.role)
+  const [originalRole] = useState(user.role)
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+
+  // Track changes to show warnings
+  useEffect(() => {
+    const hasChanges =
+      formData.email !== user.email ||
+      formData.firstName !== user.first_name ||
+      formData.lastName !== user.last_name ||
+      formData.role !== user.role ||
+      formData.isActive !== user.isActive ||
+      JSON.stringify(formData.locationIds.sort()) !==
+        JSON.stringify((user.hasAllLocationAccess ? [] : user.assignedLocations.map((loc) => loc.id)).sort())
+
+    setHasUnsavedChanges(hasChanges)
+  }, [formData, user])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -58,6 +73,8 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
     setMessage(null)
 
     try {
+      console.log("Submitting form data:", formData)
+
       const result = await updateUserProfile({
         id: user.id,
         email: formData.email !== user.email ? formData.email : undefined,
@@ -76,8 +93,9 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
       setMessage({ type: "success", text: "User updated successfully!" })
       setTimeout(() => {
         onSuccess()
-      }, 1000)
+      }, 1500)
     } catch (error) {
+      console.error("Form submission error:", error)
       setMessage({ type: "error", text: "An unexpected error occurred" })
     } finally {
       setIsLoading(false)
@@ -92,7 +110,22 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
     }
   }
 
+  const handleRoleChange = (newRole: UserRole) => {
+    setFormData({
+      ...formData,
+      role: newRole,
+      // Clear location assignments when changing to admin/office
+      locationIds: newRole === "admin" || newRole === "office" ? [] : formData.locationIds,
+    })
+  }
+
   const showLocationSelection = formData.role === "aesthetician" || formData.role === "consultant"
+  const roleChanged = formData.role !== originalRole
+  const isBecomingAdmin = roleChanged && (formData.role === "admin" || formData.role === "office")
+  const isBecomingStaff =
+    roleChanged &&
+    (formData.role === "aesthetician" || formData.role === "consultant") &&
+    (originalRole === "admin" || originalRole === "office")
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -148,17 +181,7 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
 
       <div className="space-y-2">
         <Label htmlFor="role">Role</Label>
-        <Select
-          value={formData.role}
-          onValueChange={(value: UserRole) => {
-            setHasRoleChanged(value !== originalRole)
-            setFormData({
-              ...formData,
-              role: value,
-              locationIds: value === "admin" || value === "office" ? [] : formData.locationIds,
-            })
-          }}
-        >
+        <Select value={formData.role} onValueChange={handleRoleChange}>
           <SelectTrigger>
             <SelectValue />
           </SelectTrigger>
@@ -171,28 +194,28 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
         </Select>
       </div>
 
-      {hasRoleChanged &&
-        (formData.role === "admin" || formData.role === "office") &&
-        (originalRole === "aesthetician" || originalRole === "consultant") && (
-          <Alert>
-            <AlertDescription>
-              ⚠️ Changing role to {formData.role} will grant access to all locations and remove specific location
-              assignments.
-            </AlertDescription>
-          </Alert>
-        )}
+      {/* Role Change Warnings */}
+      {isBecomingAdmin && (
+        <Alert className="border-blue-200 bg-blue-50">
+          <CheckCircle className="h-4 w-4 text-blue-600" />
+          <AlertDescription className="text-blue-800">
+            <strong>Role Change:</strong> Changing to {formData.role} will grant access to all locations and remove
+            specific location assignments.
+          </AlertDescription>
+        </Alert>
+      )}
 
-      {hasRoleChanged &&
-        (formData.role === "aesthetician" || formData.role === "consultant") &&
-        (originalRole === "admin" || originalRole === "office") && (
-          <Alert>
-            <AlertDescription>
-              ⚠️ Changing role to {formData.role} will remove all-location access. Please assign specific locations
-              below.
-            </AlertDescription>
-          </Alert>
-        )}
+      {isBecomingStaff && (
+        <Alert className="border-orange-200 bg-orange-50">
+          <AlertTriangle className="h-4 w-4 text-orange-600" />
+          <AlertDescription className="text-orange-800">
+            <strong>Role Change:</strong> Changing to {formData.role} will remove all-location access. Please assign
+            specific locations below.
+          </AlertDescription>
+        </Alert>
+      )}
 
+      {/* Location Selection for Staff */}
       {showLocationSelection && (
         <div className="space-y-3">
           <Label>Location Assignments</Label>
@@ -236,10 +259,19 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
               })}
             </div>
           )}
+          {isBecomingStaff && formData.locationIds.length === 0 && (
+            <Alert className="border-red-200 bg-red-50">
+              <AlertTriangle className="h-4 w-4 text-red-600" />
+              <AlertDescription className="text-red-800">
+                <strong>Warning:</strong> This user will have no location access. Please select at least one location.
+              </AlertDescription>
+            </Alert>
+          )}
         </div>
       )}
 
-      {formData.role === "admin" || formData.role === "office" ? (
+      {/* All Locations Access Info */}
+      {(formData.role === "admin" || formData.role === "office") && (
         <div className="p-3 bg-blue-50 rounded-md">
           <div className="flex items-center space-x-2 text-blue-700">
             <MapPin className="h-4 w-4" />
@@ -249,8 +281,9 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
             Admin and Office users automatically have access to all locations.
           </p>
         </div>
-      ) : null}
+      )}
 
+      {/* User Info */}
       <div className="text-sm text-gray-600 space-y-1 pt-2 border-t">
         <p>
           <strong>Created:</strong> {new Date(user.created_at).toLocaleDateString()}
@@ -264,18 +297,37 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
           <strong>Email Confirmed:</strong> {user.emailConfirmed ? "Yes" : "No"}
         </p>
         <p>
-          <strong>Current Locations:</strong> {user.assignedLocations.length}
+          <strong>Current Access:</strong>{" "}
+          {user.hasAllLocationAccess ? "All Locations" : `${user.assignedLocations.length} specific location(s)`}
         </p>
       </div>
 
+      {/* Messages */}
       {message && (
-        <Alert variant={message.type === "error" ? "destructive" : "default"}>
-          <AlertDescription>{message.text}</AlertDescription>
+        <Alert
+          variant={message.type === "error" ? "destructive" : message.type === "warning" ? "default" : "default"}
+          className={
+            message.type === "success"
+              ? "border-green-200 bg-green-50"
+              : message.type === "warning"
+                ? "border-orange-200 bg-orange-50"
+                : ""
+          }
+        >
+          {message.type === "success" && <CheckCircle className="h-4 w-4 text-green-600" />}
+          {message.type === "warning" && <AlertTriangle className="h-4 w-4 text-orange-600" />}
+          <AlertDescription
+            className={
+              message.type === "success" ? "text-green-800" : message.type === "warning" ? "text-orange-800" : ""
+            }
+          >
+            {message.text}
+          </AlertDescription>
         </Alert>
       )}
 
-      <Button type="submit" className="w-full" disabled={isLoading}>
-        {isLoading ? "Updating..." : "Update User"}
+      <Button type="submit" className="w-full" disabled={isLoading || !hasUnsavedChanges}>
+        {isLoading ? "Updating..." : hasUnsavedChanges ? "Update User" : "No Changes"}
       </Button>
     </form>
   )
