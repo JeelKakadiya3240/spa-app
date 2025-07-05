@@ -1,54 +1,42 @@
 -- Add is_active column to user_profiles table if it doesn't exist
--- This ensures all users have an active status
+-- This ensures backward compatibility and proper user status tracking
 
-BEGIN;
-
--- Check if the column already exists
+-- Check if the column exists and add it if it doesn't
 DO $$
 BEGIN
-    -- Add is_active column if it doesn't exist
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'user_profiles' AND column_name = 'is_active'
-    ) THEN
+    -- Try to add the column
+    BEGIN
         ALTER TABLE user_profiles ADD COLUMN is_active BOOLEAN DEFAULT true;
-        
-        -- Update existing records to be active by default
-        UPDATE user_profiles SET is_active = true WHERE is_active IS NULL;
-        
-        -- Make the column NOT NULL
-        ALTER TABLE user_profiles ALTER COLUMN is_active SET NOT NULL;
-        
         RAISE NOTICE 'Added is_active column to user_profiles table';
-    ELSE
-        RAISE NOTICE 'is_active column already exists in user_profiles table';
-    END IF;
-END
-$$;
+    EXCEPTION
+        WHEN duplicate_column THEN
+            RAISE NOTICE 'is_active column already exists in user_profiles table';
+    END;
+    
+    -- Update any NULL values to true (default active state)
+    UPDATE user_profiles 
+    SET is_active = true 
+    WHERE is_active IS NULL;
+    
+    RAISE NOTICE 'Updated NULL is_active values to true';
+    
+    -- Create an index on is_active for better query performance
+    BEGIN
+        CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_user_profiles_is_active 
+        ON user_profiles(is_active);
+        RAISE NOTICE 'Created index on is_active column';
+    EXCEPTION
+        WHEN duplicate_table THEN
+            RAISE NOTICE 'Index on is_active already exists';
+    END;
+    
+END $$;
 
--- Ensure all existing users are marked as active if they don't have a status
-UPDATE user_profiles 
-SET is_active = true 
-WHERE is_active IS NULL;
-
--- Verify the column exists and has data
-SELECT 'Column verification:' as info;
+-- Verify the column exists and show current status
 SELECT 
-    column_name, 
-    data_type, 
-    is_nullable, 
-    column_default
-FROM information_schema.columns 
-WHERE table_name = 'user_profiles' AND column_name = 'is_active';
-
--- Show current user status distribution
-SELECT 'User status distribution:' as info;
-SELECT 
-    role,
+    'USER STATUS SUMMARY' as section,
     is_active,
-    COUNT(*) as count
+    COUNT(*) as user_count
 FROM user_profiles 
-GROUP BY role, is_active 
-ORDER BY role, is_active;
-
-COMMIT;
+GROUP BY is_active
+ORDER BY is_active DESC;

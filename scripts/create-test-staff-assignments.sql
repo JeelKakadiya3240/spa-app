@@ -1,94 +1,131 @@
--- Create test staff assignments to verify functionality
--- This script ensures we have proper test data for debugging
+-- Create test staff assignments if they don't exist
+-- This script ensures we have proper test data for staff assignments
 
-BEGIN;
-
--- First, let's check what locations we have
-SELECT 'Current locations:' as info;
-SELECT id, name, is_active FROM locations ORDER BY name;
-
--- Check what users we have
-SELECT 'Current users:' as info;
-SELECT id, email, first_name, last_name, role, is_active FROM user_profiles ORDER BY role, last_name;
-
--- Check existing assignments
-SELECT 'Existing assignments:' as info;
-SELECT 
-  l.name as location_name,
-  up.first_name || ' ' || up.last_name as staff_name,
-  up.role,
-  ula.assigned_at
-FROM user_location_assignments ula
-JOIN locations l ON ula.location_id = l.id
-JOIN user_profiles up ON ula.user_id = up.id
-ORDER BY l.name, up.last_name;
-
--- If we don't have enough test users, create some
-INSERT INTO user_profiles (id, email, first_name, last_name, role, is_active)
-SELECT 
-  gen_random_uuid(),
-  'test.aesthetician2@jsospa.com',
-  'Sarah',
-  'Johnson',
-  'aesthetician',
-  true
-WHERE NOT EXISTS (
-  SELECT 1 FROM user_profiles WHERE email = 'test.aesthetician2@jsospa.com'
-);
-
-INSERT INTO user_profiles (id, email, first_name, last_name, role, is_active)
-SELECT 
-  gen_random_uuid(),
-  'test.consultant2@jsospa.com',
-  'Michael',
-  'Davis',
-  'consultant',
-  true
-WHERE NOT EXISTS (
-  SELECT 1 FROM user_profiles WHERE email = 'test.consultant2@jsospa.com'
-);
-
--- Create assignments for testing if they don't exist
--- Assign Sarah Johnson to Miami location
-INSERT INTO user_location_assignments (user_id, location_id, assigned_at)
-SELECT 
-  up.id,
-  l.id,
-  NOW()
-FROM user_profiles up
-CROSS JOIN locations l
-WHERE up.email = 'test.aesthetician2@jsospa.com'
-  AND l.name LIKE '%Miami%'
-  AND NOT EXISTS (
-    SELECT 1 FROM user_location_assignments ula2
-    WHERE ula2.user_id = up.id AND ula2.location_id = l.id
-  );
-
--- Assign Michael Davis to Summerlin location
-INSERT INTO user_location_assignments (user_id, location_id, assigned_at)
-SELECT 
-  up.id,
-  l.id,
-  NOW()
-FROM user_profiles up
-CROSS JOIN locations l
-WHERE up.email = 'test.consultant2@jsospa.com'
-  AND l.name LIKE '%Summerlin%'
-  AND NOT EXISTS (
-    SELECT 1 FROM user_location_assignments ula2
-    WHERE ula2.user_id = up.id AND ula2.location_id = l.id
-  );
+-- First, let's check if we have the required users and locations
+DO $$
+DECLARE
+    aesthetician_id UUID;
+    consultant_id UUID;
+    miami_location_id UUID;
+    summerlin_location_id UUID;
+    honolulu_location_id UUID;
+BEGIN
+    -- Get or create test users
+    SELECT id INTO aesthetician_id 
+    FROM user_profiles 
+    WHERE email = 'aesthetician@jsospa.com' 
+    LIMIT 1;
+    
+    IF aesthetician_id IS NULL THEN
+        INSERT INTO user_profiles (
+            email, 
+            first_name, 
+            last_name, 
+            role, 
+            is_active
+        ) VALUES (
+            'aesthetician@jsospa.com',
+            'Test Las Vegas',
+            'Aesthetician',
+            'aesthetician',
+            true
+        ) RETURNING id INTO aesthetician_id;
+        
+        RAISE NOTICE 'Created test aesthetician with ID: %', aesthetician_id;
+    END IF;
+    
+    SELECT id INTO consultant_id 
+    FROM user_profiles 
+    WHERE email = 'consultant@jsospa.com' 
+    LIMIT 1;
+    
+    IF consultant_id IS NULL THEN
+        INSERT INTO user_profiles (
+            email, 
+            first_name, 
+            last_name, 
+            role, 
+            is_active
+        ) VALUES (
+            'consultant@jsospa.com',
+            'Consultant',
+            'Hawaii',
+            'consultant',
+            true
+        ) RETURNING id INTO consultant_id;
+        
+        RAISE NOTICE 'Created test consultant with ID: %', consultant_id;
+    END IF;
+    
+    -- Get location IDs
+    SELECT id INTO miami_location_id 
+    FROM locations 
+    WHERE name ILIKE '%miami%' 
+    LIMIT 1;
+    
+    SELECT id INTO summerlin_location_id 
+    FROM locations 
+    WHERE name ILIKE '%summerlin%' 
+    LIMIT 1;
+    
+    SELECT id INTO honolulu_location_id 
+    FROM locations 
+    WHERE name ILIKE '%honolulu%' 
+    LIMIT 1;
+    
+    -- Create assignments if they don't exist
+    IF aesthetician_id IS NOT NULL AND summerlin_location_id IS NOT NULL THEN
+        INSERT INTO user_location_assignments (
+            user_id,
+            location_id,
+            assigned_at,
+            assigned_by
+        ) 
+        SELECT 
+            aesthetician_id,
+            summerlin_location_id,
+            NOW(),
+            NULL
+        WHERE NOT EXISTS (
+            SELECT 1 FROM user_location_assignments 
+            WHERE user_id = aesthetician_id 
+            AND location_id = summerlin_location_id
+        );
+        
+        RAISE NOTICE 'Assigned aesthetician to Summerlin location';
+    END IF;
+    
+    IF consultant_id IS NOT NULL AND honolulu_location_id IS NOT NULL THEN
+        INSERT INTO user_location_assignments (
+            user_id,
+            location_id,
+            assigned_at,
+            assigned_by
+        ) 
+        SELECT 
+            consultant_id,
+            honolulu_location_id,
+            NOW(),
+            NULL
+        WHERE NOT EXISTS (
+            SELECT 1 FROM user_location_assignments 
+            WHERE user_id = consultant_id 
+            AND location_id = honolulu_location_id
+        );
+        
+        RAISE NOTICE 'Assigned consultant to Honolulu location';
+    END IF;
+    
+END $$;
 
 -- Verify the assignments were created
-SELECT 'Final verification:' as info;
 SELECT 
-  l.name as location_name,
-  up.first_name || ' ' || up.last_name as staff_name,
-  up.role,
-  ula.assigned_at
+    'CREATED ASSIGNMENTS' as section,
+    up.first_name || ' ' || up.last_name as staff_name,
+    up.role,
+    l.name as location_name,
+    ula.assigned_at
 FROM user_location_assignments ula
-JOIN locations l ON ula.location_id = l.id
 JOIN user_profiles up ON ula.user_id = up.id
-ORDER BY l.name, up.last_name;
-
-COMMIT;
+JOIN locations l ON ula.location_id = l.id
+ORDER BY ula.assigned_at DESC;

@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Users, Plus, X, Loader2, RefreshCw, Bug } from "lucide-react"
+import { Users, Plus, X, Loader2, RefreshCw, Bug, Eye } from "lucide-react"
 import {
   getLocationStaff,
   assignUserToLocation,
@@ -17,6 +17,7 @@ import {
   type StaffMember,
   type UserProfile,
 } from "@/lib/locations"
+import { ComprehensiveStaffDialog } from "./comprehensive-staff-dialog"
 
 interface ExtendedLocation extends Location {
   staff_count: number
@@ -38,6 +39,7 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
   const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null)
   const [debugMode, setDebugMode] = useState(false)
   const [debugInfo, setDebugInfo] = useState<any>(null)
+  const [showComprehensiveView, setShowComprehensiveView] = useState(false)
 
   useEffect(() => {
     if (open) {
@@ -245,173 +247,196 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Users className="h-5 w-5" />
-            Manage Staff - {location.name}
-            <div className="ml-auto flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => loadData()} disabled={loading}>
-                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-              </Button>
-              <Button variant="ghost" size="sm" onClick={handleDebug}>
-                <Bug className="h-4 w-4" />
-                Debug
-              </Button>
-            </div>
-          </DialogTitle>
-          <DialogDescription>
-            Assign and manage staff for this location
-            <br />
-            <span className="text-xs text-gray-500">
-              Location ID: {location.id} | Expected Staff: {location.staff_count} | Actual Staff: {staff.length}
-            </span>
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-6">
-          {message && (
-            <Alert
-              variant={message.type === "error" ? "destructive" : message.type === "success" ? "default" : "default"}
-            >
-              <AlertDescription>{message.text}</AlertDescription>
-            </Alert>
-          )}
-
-          {/* Current Staff */}
-          <div className="space-y-4">
-            <h4 className="font-medium">Current Staff ({staff.length})</h4>
-            {staff.length === 0 ? (
-              <div className="text-center py-8 text-gray-500">
-                <Users className="h-12 w-12 mx-auto mb-4 text-gray-400" />
-                <p className="font-medium">No staff assigned to this location</p>
-                <p className="text-sm">Assign staff members to get started</p>
-                {location.staff_count > 0 && (
-                  <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                    <p className="text-sm text-yellow-800">
-                      ⚠️ Data inconsistency detected: Location shows {location.staff_count} staff but none are displayed.
-                      <br />
-                      Click Debug to investigate.
-                    </p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto">
-                {staff.map((member) => (
-                  <div key={member.user_id} className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center space-x-3">
-                      <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center">
-                        <span className="text-gray-600 font-medium text-sm">
-                          {getInitials(member.first_name, member.last_name)}
-                        </span>
-                      </div>
-                      <div>
-                        <div className="flex items-center space-x-2">
-                          <p className="font-medium">
-                            {member.first_name} {member.last_name}
-                          </p>
-                          <Badge variant={getRoleBadgeVariant(member.role)}>{formatRoleName(member.role)}</Badge>
-                          {member.is_active === false && (
-                            <Badge variant="secondary" className="text-xs">
-                              Inactive
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-sm text-gray-600">{member.email}</p>
-                        <p className="text-xs text-gray-500">
-                          Assigned: {new Date(member.assigned_at).toLocaleDateString()}
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRemoveStaff(member.user_id, `${member.first_name} ${member.last_name}`)}
-                      disabled={loading}
-                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                    >
-                      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Assign New Staff */}
-          <div className="space-y-4">
-            <h4 className="font-medium">Assign New Staff</h4>
-            {availableUsers.length > 0 ? (
-              <div className="flex gap-2">
-                <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-                  <SelectTrigger className="flex-1">
-                    <SelectValue placeholder="Select a user to assign" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableUsers.map((user) => (
-                      <SelectItem key={user.id} value={user.id}>
-                        {user.first_name} {user.last_name} ({formatRoleName(user.role)}) - {user.email}
-                        {user.is_active === false && " (Inactive)"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button onClick={handleAssignStaff} disabled={!selectedUserId || loading}>
-                  {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
-                  Assign
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Users className="h-5 w-5" />
+              Manage Staff - {location.name}
+              <div className="ml-auto flex gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowComprehensiveView(true)}
+                  className="text-blue-600 hover:text-blue-700"
+                >
+                  <Eye className="h-4 w-4 mr-1" />
+                  All Locations
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => loadData()} disabled={loading}>
+                  <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                </Button>
+                <Button variant="ghost" size="sm" onClick={handleDebug}>
+                  <Bug className="h-4 w-4" />
+                  Debug
                 </Button>
               </div>
-            ) : (
-              <div className="text-center py-4 text-gray-500">
-                <Users className="h-8 w-8 mx-auto mb-2 text-gray-400" />
-                <p>No unassigned staff available</p>
-                <p className="text-sm">All aestheticians and consultants are already assigned to locations</p>
-              </div>
-            )}
-          </div>
+            </DialogTitle>
+            <DialogDescription>
+              Assign and manage staff for this location
+              <br />
+              <span className="text-xs text-gray-500">
+                Location ID: {location.id} | Expected Staff: {location.staff_count} | Actual Staff: {staff.length}
+              </span>
+            </DialogDescription>
+          </DialogHeader>
 
-          {/* Debug Information */}
-          {debugMode && debugInfo && (
+          <div className="space-y-6">
+            {message && (
+              <Alert
+                variant={message.type === "error" ? "destructive" : message.type === "success" ? "default" : "default"}
+              >
+                <AlertDescription>{message.text}</AlertDescription>
+              </Alert>
+            )}
+
+            {/* Current Staff */}
             <div className="space-y-4">
-              <h4 className="font-medium">Debug Information</h4>
-              <div className="bg-gray-50 p-4 rounded-lg text-xs font-mono max-h-60 overflow-y-auto">
-                <div className="space-y-2">
-                  <div>
-                    <strong>Location:</strong>
-                    <pre className="mt-1">{JSON.stringify(debugInfo.location, null, 2)}</pre>
-                  </div>
-                  <div>
-                    <strong>Raw Assignments:</strong>
-                    <pre className="mt-1">{JSON.stringify(debugInfo.assignments, null, 2)}</pre>
-                  </div>
-                  <div>
-                    <strong>Join Query Result:</strong>
-                    <pre className="mt-1">{JSON.stringify(debugInfo.testQuery, null, 2)}</pre>
-                  </div>
-                  <div>
-                    <strong>Alternative Query Result:</strong>
-                    <pre className="mt-1">{JSON.stringify(debugInfo.altQuery, null, 2)}</pre>
+              <h4 className="font-medium">Current Staff ({staff.length})</h4>
+              {staff.length === 0 ? (
+                <div className="text-center py-8 text-gray-500">
+                  <Users className="h-12 w-12 mx-auto mb-4 text-gray-400" />
+                  <p className="font-medium">No staff assigned to this location</p>
+                  <p className="text-sm">Assign staff members to get started</p>
+                  {location.staff_count > 0 && (
+                    <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                      <p className="text-sm text-yellow-800">
+                        ⚠️ Data inconsistency detected: Location shows {location.staff_count} staff but none are
+                        displayed.
+                        <br />
+                        Click Debug to investigate.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {staff.map((member) => (
+                    <div key={member.user_id} className="flex items-center justify-between p-3 border rounded-lg">
+                      <div className="flex items-center space-x-3">
+                        <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center">
+                          <span className="text-gray-600 font-medium text-sm">
+                            {getInitials(member.first_name, member.last_name)}
+                          </span>
+                        </div>
+                        <div>
+                          <div className="flex items-center space-x-2">
+                            <p className="font-medium">
+                              {member.first_name} {member.last_name}
+                            </p>
+                            <Badge variant={getRoleBadgeVariant(member.role)}>{formatRoleName(member.role)}</Badge>
+                            {member.is_active === false && (
+                              <Badge variant="secondary" className="text-xs">
+                                Inactive
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-sm text-gray-600">{member.email}</p>
+                          <p className="text-xs text-gray-500">
+                            Assigned: {new Date(member.assigned_at).toLocaleDateString()}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRemoveStaff(member.user_id, `${member.first_name} ${member.last_name}`)}
+                        disabled={loading}
+                        className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                      >
+                        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Assign New Staff */}
+            <div className="space-y-4">
+              <h4 className="font-medium">Assign New Staff</h4>
+              {availableUsers.length > 0 ? (
+                <div className="flex gap-2">
+                  <Select value={selectedUserId} onValueChange={setSelectedUserId}>
+                    <SelectTrigger className="flex-1">
+                      <SelectValue placeholder="Select a user to assign" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableUsers.map((user) => (
+                        <SelectItem key={user.id} value={user.id}>
+                          {user.first_name} {user.last_name} ({formatRoleName(user.role)}) - {user.email}
+                          {user.is_active === false && " (Inactive)"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button onClick={handleAssignStaff} disabled={!selectedUserId || loading}>
+                    {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
+                    Assign
+                  </Button>
+                </div>
+              ) : (
+                <div className="text-center py-4 text-gray-500">
+                  <Users className="h-8 w-8 mx-auto mb-2 text-gray-400" />
+                  <p>No unassigned staff available</p>
+                  <p className="text-sm">All aestheticians and consultants are already assigned to locations</p>
+                </div>
+              )}
+            </div>
+
+            {/* Debug Information */}
+            {debugMode && debugInfo && (
+              <div className="space-y-4">
+                <h4 className="font-medium">Debug Information</h4>
+                <div className="bg-gray-50 p-4 rounded-lg text-xs font-mono max-h-60 overflow-y-auto">
+                  <div className="space-y-2">
+                    <div>
+                      <strong>Location:</strong>
+                      <pre className="mt-1">{JSON.stringify(debugInfo.location, null, 2)}</pre>
+                    </div>
+                    <div>
+                      <strong>Raw Assignments:</strong>
+                      <pre className="mt-1">{JSON.stringify(debugInfo.assignments, null, 2)}</pre>
+                    </div>
+                    <div>
+                      <strong>Join Query Result:</strong>
+                      <pre className="mt-1">{JSON.stringify(debugInfo.testQuery, null, 2)}</pre>
+                    </div>
+                    <div>
+                      <strong>Alternative Query Result:</strong>
+                      <pre className="mt-1">{JSON.stringify(debugInfo.altQuery, null, 2)}</pre>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Quick Actions */}
-          <div className="flex justify-between items-center pt-4 border-t">
-            <div className="text-sm text-gray-600">
-              <p>
-                💡 <strong>Tip:</strong> Admin and Office users automatically have access to all locations
-              </p>
+            {/* Quick Actions */}
+            <div className="flex justify-between items-center pt-4 border-t">
+              <div className="text-sm text-gray-600">
+                <p>
+                  💡 <strong>Tip:</strong> Admin and Office users automatically have access to all locations
+                </p>
+              </div>
+              <Button variant="outline" onClick={() => onOpenChange(false)}>
+                Done
+              </Button>
             </div>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Done
-            </Button>
           </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+
+      {/* Comprehensive Staff Management Dialog */}
+      <ComprehensiveStaffDialog
+        open={showComprehensiveView}
+        onOpenChange={setShowComprehensiveView}
+        currentLocation={location}
+        onUpdate={() => {
+          loadData()
+          onUpdate()
+        }}
+      />
+    </>
   )
 }

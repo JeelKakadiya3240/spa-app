@@ -68,6 +68,17 @@ export interface UserLocationAssignment {
   user?: UserProfile
 }
 
+export interface UserWithAssignments extends UserProfile {
+  assignments: Array<{
+    location_id: string
+    location_name: string
+    assigned_at: string
+    assigned_by?: string
+  }>
+  assignment_status: "assigned" | "unassigned"
+  primary_location?: string
+}
+
 export async function createLocation(locationData: CreateLocationData) {
   try {
     const { data, error } = await supabaseAdmin
@@ -343,6 +354,90 @@ export async function getLocationStaff(locationId: string) {
   } catch (error) {
     console.error("Get location staff exception:", error)
     return { error: "Failed to fetch location staff" }
+  }
+}
+
+export async function getAllUsersWithAssignments() {
+  try {
+    console.log("=== getAllUsersWithAssignments called ===")
+
+    // Get all users (aestheticians, consultants, and others)
+    const { data: users, error: usersError } = await supabaseAdmin
+      .from("user_profiles")
+      .select("*")
+      .order("role", { ascending: true })
+      .order("first_name", { ascending: true })
+
+    if (usersError) {
+      console.error("Get users error:", usersError)
+      return { error: usersError.message }
+    }
+
+    // Get all assignments with location information
+    const { data: assignments, error: assignmentsError } = await supabaseAdmin
+      .from("user_location_assignments")
+      .select(`
+        user_id,
+        location_id,
+        assigned_at,
+        assigned_by,
+        locations!inner (
+          id,
+          name,
+          is_active
+        )
+      `)
+
+    if (assignmentsError) {
+      console.error("Get assignments error:", assignmentsError)
+      return { error: assignmentsError.message }
+    }
+
+    // Get all locations for reference
+    const { data: locations, error: locationsError } = await supabaseAdmin
+      .from("locations")
+      .select("*")
+      .eq("is_active", true)
+      .order("name", { ascending: true })
+
+    if (locationsError) {
+      console.error("Get locations error:", locationsError)
+      return { error: locationsError.message }
+    }
+
+    // Combine users with their assignments
+    const usersWithAssignments: UserWithAssignments[] = (users || []).map((user) => {
+      const userAssignments = (assignments || [])
+        .filter((assignment) => assignment.user_id === user.id)
+        .map((assignment) => ({
+          location_id: assignment.location_id,
+          location_name: assignment.locations?.name || "Unknown Location",
+          assigned_at: assignment.assigned_at,
+          assigned_by: assignment.assigned_by,
+        }))
+
+      const assignmentStatus: "assigned" | "unassigned" = userAssignments.length > 0 ? "assigned" : "unassigned"
+
+      const primaryLocation = userAssignments.length > 0 ? userAssignments[0].location_name : undefined
+
+      return {
+        ...user,
+        assignments: userAssignments,
+        assignment_status: assignmentStatus,
+        primary_location: primaryLocation,
+      }
+    })
+
+    console.log("Users with assignments processed:", usersWithAssignments.length)
+
+    return {
+      success: true,
+      users: usersWithAssignments,
+      locations: locations || [],
+    }
+  } catch (error) {
+    console.error("Get all users with assignments exception:", error)
+    return { error: "Failed to fetch users with assignments" }
   }
 }
 
