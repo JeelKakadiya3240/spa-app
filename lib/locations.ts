@@ -172,15 +172,40 @@ export async function getLocationStaff(locationId: string) {
       .from("user_location_assignments")
       .select(`
         *,
-        user_profiles(*)
+        user_profiles(
+          id,
+          email,
+          first_name,
+          last_name,
+          role,
+          is_active,
+          created_at
+        )
       `)
       .eq("location_id", locationId)
+      .order("assigned_at", { ascending: false })
 
     if (error) {
       return { error: error.message }
     }
 
-    const staff = assignments?.map((assignment) => assignment.user_profiles).filter(Boolean) || []
+    // Transform the data to flatten the user profile information
+    const staff =
+      assignments
+        ?.map((assignment) => ({
+          id: assignment.user_profiles?.id,
+          user_id: assignment.user_id,
+          location_id: assignment.location_id,
+          assigned_at: assignment.assigned_at,
+          assigned_by: assignment.assigned_by,
+          email: assignment.user_profiles?.email,
+          first_name: assignment.user_profiles?.first_name,
+          last_name: assignment.user_profiles?.last_name,
+          role: assignment.user_profiles?.role,
+          is_active: assignment.user_profiles?.is_active,
+          created_at: assignment.user_profiles?.created_at,
+        }))
+        .filter((staff) => staff.id) || []
 
     return { success: true, staff }
   } catch (error) {
@@ -285,8 +310,9 @@ export async function getUnassignedUsers() {
     // Get users who are aestheticician or consultant but not assigned to any location
     const { data: profiles, error: profileError } = await supabaseAdmin
       .from("user_profiles")
-      .select("*")
+      .select("id, email, first_name, last_name, role, is_active, created_at")
       .in("role", ["aesthetician", "consultant"])
+      .eq("is_active", true)
 
     if (profileError) {
       return { error: profileError.message }
