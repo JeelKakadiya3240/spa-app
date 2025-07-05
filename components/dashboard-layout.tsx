@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import { Loader2, Globe } from "lucide-react"
 import { Sidebar } from "./sidebar"
 import { LocationSelectorModal } from "./location-selector-modal"
@@ -20,6 +21,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showLocationSelector, setShowLocationSelector] = useState(false)
+  const router = useRouter()
 
   useEffect(() => {
     let isMounted = true
@@ -73,7 +75,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
       console.log("DashboardLayout: Auth state changed:", event, "for path:", currentPath)
       if (event === "SIGNED_OUT" && isMounted) {
         console.log("DashboardLayout: User signed out, redirecting to login")
-        window.location.href = "/login"
+        router.push("/login")
       }
     })
 
@@ -81,7 +83,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
       isMounted = false
       subscription.unsubscribe()
     }
-  }, [currentPath])
+  }, [currentPath, router])
 
   const handleLocationSelected = (location: any) => {
     console.log("DashboardLayout: Location selected:", location.name, "for path:", currentPath)
@@ -121,10 +123,10 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
         document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;"
       })
 
-      window.location.href = "/login"
+      router.push("/login")
     } catch (error) {
       console.error("DashboardLayout: Logout error:", error)
-      window.location.href = "/login"
+      router.push("/login")
     }
   }
 
@@ -148,7 +150,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
           <p className="text-red-600">{error || "Authentication required"}</p>
           <p className="text-gray-600">Please refresh the page or contact support if the issue persists.</p>
           <button
-            onClick={() => (window.location.href = "/login")}
+            onClick={() => router.push("/login")}
             className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors"
           >
             Go to Login
@@ -195,41 +197,50 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
 
   return (
     <>
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-gray-50 flex">
         <Sidebar profile={userContext.profile} onLogout={handleLogout} />
 
         {/* Main Content */}
-        <div className="lg:pl-80">
+        <div className="flex-1 lg:ml-0">
           {/* Header */}
           <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-white px-4 sm:px-6">
             <div className="flex flex-1 items-center gap-4 lg:gap-6">
-              {/* Mobile menu button space */}
+              {/* Mobile menu space - handled by sidebar now */}
               <div className="w-10 lg:hidden" />
 
-              <div className="flex-1">
-                <h1 className="text-lg font-semibold md:text-xl">{getPageTitle()}</h1>
+              <div className="flex-1 min-w-0">
+                <h1 className="text-lg font-semibold md:text-xl truncate">{getPageTitle()}</h1>
                 {userContext.currentLocation && (
-                  <p className="text-sm text-gray-600 flex items-center gap-1">{getLocationDisplay()}</p>
+                  <p className="text-sm text-gray-600 flex items-center gap-1 truncate">{getLocationDisplay()}</p>
                 )}
                 {!userContext.currentLocation && currentPath === "/first-visit" && (
-                  <p className="text-sm text-amber-600">First visit forms require location-specific staff access</p>
+                  <p className="text-sm text-amber-600 truncate">
+                    First visit forms require location-specific staff access
+                  </p>
                 )}
               </div>
 
               {/* Only show location switcher for admin/office users */}
               {(userContext.profile.role === "admin" || userContext.profile.role === "office") && (
-                <LocationSwitcher
-                  currentLocation={userContext.currentLocation}
-                  availableLocations={userContext.availableLocations}
-                  userRole={userContext.profile.role}
-                  onLocationChange={handleLocationChange}
-                />
+                <div className="hidden sm:block">
+                  <LocationSwitcher
+                    currentLocation={userContext.currentLocation}
+                    availableLocations={userContext.availableLocations}
+                    userRole={userContext.profile.role}
+                    onLocationChange={handleLocationChange}
+                  />
+                </div>
               )}
             </div>
           </header>
 
           {/* Page Content */}
-          <main className="p-4 lg:p-8">{children}</main>
+          <main className="p-4 lg:p-8">
+            <div className="lg:pl-0 pl-0">
+              {/* Add top padding on mobile to account for hamburger menu */}
+              <div className="lg:pt-0 pt-16">{children}</div>
+            </div>
+          </main>
         </div>
       </div>
 

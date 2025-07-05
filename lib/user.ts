@@ -211,6 +211,22 @@ export async function setCurrentLocation(locationId: string) {
   }
 }
 
+export async function getUserProfile(userId: string): Promise<UserProfile | null> {
+  try {
+    const { data: profile, error } = await supabase.from("user_profiles").select("*").eq("id", userId).single()
+
+    if (error) {
+      console.error("Error fetching user profile:", error)
+      return null
+    }
+
+    return profile as UserProfile
+  } catch (error) {
+    console.error("Exception in getUserProfile:", error)
+    return null
+  }
+}
+
 // Hook for using user data in components
 export function useUser() {
   const [user, setUser] = useState<any>(null)

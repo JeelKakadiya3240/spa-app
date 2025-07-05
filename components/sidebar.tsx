@@ -1,53 +1,66 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { cn } from "@/lib/utils"
+import { Calendar, Users, MapPin, Settings, BarChart3, Stethoscope, UserPlus, Menu, Home } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import {
-  LayoutDashboard,
-  Users,
-  Calendar,
-  UserPlus,
-  FileText,
-  BarChart3,
-  Settings,
-  LogOut,
-  MapPin,
-  Clipboard,
-  Shield,
-  UserCheck,
-} from "lucide-react"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { getCurrentUserWithProfile, type UserWithLocationContext } from "@/lib/user"
 
 interface SidebarProps {
-  profile: any
-  onLogout: () => void
+  className?: string
 }
 
-export function Sidebar({ profile, onLogout }: SidebarProps) {
+export function Sidebar({ className }: SidebarProps) {
   const pathname = usePathname()
-  const [isCollapsed, setIsCollapsed] = useState(false)
+  const [userContext, setUserContext] = useState<UserWithLocationContext | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [mobileOpen, setMobileOpen] = useState(false)
 
-  const navigation = [
+  useEffect(() => {
+    async function loadUserContext() {
+      try {
+        const context = await getCurrentUserWithProfile()
+        setUserContext(context)
+      } catch (error) {
+        console.error("Error loading user context:", error)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadUserContext()
+  }, [])
+
+  if (loading) {
+    return (
+      <div className="w-80 bg-white border-r border-gray-200 p-4">
+        <div className="animate-pulse">
+          <div className="h-4 bg-gray-200 rounded mb-4"></div>
+          <div className="space-y-2">
+            {[...Array(6)].map((_, i) => (
+              <div key={i} className="h-8 bg-gray-200 rounded"></div>
+            ))}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!userContext) {
+    return null
+  }
+
+  const { profile, currentLocation } = userContext
+
+  const navigationItems = [
     {
       name: "Dashboard",
       href: "/dashboard",
-      icon: LayoutDashboard,
+      icon: Home,
       roles: ["admin", "office", "aesthetician", "consultant"],
-    },
-    {
-      name: "User Management",
-      href: "/users",
-      icon: Users,
-      roles: ["admin", "office"],
-    },
-    {
-      name: "Location Management",
-      href: "/locations",
-      icon: MapPin,
-      roles: ["admin", "office"],
     },
     {
       name: "Appointments",
@@ -56,30 +69,41 @@ export function Sidebar({ profile, onLogout }: SidebarProps) {
       roles: ["admin", "office", "aesthetician", "consultant"],
     },
     {
-      name: "Client Management",
+      name: "Clients",
       href: "/clients",
-      icon: UserPlus,
+      icon: Users,
       roles: ["admin", "office", "aesthetician", "consultant"],
-    },
-    {
-      name: "First Visit Form",
-      href: "/first-visit",
-      icon: Clipboard,
-      roles: ["aesthetician", "consultant"], // Restricted to location staff only
-      badge: "Location Staff Only",
-      badgeVariant: "secondary" as const,
     },
     {
       name: "Treatments",
       href: "/treatments",
-      icon: FileText,
+      icon: Stethoscope,
       roles: ["admin", "office", "aesthetician", "consultant"],
     },
     {
-      name: "Reports & Analytics",
+      name: "First Visit",
+      href: "/first-visit",
+      icon: UserPlus,
+      roles: ["aesthetician", "consultant"],
+      badge: "Staff Only",
+    },
+    {
+      name: "Reports",
       href: "/reports",
       icon: BarChart3,
       roles: ["admin", "office"],
+    },
+    {
+      name: "Users",
+      href: "/users",
+      icon: Users,
+      roles: ["admin"],
+    },
+    {
+      name: "Locations",
+      href: "/locations",
+      icon: MapPin,
+      roles: ["admin"],
     },
     {
       name: "Settings",
@@ -89,123 +113,99 @@ export function Sidebar({ profile, onLogout }: SidebarProps) {
     },
   ]
 
-  const filteredNavigation = navigation.filter((item) => item.roles.includes(profile?.role))
+  const filteredItems = navigationItems.filter((item) => item.roles.includes(profile.role))
 
-  return (
-    <div className="flex h-full w-80 flex-col bg-white border-r border-gray-200 lg:fixed lg:inset-y-0">
-      {/* Logo */}
-      <div className="flex h-16 items-center justify-between px-6 border-b border-gray-200">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-            <span className="text-white font-bold text-sm">JSO</span>
+  const SidebarContent = () => (
+    <div className="flex flex-col h-full">
+      {/* Profile Section */}
+      <div className="p-4 border-b border-gray-200">
+        <div className="flex flex-col space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-gray-900 truncate">
+              {profile.first_name} {profile.last_name}
+            </h2>
+            <Badge variant="secondary" className="text-xs">
+              {profile.role}
+            </Badge>
           </div>
-          <span className="font-semibold text-lg">JSO Spa</span>
-        </div>
-      </div>
-
-      {/* User Info */}
-      <div className="px-6 py-4 border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center">
-            <Users className="w-5 h-5 text-gray-600" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-gray-900 truncate">
-              {profile?.first_name && profile?.last_name
-                ? `${profile.first_name} ${profile.last_name}`
-                : profile?.email || "User"}
-            </p>
-            <div className="flex items-center gap-2 mt-1">
-              <Badge variant="secondary" className="text-xs capitalize">
-                {profile?.role || "Unknown"}
-              </Badge>
-              {(profile?.role === "aesthetician" || profile?.role === "consultant") && (
-                <Badge variant="outline" className="text-xs">
-                  <UserCheck className="w-3 h-3 mr-1" />
-                  Location Staff
-                </Badge>
-              )}
-              {(profile?.role === "admin" || profile?.role === "office") && (
-                <Badge variant="outline" className="text-xs">
-                  <Shield className="w-3 h-3 mr-1" />
-                  Management
-                </Badge>
-              )}
+          <p className="text-sm text-gray-600 truncate">{profile.email}</p>
+          {currentLocation && (
+            <div className="text-xs text-gray-500">
+              <span className="font-medium">Location:</span>{" "}
+              {currentLocation.isAllLocations ? "All Locations" : currentLocation.name}
             </div>
-          </div>
+          )}
         </div>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
-        {filteredNavigation.map((item) => {
+      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+        {filteredItems.map((item) => {
           const isActive = pathname === item.href
           const Icon = item.icon
 
           return (
-            <Link key={item.name} href={item.href}>
-              <div
-                className={cn(
-                  "group flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors",
+            <Link
+              key={item.name}
+              href={item.href}
+              onClick={() => setMobileOpen(false)}
+              className={`
+                flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors
+                ${
                   isActive
-                    ? "bg-blue-50 text-blue-700 border border-blue-200"
-                    : "text-gray-700 hover:bg-gray-50 hover:text-gray-900",
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <Icon
-                    className={cn(
-                      "w-5 h-5 transition-colors",
-                      isActive ? "text-blue-600" : "text-gray-500 group-hover:text-gray-700",
-                    )}
-                  />
-                  <span>{item.name}</span>
-                </div>
-                {item.badge && (
-                  <Badge variant={item.badgeVariant || "secondary"} className="text-xs ml-2">
-                    {item.badge}
-                  </Badge>
-                )}
+                    ? "bg-blue-100 text-blue-700 border border-blue-200"
+                    : "text-gray-700 hover:bg-gray-100 hover:text-gray-900"
+                }
+              `}
+            >
+              <div className="flex items-center space-x-3 min-w-0">
+                <Icon className="h-5 w-5 flex-shrink-0" />
+                <span className="truncate">{item.name}</span>
               </div>
+              {item.badge && (
+                <Badge variant="outline" className="text-xs ml-2 flex-shrink-0">
+                  {item.badge}
+                </Badge>
+              )}
             </Link>
           )
         })}
       </nav>
 
-      {/* Role-based Access Info */}
-      <div className="px-4 py-3 border-t border-gray-200">
-        <div className="bg-gray-50 rounded-lg p-3">
-          <h4 className="text-xs font-medium text-gray-700 mb-2">Access Level</h4>
-          <div className="space-y-1 text-xs text-gray-600">
-            {profile?.role === "admin" && <p>✓ Full system access and management</p>}
-            {profile?.role === "office" && <p>✓ Multi-location oversight and reporting</p>}
-            {profile?.role === "aesthetician" && (
-              <>
-                <p>✓ Client services and first visit forms</p>
-                <p>✓ Location-specific access</p>
-              </>
-            )}
-            {profile?.role === "consultant" && (
-              <>
-                <p>✓ Client consultation and first visit forms</p>
-                <p>✓ Location-specific access</p>
-              </>
-            )}
-          </div>
+      {/* Access Level Info - Hidden on mobile */}
+      <div className="hidden md:block p-4 border-t border-gray-200">
+        <div className="text-xs text-gray-500">
+          <div className="font-medium mb-1">Access Level</div>
+          <div className="capitalize">{profile.role} User</div>
+          {(profile.role === "aesthetician" || profile.role === "consultant") && (
+            <div className="mt-1 text-orange-600">Location Staff Only</div>
+          )}
         </div>
       </div>
-
-      {/* Logout */}
-      <div className="px-4 py-4 border-t border-gray-200">
-        <Button
-          onClick={onLogout}
-          variant="ghost"
-          className="w-full justify-start text-gray-700 hover:text-gray-900 hover:bg-gray-50"
-        >
-          <LogOut className="w-5 h-5 mr-3" />
-          Sign Out
-        </Button>
-      </div>
     </div>
+  )
+
+  return (
+    <>
+      {/* Mobile Menu Button - Fixed position */}
+      <div className="md:hidden fixed top-4 left-4 z-50">
+        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+          <SheetTrigger asChild>
+            <Button variant="outline" size="icon" className="h-10 w-10 bg-white shadow-md border-gray-300">
+              <Menu className="h-5 w-5" />
+              <span className="sr-only">Open menu</span>
+            </Button>
+          </SheetTrigger>
+          <SheetContent side="left" className="w-80 p-0">
+            <SidebarContent />
+          </SheetContent>
+        </Sheet>
+      </div>
+
+      {/* Desktop Sidebar */}
+      <div className={`hidden md:flex w-80 bg-white border-r border-gray-200 ${className}`}>
+        <SidebarContent />
+      </div>
+    </>
   )
 }
