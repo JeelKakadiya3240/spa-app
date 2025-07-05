@@ -1,4 +1,7 @@
+"use client"
+
 import { supabase } from "./supabase"
+import { useState, useEffect } from "react"
 
 export type UserRole = "admin" | "office" | "aesthetician" | "consultant"
 
@@ -206,4 +209,57 @@ export async function setCurrentLocation(locationId: string) {
     console.error("Exception in setCurrentLocation:", error)
     return { error: "Failed to set current location" }
   }
+}
+
+// Hook for using user data in components
+export function useUser() {
+  const [user, setUser] = useState<any>(null)
+  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadUser() {
+      try {
+        const result = await getCurrentUserWithProfile()
+
+        if (!isMounted) return
+
+        if (result) {
+          setUser(result.user)
+          setProfile(result.profile)
+          setError(null)
+        } else {
+          setError("No user found")
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError("Failed to load user")
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadUser()
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  return { user, profile, loading, error }
+}
+
+// Helper functions for state management
+export function setError(error: string) {
+  console.error("User error:", error)
+}
+
+export function setLoading(loading: boolean) {
+  console.log("User loading:", loading)
 }

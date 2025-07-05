@@ -4,10 +4,9 @@ import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { FirstVisitForm } from "@/components/first-visit-form"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { CheckCircle, UserPlus, ArrowLeft, FileText } from "lucide-react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { CheckCircle, Clock, Users, Clipboard } from "lucide-react"
 import { getCurrentUserWithProfile } from "@/lib/user"
 
 export default function FirstVisitPage() {
@@ -55,7 +54,7 @@ export default function FirstVisitPage() {
 
   if (loading) {
     return (
-      <DashboardLayout>
+      <DashboardLayout currentPath="/first-visit">
         <div className="flex items-center justify-center h-64">
           <div className="text-center">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
@@ -68,17 +67,95 @@ export default function FirstVisitPage() {
 
   if (!user || !currentLocation) {
     return (
-      <DashboardLayout>
-        <Alert>
-          <AlertDescription>Please select a location to continue with the first visit form.</AlertDescription>
-        </Alert>
+      <DashboardLayout currentPath="/first-visit">
+        <div className="space-y-6">
+          {/* Header */}
+          <div className="space-y-2">
+            <h1 className="text-2xl font-bold tracking-tight md:text-3xl">First Visit Form</h1>
+            <p className="text-muted-foreground">
+              Complete intake forms for new clients and manage their first visit experience.
+            </p>
+          </div>
+
+          {/* Process Overview */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Clipboard className="h-5 w-5" />
+                Process Overview
+              </CardTitle>
+              <CardDescription>Follow these steps to complete a first visit form</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid gap-4 md:grid-cols-5">
+                {[
+                  { step: 1, title: "Treatment Selection", icon: CheckCircle, status: "active" },
+                  { step: 2, title: "Client Information", icon: Users, status: "pending" },
+                  { step: 3, title: "Medical History", icon: Clipboard, status: "pending" },
+                  { step: 4, title: "Preferences", icon: Clock, status: "pending" },
+                  { step: 5, title: "Consent & Signature", icon: CheckCircle, status: "pending" },
+                ].map((item) => (
+                  <div key={item.step} className="flex flex-col items-center text-center space-y-2">
+                    <div
+                      className={`flex h-12 w-12 items-center justify-center rounded-full border-2 ${
+                        item.status === "active"
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-muted-foreground/20 bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      <item.icon className="h-5 w-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium">{item.title}</p>
+                      <Badge variant={item.status === "active" ? "default" : "secondary"} className="text-xs">
+                        Step {item.step}
+                      </Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Instructions */}
+          <Card className="mt-6">
+            <CardHeader>
+              <CardTitle>Instructions</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="prose prose-sm max-w-none">
+                <ul className="space-y-2">
+                  <li>
+                    <strong>Step 1:</strong> Staff member selects the treatment and enters basic client information
+                  </li>
+                  <li>
+                    <strong>Step 2:</strong> Hand the iPad to the client to complete medical history and treatment
+                    preferences
+                  </li>
+                  <li>
+                    <strong>Step 3:</strong> Review all information with the client and obtain digital signature for
+                    consent
+                  </li>
+                  <li>
+                    <strong>Note:</strong> Add-on services are only offered to new clients (leads) during their first
+                    visit
+                  </li>
+                  <li>
+                    <strong>Tip:</strong> The system will automatically detect returning clients and show their visit
+                    history
+                  </li>
+                </ul>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </DashboardLayout>
     )
   }
 
   if (completedForm) {
     return (
-      <DashboardLayout>
+      <DashboardLayout currentPath="/first-visit">
         <div className="max-w-2xl mx-auto">
           <Card>
             <CardHeader className="text-center">
@@ -116,14 +193,20 @@ export default function FirstVisitPage() {
                 </p>
 
                 <div className="flex flex-col sm:flex-row gap-3 justify-center">
-                  <Button onClick={handleStartNew} className="h-12">
-                    <UserPlus className="w-4 h-4 mr-2" />
+                  <button
+                    onClick={handleStartNew}
+                    className="h-12 bg-blue-500 text-white rounded-lg px-4 py-2 flex items-center gap-2"
+                  >
+                    <Users className="w-4 h-4" />
                     Start New Form
-                  </Button>
-                  <Button variant="outline" onClick={() => router.push("/clients")} className="h-12">
-                    <FileText className="w-4 h-4 mr-2" />
+                  </button>
+                  <button
+                    onClick={() => router.push("/clients")}
+                    className="h-12 bg-gray-200 text-gray-800 rounded-lg px-4 py-2 flex items-center gap-2"
+                  >
+                    <Clipboard className="w-4 h-4" />
                     View Clients
-                  </Button>
+                  </button>
                 </div>
               </div>
             </CardContent>
@@ -135,12 +218,15 @@ export default function FirstVisitPage() {
 
   if (showForm) {
     return (
-      <DashboardLayout>
+      <DashboardLayout currentPath="/first-visit">
         <div className="mb-4">
-          <Button variant="outline" onClick={() => setShowForm(false)} className="h-12">
-            <ArrowLeft className="w-4 h-4 mr-2" />
+          <button
+            onClick={() => setShowForm(false)}
+            className="h-12 bg-gray-200 text-gray-800 rounded-lg px-4 py-2 flex items-center gap-2"
+          >
+            <Clock className="w-4 h-4" />
             Back to Overview
-          </Button>
+          </button>
         </div>
         <FirstVisitForm locationId={currentLocation.id} staffMemberId={user.id} onComplete={handleFormComplete} />
       </DashboardLayout>
@@ -148,7 +234,7 @@ export default function FirstVisitPage() {
   }
 
   return (
-    <DashboardLayout>
+    <DashboardLayout currentPath="/first-visit">
       <div className="max-w-4xl mx-auto">
         <div className="mb-8">
           <h1 className="text-2xl sm:text-3xl font-bold mb-2">First Visit Form</h1>
@@ -160,7 +246,7 @@ export default function FirstVisitPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <FileText className="w-5 h-5" />
+                <Clipboard className="w-5 h-5" />
                 Process Overview
               </CardTitle>
             </CardHeader>
@@ -203,7 +289,7 @@ export default function FirstVisitPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <UserPlus className="w-5 h-5" />
+                <Users className="w-5 h-5" />
                 Session Information
               </CardTitle>
             </CardHeader>
@@ -227,10 +313,13 @@ export default function FirstVisitPage() {
                 </div>
               </div>
 
-              <Button onClick={handleStartForm} className="w-full h-12 text-base">
-                <UserPlus className="w-5 h-5 mr-2" />
+              <button
+                onClick={handleStartForm}
+                className="w-full h-12 text-base bg-blue-500 text-white rounded-lg flex items-center gap-2"
+              >
+                <Users className="w-5 h-5" />
                 Start First Visit Form
-              </Button>
+              </button>
             </CardContent>
           </Card>
         </div>

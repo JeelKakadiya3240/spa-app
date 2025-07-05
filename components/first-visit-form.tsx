@@ -1,121 +1,137 @@
 "use client"
-
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Separator } from "@/components/ui/separator"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Loader2, ChevronLeft, ChevronRight, Check, AlertCircle, User, FileText, Heart, Shield } from "lucide-react"
 import {
-  CheckCircle,
-  AlertTriangle,
-  User,
-  Stethoscope,
-  Package,
-  FileText,
-  FilePenLineIcon as Signature,
-} from "lucide-react"
-import {
-  getAllTreatments,
-  getTreatmentAddonsForLeads,
-  findClientByContact,
-  createFirstVisitForm,
+  getTreatmentCategories,
+  getTreatmentsByCategory,
+  getTreatmentAddons,
+  findClient,
+  createClient,
   getClientHistory,
+  createFirstVisitForm,
+  updateFirstVisitForm,
+  completeFirstVisitForm,
+  type Treatment,
+  type TreatmentCategory,
+  type TreatmentAddon,
+  type Client,
 } from "@/lib/treatments"
-
-interface Treatment {
-  id: string
-  name: string
-  description?: string
-  base_price?: number
-  consent_text?: string
-  treatment_categories: {
-    name: string
-  }
-}
-
-interface TreatmentAddon {
-  id: string
-  name: string
-  description?: string
-  price: number
-  consent_text?: string
-}
-
-interface Client {
-  id: string
-  email: string
-  phone?: string
-  first_name: string
-  last_name: string
-  status: "lead" | "member"
-  total_visits: number
-}
+import { getCurrentUser } from "@/lib/user"
 
 interface FirstVisitFormProps {
   locationId: string
-  staffMemberId: string
   onComplete?: (formData: any) => void
 }
 
-export function FirstVisitForm({ locationId, staffMemberId, onComplete }: FirstVisitFormProps) {
+const steps = [
+  { id: 1, name: "Treatment Selection", icon: FileText },
+  { id: 2, name: "Client Information", icon: User },
+  { id: 3, name: "Medical History", icon: Heart },
+  { id: 4, name: "Preferences", icon: Shield },
+  { id: 5, name: "Consent & Signature", icon: Check },
+]
+
+export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) {
   const [currentStep, setCurrentStep] = useState(1)
-  const [treatments, setTreatments] = useState<Treatment[]>([])
-  const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
-  const [availableAddons, setAvailableAddons] = useState<TreatmentAddon[]>([])
-  const [selectedAddons, setSelectedAddons] = useState<string[]>([])
-  const [client, setClient] = useState<Client | null>(null)
-  const [clientHistory, setClientHistory] = useState<any>(null)
-  const [isExistingClient, setIsExistingClient] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [formId, setFormId] = useState<string | null>(null)
 
-  // Form data
-  const [formData, setFormData] = useState({
-    // Client Information
+  // Step 1: Treatment Selection
+  const [categories, setCategories] = useState<TreatmentCategory[]>([])
+  const [treatments, setTreatments] = useState<Treatment[]>([])
+  const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
+  const [addons, setAddons] = useState<TreatmentAddon[]>([])
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([])
+
+  // Step 2: Client Information
+  const [clientData, setClientData] = useState({
     email: "",
     phone: "",
-    firstName: "",
-    lastName: "",
-    dateOfBirth: "",
+    first_name: "",
+    last_name: "",
+    date_of_birth: "",
+    address: "",
+    city: "",
+    state: "",
+    zip_code: "",
+    emergency_contact_name: "",
+    emergency_contact_phone: "",
+  })
+  const [existingClient, setExistingClient] = useState<Client | null>(null)
+  const [clientHistory, setClientHistory] = useState<any[]>([])
+  const [isNewClient, setIsNewClient] = useState(true)
 
-    // Medical Information
-    isPregnant: false,
-    isNursing: false,
-    hasAllergies: false,
-    allergiesDescription: "",
-    currentMedications: "",
-    skinConditions: "",
-    recentProcedures: "",
-    medicalNotes: "",
-
-    // Treatment Information
-    treatmentGoals: "",
-    previousTreatments: "",
-    skinConcerns: "",
-
-    // Consent
-    consentSigned: false,
-    consentSignature: "",
+  // Step 3: Medical History
+  const [medicalData, setMedicalData] = useState({
+    medical_conditions: "",
+    medications: "",
+    allergies: "",
+    previous_treatments: "",
   })
 
-  // Load treatments on component mount
+  // Step 4: Preferences
+  const [preferencesData, setPreferencesData] = useState({
+    skin_concerns: "",
+    treatment_goals: "",
+    communication_preference: "email",
+    marketing_consent: false,
+  })
+
+  // Step 5: Consent
+  const [consentData, setConsentData] = useState({
+    consent_given: false,
+    consent_signature: "",
+    terms_accepted: false,
+    privacy_accepted: false,
+  })
+
+  // Pricing
+  const [totalAmount, setTotalAmount] = useState(0)
+
   useEffect(() => {
-    loadTreatments()
+    loadTreatmentCategories()
   }, [])
 
-  const loadTreatments = async () => {
+  useEffect(() => {
+    calculateTotal()
+  }, [selectedTreatment, selectedAddons, addons])
+
+  const loadTreatmentCategories = async () => {
     setLoading(true)
     try {
-      const result = await getAllTreatments()
+      const result = await getTreatmentCategories()
       if (result.success) {
-        setTreatments(result.treatments || [])
+        setCategories(result.data)
       } else {
-        setError(result.error || "Failed to load treatments")
+        setError(result.error)
+      }
+    } catch (err) {
+      setError("Failed to load treatment categories")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const loadTreatments = async (categoryId: string) => {
+    setLoading(true)
+    try {
+      const result = await getTreatmentsByCategory(categoryId)
+      if (result.success) {
+        setTreatments(result.data)
+      } else {
+        setError(result.error)
       }
     } catch (err) {
       setError("Failed to load treatments")
@@ -124,708 +140,728 @@ export function FirstVisitForm({ locationId, staffMemberId, onComplete }: FirstV
     }
   }
 
-  const handleTreatmentSelect = async (treatmentId: string) => {
-    const treatment = treatments.find((t) => t.id === treatmentId)
-    if (!treatment) return
-
-    setSelectedTreatment(treatment)
-
-    // Load add-ons for this treatment (only for leads)
-    if (!client || client.status === "lead") {
-      try {
-        const result = await getTreatmentAddonsForLeads(treatmentId)
-        if (result.success) {
-          setAvailableAddons(result.addons || [])
-        }
-      } catch (err) {
-        console.error("Failed to load add-ons:", err)
-      }
-    }
-  }
-
-  const handleClientInfoChange = async (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }))
-
-    // Check for existing client when email or phone is entered
-    if ((field === "email" || field === "phone") && value.length > 3) {
-      try {
-        const result = await findClientByContact(
-          field === "email" ? value : formData.email,
-          field === "phone" ? value : formData.phone,
-        )
-
-        if (result.success && result.client) {
-          setClient(result.client)
-          setIsExistingClient(true)
-
-          // Pre-fill form with existing client data
-          setFormData((prev) => ({
-            ...prev,
-            email: result.client.email,
-            phone: result.client.phone || "",
-            firstName: result.client.first_name,
-            lastName: result.client.last_name,
-          }))
-
-          // Load client history
-          const historyResult = await getClientHistory(result.client.id)
-          if (historyResult.success) {
-            setClientHistory(historyResult)
-          }
-        } else {
-          setClient(null)
-          setIsExistingClient(false)
-          setClientHistory(null)
-        }
-      } catch (err) {
-        console.error("Error checking for existing client:", err)
-      }
-    }
-  }
-
-  const handleAddonToggle = (addonId: string) => {
-    setSelectedAddons((prev) => (prev.includes(addonId) ? prev.filter((id) => id !== addonId) : [...prev, addonId]))
-  }
-
-  const calculateTotal = () => {
-    const basePrice = selectedTreatment?.base_price || 0
-    const addonsPrice = availableAddons
-      .filter((addon) => selectedAddons.includes(addon.id))
-      .reduce((sum, addon) => sum + addon.price, 0)
-    return basePrice + addonsPrice
-  }
-
-  const handleSubmit = async () => {
-    if (!selectedTreatment) {
-      setError("Please select a treatment")
-      return
-    }
-
-    if (!formData.consentSigned) {
-      setError("Please provide consent and signature")
-      return
-    }
-
+  const loadTreatmentAddons = async (treatmentId: string) => {
     setLoading(true)
     try {
-      // Create or get client
-      let clientId = client?.id
-
-      if (!clientId) {
-        // Create new client
-        const { createClient } = await import("@/lib/treatments")
-        const clientResult = await createClient({
-          email: formData.email,
-          phone: formData.phone,
-          first_name: formData.firstName,
-          last_name: formData.lastName,
-          date_of_birth: formData.dateOfBirth || null,
-          status: "lead",
-        })
-
-        if (!clientResult.success) {
-          throw new Error(clientResult.error || "Failed to create client")
-        }
-        clientId = clientResult.client.id
-      }
-
-      // Prepare selected add-ons data
-      const selectedAddonsData = availableAddons
-        .filter((addon) => selectedAddons.includes(addon.id))
-        .map((addon) => ({
-          id: addon.id,
-          name: addon.name,
-          price: addon.price,
-          consent_text: addon.consent_text,
-        }))
-
-      // Create first visit form
-      const formResult = await createFirstVisitForm({
-        client_id: clientId,
-        location_id: locationId,
-        treatment_id: selectedTreatment.id,
-        staff_member_id: staffMemberId,
-
-        // Medical Information
-        is_pregnant: formData.isPregnant,
-        is_nursing: formData.isNursing,
-        has_allergies: formData.hasAllergies,
-        allergies_description: formData.allergiesDescription,
-        current_medications: formData.currentMedications,
-        skin_conditions: formData.skinConditions,
-        recent_procedures: formData.recentProcedures,
-        medical_notes: formData.medicalNotes,
-
-        // Treatment Information
-        treatment_goals: formData.treatmentGoals,
-        previous_treatments: formData.previousTreatments,
-        skin_concerns: formData.skinConcerns,
-
-        // Add-ons and pricing
-        selected_addons: selectedAddonsData,
-        total_amount: calculateTotal(),
-
-        // Consent
-        consent_signed: formData.consentSigned,
-        consent_signature: formData.consentSignature,
-        form_completed_by: staffMemberId,
-        client_status_at_time: client?.status || "lead",
-      })
-
-      if (formResult.success) {
-        onComplete?.(formResult.form)
+      const result = await getTreatmentAddons(treatmentId)
+      if (result.success) {
+        setAddons(result.data)
       } else {
-        throw new Error(formResult.error || "Failed to save form")
+        setError(result.error)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to submit form")
+      setError("Failed to load treatment add-ons")
     } finally {
       setLoading(false)
     }
   }
 
-  const nextStep = () => {
+  const handleTreatmentSelect = async (treatment: Treatment) => {
+    setSelectedTreatment(treatment)
+    setSelectedAddons([])
+    await loadTreatmentAddons(treatment.id)
+  }
+
+  const checkExistingClient = async () => {
+    if (!clientData.email && !clientData.phone) return
+
+    setLoading(true)
+    try {
+      const result = await findClient(clientData.email, clientData.phone)
+      if (result.success && result.data) {
+        setExistingClient(result.data)
+        setIsNewClient(false)
+        setClientData({
+          ...clientData,
+          ...result.data,
+        })
+
+        // Load client history
+        const historyResult = await getClientHistory(result.data.id)
+        if (historyResult.success) {
+          setClientHistory(historyResult.data)
+        }
+      } else {
+        setExistingClient(null)
+        setIsNewClient(true)
+        setClientHistory([])
+      }
+    } catch (err) {
+      setError("Failed to check existing client")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const calculateTotal = () => {
+    let total = selectedTreatment?.base_price || 0
+    selectedAddons.forEach((addonId) => {
+      const addon = addons.find((a) => a.id === addonId)
+      if (addon) {
+        total += addon.price
+      }
+    })
+    setTotalAmount(total)
+  }
+
+  const handleNext = async () => {
     if (currentStep === 1 && !selectedTreatment) {
-      setError("Please select a treatment first")
+      setError("Please select a treatment")
       return
     }
-    if (currentStep === 2 && (!formData.firstName || !formData.lastName || !formData.email)) {
-      setError("Please fill in required client information")
+
+    if (currentStep === 2) {
+      if (!clientData.email || !clientData.first_name || !clientData.last_name) {
+        setError("Please fill in required client information")
+        return
+      }
+      await checkExistingClient()
+    }
+
+    if (currentStep === 5) {
+      await handleSubmit()
       return
     }
+
+    setCurrentStep(currentStep + 1)
     setError(null)
-    setCurrentStep((prev) => Math.min(prev + 1, 5))
   }
 
-  const prevStep = () => {
-    setCurrentStep((prev) => Math.max(prev - 1, 1))
+  const handlePrevious = () => {
+    setCurrentStep(currentStep - 1)
+    setError(null)
   }
 
-  const renderStepIndicator = () => (
-    <div className="flex items-center justify-center space-x-2 sm:space-x-4 mb-6 sm:mb-8">
-      {[
-        { step: 1, icon: Package, label: "Treatment" },
-        { step: 2, icon: User, label: "Client Info" },
-        { step: 3, icon: Stethoscope, label: "Medical" },
-        { step: 4, icon: FileText, label: "Preferences" },
-        { step: 5, icon: Signature, label: "Consent" },
-      ].map(({ step, icon: Icon, label }) => (
-        <div key={step} className="flex flex-col items-center">
-          <div
-            className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center ${
-              currentStep >= step ? "bg-blue-600 text-white" : "bg-gray-200 text-gray-600"
-            }`}
-          >
-            {currentStep > step ? (
-              <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5" />
-            ) : (
-              <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
-            )}
-          </div>
-          <span className="text-xs mt-1 text-gray-600 hidden sm:block">{label}</span>
-        </div>
-      ))}
-    </div>
-  )
+  const handleSubmit = async () => {
+    if (!consentData.consent_given || !consentData.terms_accepted || !consentData.privacy_accepted) {
+      setError("Please provide all required consents")
+      return
+    }
 
-  const renderTreatmentSelection = () => (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
-          <Package className="w-5 h-5" />
-          Select Treatment
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-4">
-          {treatments.map((treatment) => (
-            <div
-              key={treatment.id}
-              className={`p-4 border rounded-lg cursor-pointer transition-colors ${
-                selectedTreatment?.id === treatment.id
-                  ? "border-blue-500 bg-blue-50"
-                  : "border-gray-200 hover:border-gray-300"
-              }`}
-              onClick={() => handleTreatmentSelect(treatment.id)}
-            >
-              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
-                <div className="flex-1">
-                  <h3 className="font-semibold text-base sm:text-lg">{treatment.name}</h3>
-                  <p className="text-sm text-gray-600 mt-1">{treatment.description}</p>
-                  <Badge variant="outline" className="mt-2">
-                    {treatment.treatment_categories.name}
-                  </Badge>
-                </div>
-                {treatment.base_price && (
-                  <div className="text-right">
-                    <span className="text-lg sm:text-xl font-semibold">${treatment.base_price}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </CardContent>
-    </Card>
-  )
+    setLoading(true)
+    try {
+      const user = await getCurrentUser()
+      if (!user) {
+        setError("Authentication required")
+        return
+      }
 
-  const renderClientInfo = () => (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
-          <User className="w-5 h-5" />
-          Client Information
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {isExistingClient && client && (
-          <Alert>
-            <CheckCircle className="h-4 w-4" />
-            <AlertDescription>
-              Existing {client.status} found: {client.first_name} {client.last_name} ({client.total_visits} previous
-              visits)
-            </AlertDescription>
-          </Alert>
-        )}
+      let clientId = existingClient?.id
 
-        {clientHistory && clientHistory.visits.length > 0 && (
-          <div className="bg-gray-50 p-4 rounded-lg">
-            <h4 className="font-semibold mb-2">Previous Visits</h4>
-            <div className="space-y-2">
-              {clientHistory.visits.slice(0, 3).map((visit: any, index: number) => (
-                <div key={index} className="text-sm">
-                  <span className="font-medium">{visit.treatments?.name || "Consultation"}</span>
-                  <span className="text-gray-600 ml-2">{new Date(visit.visit_date).toLocaleDateString()}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+      // Create new client if needed
+      if (!clientId) {
+        const clientResult = await createClient(clientData)
+        if (!clientResult.success) {
+          setError(clientResult.error)
+          return
+        }
+        clientId = clientResult.data.id
+      }
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <Label htmlFor="firstName" className="text-base">
-              First Name *
-            </Label>
-            <Input
-              id="firstName"
-              value={formData.firstName}
-              onChange={(e) => handleClientInfoChange("firstName", e.target.value)}
-              required
-              className="mt-1 h-12"
-            />
-          </div>
-          <div>
-            <Label htmlFor="lastName" className="text-base">
-              Last Name *
-            </Label>
-            <Input
-              id="lastName"
-              value={formData.lastName}
-              onChange={(e) => handleClientInfoChange("lastName", e.target.value)}
-              required
-              className="mt-1 h-12"
-            />
-          </div>
-        </div>
+      // Create or update form
+      const formData = {
+        client_id: clientId,
+        treatment_id: selectedTreatment!.id,
+        staff_user_id: user.id,
+        location_id: locationId,
+        selected_addons: selectedAddons,
+        medical_conditions: medicalData.medical_conditions,
+        medications: medicalData.medications,
+        allergies: medicalData.allergies,
+        previous_treatments: medicalData.previous_treatments,
+        skin_concerns: preferencesData.skin_concerns,
+        treatment_goals: preferencesData.treatment_goals,
+        consent_given: consentData.consent_given,
+        consent_signature: consentData.consent_signature,
+        total_amount: totalAmount,
+      }
 
-        <div>
-          <Label htmlFor="email" className="text-base">
-            Email *
-          </Label>
-          <Input
-            id="email"
-            type="email"
-            value={formData.email}
-            onChange={(e) => handleClientInfoChange("email", e.target.value)}
-            required
-            className="mt-1 h-12"
-          />
-        </div>
+      let result
+      if (formId) {
+        result = await updateFirstVisitForm(formId, formData)
+      } else {
+        result = await createFirstVisitForm(formData)
+        if (result.success) {
+          setFormId(result.data.id)
+        }
+      }
 
-        <div>
-          <Label htmlFor="phone" className="text-base">
-            Phone
-          </Label>
-          <Input
-            id="phone"
-            type="tel"
-            value={formData.phone}
-            onChange={(e) => handleClientInfoChange("phone", e.target.value)}
-            className="mt-1 h-12"
-          />
-        </div>
+      if (!result.success) {
+        setError(result.error)
+        return
+      }
 
-        <div>
-          <Label htmlFor="dateOfBirth" className="text-base">
-            Date of Birth
-          </Label>
-          <Input
-            id="dateOfBirth"
-            type="date"
-            value={formData.dateOfBirth}
-            onChange={(e) => setFormData((prev) => ({ ...prev, dateOfBirth: e.target.value }))}
-            className="mt-1 h-12"
-          />
-        </div>
-      </CardContent>
-    </Card>
-  )
+      // Complete the form
+      const completeResult = await completeFirstVisitForm(result.data.id)
+      if (!completeResult.success) {
+        setError(completeResult.error)
+        return
+      }
 
-  const renderMedicalInfo = () => (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
-          <Stethoscope className="w-5 h-5" />
-          Medical Information
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="space-y-4">
-          <div className="flex items-center space-x-3">
-            <Checkbox
-              id="pregnant"
-              checked={formData.isPregnant}
-              onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, isPregnant: !!checked }))}
-              className="w-5 h-5"
-            />
-            <Label htmlFor="pregnant" className="text-base">
-              Are you currently pregnant?
-            </Label>
-          </div>
+      onComplete?.(completeResult.data)
+    } catch (err) {
+      setError("Failed to submit form")
+    } finally {
+      setLoading(false)
+    }
+  }
 
-          <div className="flex items-center space-x-3">
-            <Checkbox
-              id="nursing"
-              checked={formData.isNursing}
-              onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, isNursing: !!checked }))}
-              className="w-5 h-5"
-            />
-            <Label htmlFor="nursing" className="text-base">
-              Are you currently nursing?
-            </Label>
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <Checkbox
-              id="allergies"
-              checked={formData.hasAllergies}
-              onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, hasAllergies: !!checked }))}
-              className="w-5 h-5"
-            />
-            <Label htmlFor="allergies" className="text-base">
-              Do you have any known allergies?
-            </Label>
-          </div>
-
-          {formData.hasAllergies && (
+  const renderStepContent = () => {
+    switch (currentStep) {
+      case 1:
+        return (
+          <div className="space-y-6">
             <div>
-              <Label htmlFor="allergiesDescription" className="text-base">
-                Please describe your allergies
-              </Label>
-              <Textarea
-                id="allergiesDescription"
-                value={formData.allergiesDescription}
-                onChange={(e) => setFormData((prev) => ({ ...prev, allergiesDescription: e.target.value }))}
-                placeholder="List any allergies to medications, skincare products, or other substances..."
-                className="mt-1 min-h-[100px]"
-              />
-            </div>
-          )}
-        </div>
-
-        <Separator />
-
-        <div className="space-y-4">
-          <div>
-            <Label htmlFor="medications" className="text-base">
-              Current Medications
-            </Label>
-            <Textarea
-              id="medications"
-              value={formData.currentMedications}
-              onChange={(e) => setFormData((prev) => ({ ...prev, currentMedications: e.target.value }))}
-              placeholder="List any medications you are currently taking..."
-              className="mt-1 min-h-[100px]"
-            />
-          </div>
-
-          <div>
-            <Label htmlFor="skinConditions" className="text-base">
-              Skin Conditions
-            </Label>
-            <Textarea
-              id="skinConditions"
-              value={formData.skinConditions}
-              onChange={(e) => setFormData((prev) => ({ ...prev, skinConditions: e.target.value }))}
-              placeholder="Any current skin conditions, sensitivities, or concerns..."
-              className="mt-1 min-h-[100px]"
-            />
-          </div>
-
-          <div>
-            <Label htmlFor="recentProcedures" className="text-base">
-              Recent Cosmetic Procedures
-            </Label>
-            <Textarea
-              id="recentProcedures"
-              value={formData.recentProcedures}
-              onChange={(e) => setFormData((prev) => ({ ...prev, recentProcedures: e.target.value }))}
-              placeholder="Any cosmetic procedures in the last 6 months..."
-              className="mt-1 min-h-[100px]"
-            />
-          </div>
-
-          <div>
-            <Label htmlFor="medicalNotes" className="text-base">
-              Additional Medical Notes
-            </Label>
-            <Textarea
-              id="medicalNotes"
-              value={formData.medicalNotes}
-              onChange={(e) => setFormData((prev) => ({ ...prev, medicalNotes: e.target.value }))}
-              placeholder="Any other medical information we should know..."
-              className="mt-1 min-h-[100px]"
-            />
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  )
-
-  const renderTreatmentPreferences = () => (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
-          <FileText className="w-5 h-5" />
-          Treatment Preferences & Add-ons
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="space-y-4">
-          <div>
-            <Label htmlFor="treatmentGoals" className="text-base">
-              Treatment Goals
-            </Label>
-            <Textarea
-              id="treatmentGoals"
-              value={formData.treatmentGoals}
-              onChange={(e) => setFormData((prev) => ({ ...prev, treatmentGoals: e.target.value }))}
-              placeholder="What are you hoping to achieve with this treatment?"
-              className="mt-1 min-h-[100px]"
-            />
-          </div>
-
-          <div>
-            <Label htmlFor="skinConcerns" className="text-base">
-              Primary Skin Concerns
-            </Label>
-            <Textarea
-              id="skinConcerns"
-              value={formData.skinConcerns}
-              onChange={(e) => setFormData((prev) => ({ ...prev, skinConcerns: e.target.value }))}
-              placeholder="What skin concerns would you like to address?"
-              className="mt-1 min-h-[100px]"
-            />
-          </div>
-
-          <div>
-            <Label htmlFor="previousTreatments" className="text-base">
-              Previous Treatments
-            </Label>
-            <Textarea
-              id="previousTreatments"
-              value={formData.previousTreatments}
-              onChange={(e) => setFormData((prev) => ({ ...prev, previousTreatments: e.target.value }))}
-              placeholder="Have you had similar treatments before? How did they work for you?"
-              className="mt-1 min-h-[100px]"
-            />
-          </div>
-        </div>
-
-        {/* Add-ons section (only for leads) */}
-        {(!client || client.status === "lead") && availableAddons.length > 0 && (
-          <>
-            <Separator />
-            <div>
-              <h3 className="text-lg font-semibold mb-4">Available Add-ons</h3>
-              <div className="space-y-3">
-                {availableAddons.map((addon) => (
-                  <div
-                    key={addon.id}
-                    className={`p-4 border rounded-lg cursor-pointer transition-colors ${
-                      selectedAddons.includes(addon.id)
-                        ? "border-blue-500 bg-blue-50"
-                        : "border-gray-200 hover:border-gray-300"
-                    }`}
-                    onClick={() => handleAddonToggle(addon.id)}
+              <h3 className="text-lg font-medium mb-4">Select Treatment Category</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {categories.map((category) => (
+                  <Card
+                    key={category.id}
+                    className="cursor-pointer hover:shadow-md transition-shadow"
+                    onClick={() => loadTreatments(category.id)}
                   >
-                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-3">
-                          <Checkbox
-                            checked={selectedAddons.includes(addon.id)}
-                            onChange={() => handleAddonToggle(addon.id)}
-                            className="w-5 h-5"
-                          />
-                          <h4 className="font-semibold text-base">{addon.name}</h4>
-                        </div>
-                        {addon.description && <p className="text-sm text-gray-600 mt-1 ml-8">{addon.description}</p>}
-                      </div>
-                      <div className="text-right ml-4">
-                        <span className="text-lg font-semibold">+${addon.price}</span>
-                      </div>
-                    </div>
-                  </div>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-base">{category.name}</CardTitle>
+                      {category.description && (
+                        <CardDescription className="text-sm">{category.description}</CardDescription>
+                      )}
+                    </CardHeader>
+                  </Card>
                 ))}
               </div>
+            </div>
 
-              {selectedAddons.length > 0 && (
-                <div className="mt-4 p-4 bg-gray-50 rounded-lg">
-                  <div className="flex justify-between items-center">
-                    <span className="font-semibold text-base">Total Amount:</span>
-                    <span className="text-xl font-bold">${calculateTotal()}</span>
+            {treatments.length > 0 && (
+              <div>
+                <h3 className="text-lg font-medium mb-4">Select Treatment</h3>
+                <div className="space-y-3">
+                  {treatments.map((treatment) => (
+                    <Card
+                      key={treatment.id}
+                      className={`cursor-pointer transition-all ${
+                        selectedTreatment?.id === treatment.id
+                          ? "ring-2 ring-indigo-500 bg-indigo-50"
+                          : "hover:shadow-md"
+                      }`}
+                      onClick={() => handleTreatmentSelect(treatment)}
+                    >
+                      <CardHeader className="pb-3">
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <CardTitle className="text-base">{treatment.name}</CardTitle>
+                            {treatment.description && (
+                              <CardDescription className="text-sm mt-1">{treatment.description}</CardDescription>
+                            )}
+                            <p className="text-sm text-gray-500 mt-1">{treatment.duration_minutes} minutes</p>
+                          </div>
+                          <Badge variant="secondary">${treatment.base_price}</Badge>
+                        </div>
+                      </CardHeader>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedTreatment && addons.length > 0 && existingClient?.is_lead && (
+              <div>
+                <h3 className="text-lg font-medium mb-4">Add-ons (Available for New Clients)</h3>
+                <div className="space-y-3">
+                  {addons.map((addon) => (
+                    <div key={addon.id} className="flex items-center space-x-3 p-3 border rounded-lg">
+                      <Checkbox
+                        id={addon.id}
+                        checked={selectedAddons.includes(addon.id)}
+                        onCheckedChange={(checked) => {
+                          if (checked) {
+                            setSelectedAddons([...selectedAddons, addon.id])
+                          } else {
+                            setSelectedAddons(selectedAddons.filter((id) => id !== addon.id))
+                          }
+                        }}
+                      />
+                      <div className="flex-1">
+                        <Label htmlFor={addon.id} className="font-medium">
+                          {addon.name}
+                        </Label>
+                        {addon.description && <p className="text-sm text-gray-600">{addon.description}</p>}
+                      </div>
+                      <Badge variant="outline">${addon.price}</Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedTreatment && (
+              <div className="bg-gray-50 p-4 rounded-lg">
+                <div className="flex justify-between items-center">
+                  <span className="font-medium">Total Amount:</span>
+                  <span className="text-xl font-bold text-indigo-600">${totalAmount}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )
+
+      case 2:
+        return (
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-lg font-medium mb-4">Client Information</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="email">Email *</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    value={clientData.email}
+                    onChange={(e) => setClientData({ ...clientData, email: e.target.value })}
+                    onBlur={checkExistingClient}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="phone">Phone</Label>
+                  <Input
+                    id="phone"
+                    type="tel"
+                    value={clientData.phone}
+                    onChange={(e) => setClientData({ ...clientData, phone: e.target.value })}
+                    onBlur={checkExistingClient}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="first_name">First Name *</Label>
+                  <Input
+                    id="first_name"
+                    value={clientData.first_name}
+                    onChange={(e) => setClientData({ ...clientData, first_name: e.target.value })}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="last_name">Last Name *</Label>
+                  <Input
+                    id="last_name"
+                    value={clientData.last_name}
+                    onChange={(e) => setClientData({ ...clientData, last_name: e.target.value })}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="date_of_birth">Date of Birth</Label>
+                  <Input
+                    id="date_of_birth"
+                    type="date"
+                    value={clientData.date_of_birth}
+                    onChange={(e) => setClientData({ ...clientData, date_of_birth: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="address">Address</Label>
+                  <Input
+                    id="address"
+                    value={clientData.address}
+                    onChange={(e) => setClientData({ ...clientData, address: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="city">City</Label>
+                  <Input
+                    id="city"
+                    value={clientData.city}
+                    onChange={(e) => setClientData({ ...clientData, city: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="state">State</Label>
+                  <Input
+                    id="state"
+                    value={clientData.state}
+                    onChange={(e) => setClientData({ ...clientData, state: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="zip_code">ZIP Code</Label>
+                  <Input
+                    id="zip_code"
+                    value={clientData.zip_code}
+                    onChange={(e) => setClientData({ ...clientData, zip_code: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <Separator className="my-6" />
+
+              <h4 className="font-medium mb-4">Emergency Contact</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="emergency_contact_name">Emergency Contact Name</Label>
+                  <Input
+                    id="emergency_contact_name"
+                    value={clientData.emergency_contact_name}
+                    onChange={(e) => setClientData({ ...clientData, emergency_contact_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="emergency_contact_phone">Emergency Contact Phone</Label>
+                  <Input
+                    id="emergency_contact_phone"
+                    type="tel"
+                    value={clientData.emergency_contact_phone}
+                    onChange={(e) => setClientData({ ...clientData, emergency_contact_phone: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {existingClient && (
+              <Alert>
+                <User className="h-4 w-4" />
+                <AlertDescription>
+                  <strong>Returning Client Found!</strong>
+                  <br />
+                  {existingClient.first_name} {existingClient.last_name} has visited {existingClient.total_visits} time
+                  {existingClient.total_visits !== 1 ? "s" : ""} before.
+                </AlertDescription>
+              </Alert>
+            )}
+
+            {clientHistory.length > 0 && (
+              <div>
+                <h4 className="font-medium mb-3">Previous Visits</h4>
+                <ScrollArea className="h-32">
+                  <div className="space-y-2">
+                    {clientHistory.map((visit, index) => (
+                      <div key={index} className="text-sm p-2 bg-gray-50 rounded">
+                        <div className="font-medium">{visit.treatment?.name}</div>
+                        <div className="text-gray-600">
+                          {new Date(visit.created_at).toLocaleDateString()} • {visit.location?.name}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </ScrollArea>
+              </div>
+            )}
+          </div>
+        )
+
+      case 3:
+        return (
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-lg font-medium mb-4">Medical History</h3>
+              <div className="space-y-4">
+                <div>
+                  <Label htmlFor="medical_conditions">Medical Conditions</Label>
+                  <Textarea
+                    id="medical_conditions"
+                    placeholder="Please list any medical conditions, surgeries, or ongoing health issues..."
+                    value={medicalData.medical_conditions}
+                    onChange={(e) => setMedicalData({ ...medicalData, medical_conditions: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="medications">Current Medications</Label>
+                  <Textarea
+                    id="medications"
+                    placeholder="Please list all medications, supplements, and vitamins you are currently taking..."
+                    value={medicalData.medications}
+                    onChange={(e) => setMedicalData({ ...medicalData, medications: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="allergies">Allergies</Label>
+                  <Textarea
+                    id="allergies"
+                    placeholder="Please list any known allergies to medications, foods, or skincare products..."
+                    value={medicalData.allergies}
+                    onChange={(e) => setMedicalData({ ...medicalData, allergies: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="previous_treatments">Previous Aesthetic Treatments</Label>
+                  <Textarea
+                    id="previous_treatments"
+                    placeholder="Please describe any previous aesthetic treatments, procedures, or skincare routines..."
+                    value={medicalData.previous_treatments}
+                    onChange={(e) => setMedicalData({ ...medicalData, previous_treatments: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+
+      case 4:
+        return (
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-lg font-medium mb-4">Treatment Preferences</h3>
+              <div className="space-y-4">
+                <div>
+                  <Label htmlFor="skin_concerns">Primary Skin Concerns</Label>
+                  <Textarea
+                    id="skin_concerns"
+                    placeholder="What are your main skin concerns or areas you'd like to address?"
+                    value={preferencesData.skin_concerns}
+                    onChange={(e) => setPreferencesData({ ...preferencesData, skin_concerns: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="treatment_goals">Treatment Goals</Label>
+                  <Textarea
+                    id="treatment_goals"
+                    placeholder="What are your goals for this treatment and future treatments?"
+                    value={preferencesData.treatment_goals}
+                    onChange={(e) => setPreferencesData({ ...preferencesData, treatment_goals: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <Label>Preferred Communication Method</Label>
+                  <RadioGroup
+                    value={preferencesData.communication_preference}
+                    onValueChange={(value) =>
+                      setPreferencesData({ ...preferencesData, communication_preference: value })
+                    }
+                    className="mt-2"
+                  >
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="email" id="email-pref" />
+                      <Label htmlFor="email-pref">Email</Label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="phone" id="phone-pref" />
+                      <Label htmlFor="phone-pref">Phone</Label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="text" id="text-pref" />
+                      <Label htmlFor="text-pref">Text Message</Label>
+                    </div>
+                  </RadioGroup>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="marketing_consent"
+                    checked={preferencesData.marketing_consent}
+                    onCheckedChange={(checked) =>
+                      setPreferencesData({ ...preferencesData, marketing_consent: checked as boolean })
+                    }
+                  />
+                  <Label htmlFor="marketing_consent" className="text-sm">
+                    I would like to receive promotional offers and updates about new treatments
+                  </Label>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+
+      case 5:
+        return (
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-lg font-medium mb-4">Consent & Agreement</h3>
+              <div className="space-y-4">
+                <div className="p-4 border rounded-lg bg-gray-50">
+                  <h4 className="font-medium mb-2">Treatment Summary</h4>
+                  <div className="text-sm space-y-1">
+                    <p>
+                      <strong>Treatment:</strong> {selectedTreatment?.name}
+                    </p>
+                    <p>
+                      <strong>Duration:</strong> {selectedTreatment?.duration_minutes} minutes
+                    </p>
+                    <p>
+                      <strong>Base Price:</strong> ${selectedTreatment?.base_price}
+                    </p>
+                    {selectedAddons.length > 0 && (
+                      <div>
+                        <strong>Add-ons:</strong>
+                        <ul className="ml-4 mt-1">
+                          {selectedAddons.map((addonId) => {
+                            const addon = addons.find((a) => a.id === addonId)
+                            return addon ? (
+                              <li key={addonId}>
+                                {addon.name} - ${addon.price}
+                              </li>
+                            ) : null
+                          })}
+                        </ul>
+                      </div>
+                    )}
+                    <p className="text-lg font-bold text-indigo-600 pt-2">
+                      <strong>Total: ${totalAmount}</strong>
+                    </p>
                   </div>
                 </div>
-              )}
-            </div>
-          </>
-        )}
-      </CardContent>
-    </Card>
-  )
 
-  const renderConsent = () => (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
-          <Signature className="w-5 h-5" />
-          Consent & Agreement
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {selectedTreatment && (
-          <div className="bg-gray-50 p-4 rounded-lg">
-            <h4 className="font-semibold mb-2">Treatment Consent: {selectedTreatment.name}</h4>
-            <p className="text-sm text-gray-700">{selectedTreatment.consent_text}</p>
-          </div>
-        )}
+                <div className="space-y-3">
+                  <div className="flex items-start space-x-2">
+                    <Checkbox
+                      id="terms_accepted"
+                      checked={consentData.terms_accepted}
+                      onCheckedChange={(checked) =>
+                        setConsentData({ ...consentData, terms_accepted: checked as boolean })
+                      }
+                    />
+                    <Label htmlFor="terms_accepted" className="text-sm leading-relaxed">
+                      I have read and agree to the terms and conditions of treatment. I understand the risks, benefits,
+                      and alternatives to the proposed treatment.
+                    </Label>
+                  </div>
 
-        {selectedAddons.length > 0 && (
-          <div className="space-y-3">
-            <h4 className="font-semibold">Add-on Consents:</h4>
-            {availableAddons
-              .filter((addon) => selectedAddons.includes(addon.id))
-              .map((addon) => (
-                <div key={addon.id} className="bg-gray-50 p-3 rounded-lg">
-                  <h5 className="font-medium">{addon.name}</h5>
-                  {addon.consent_text && <p className="text-sm text-gray-700 mt-1">{addon.consent_text}</p>}
+                  <div className="flex items-start space-x-2">
+                    <Checkbox
+                      id="privacy_accepted"
+                      checked={consentData.privacy_accepted}
+                      onCheckedChange={(checked) =>
+                        setConsentData({ ...consentData, privacy_accepted: checked as boolean })
+                      }
+                    />
+                    <Label htmlFor="privacy_accepted" className="text-sm leading-relaxed">
+                      I acknowledge that I have read and understand the privacy policy and consent to the collection and
+                      use of my personal information as described.
+                    </Label>
+                  </div>
+
+                  <div className="flex items-start space-x-2">
+                    <Checkbox
+                      id="consent_given"
+                      checked={consentData.consent_given}
+                      onCheckedChange={(checked) =>
+                        setConsentData({ ...consentData, consent_given: checked as boolean })
+                      }
+                    />
+                    <Label htmlFor="consent_given" className="text-sm leading-relaxed">
+                      I give my informed consent for the treatment described above and acknowledge that no guarantee has
+                      been made regarding the outcome of treatment.
+                    </Label>
+                  </div>
                 </div>
-              ))}
-          </div>
-        )}
 
-        <div className="border-t pt-4">
-          <div className="flex items-start space-x-3">
-            <Checkbox
-              id="consent"
-              checked={formData.consentSigned}
-              onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, consentSigned: !!checked }))}
-              className="w-5 h-5 mt-1"
-            />
-            <Label htmlFor="consent" className="text-sm leading-relaxed">
-              I have read and understand the treatment information and consent forms above. I consent to receive the
-              selected treatment and any chosen add-ons. I understand the potential risks and benefits, and I agree to
-              follow all pre and post-treatment instructions.
-            </Label>
-          </div>
-        </div>
-
-        <div>
-          <Label htmlFor="signature" className="text-base">
-            Digital Signature
-          </Label>
-          <Input
-            id="signature"
-            value={formData.consentSignature}
-            onChange={(e) => setFormData((prev) => ({ ...prev, consentSignature: e.target.value }))}
-            placeholder="Type your full name as your digital signature"
-            required
-            className="mt-1 h-12"
-          />
-        </div>
-
-        {calculateTotal() > 0 && (
-          <div className="bg-blue-50 p-4 rounded-lg">
-            <div className="flex justify-between items-center">
-              <span className="text-lg font-semibold">Total Amount:</span>
-              <span className="text-2xl font-bold text-blue-600">${calculateTotal()}</span>
+                <div>
+                  <Label htmlFor="consent_signature">Digital Signature *</Label>
+                  <Input
+                    id="consent_signature"
+                    placeholder="Type your full name as your digital signature"
+                    value={consentData.consent_signature}
+                    onChange={(e) => setConsentData({ ...consentData, consent_signature: e.target.value })}
+                    required
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    By typing your name above, you are providing your digital signature and consent.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
-        )}
-      </CardContent>
-    </Card>
-  )
+        )
 
-  if (loading && treatments.length === 0) {
-    return (
-      <div className="flex items-center justify-center p-8">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="mt-2 text-gray-600">Loading treatments...</p>
-        </div>
-      </div>
-    )
+      default:
+        return null
+    }
   }
 
   return (
-    <div className="max-w-4xl mx-auto p-4 sm:p-6">
-      <div className="mb-6 sm:mb-8">
-        <h1 className="text-2xl sm:text-3xl font-bold text-center mb-2">First Visit Form</h1>
-        <p className="text-gray-600 text-center text-sm sm:text-base">
-          {currentStep <= 1 ? "Staff completes this section" : "Client completes on iPad"}
-        </p>
+    <div className="max-w-4xl mx-auto p-4 lg:p-8">
+      {/* Progress Steps */}
+      <div className="mb-8">
+        <div className="flex items-center justify-between">
+          {steps.map((step, index) => (
+            <div key={step.id} className="flex items-center">
+              <div
+                className={`flex items-center justify-center w-10 h-10 rounded-full border-2 ${
+                  currentStep >= step.id
+                    ? "bg-indigo-600 border-indigo-600 text-white"
+                    : "border-gray-300 text-gray-500"
+                }`}
+              >
+                {currentStep > step.id ? <Check className="h-5 w-5" /> : <step.icon className="h-5 w-5" />}
+              </div>
+              <div className="ml-3 hidden sm:block">
+                <p className={`text-sm font-medium ${currentStep >= step.id ? "text-indigo-600" : "text-gray-500"}`}>
+                  {step.name}
+                </p>
+              </div>
+              {index < steps.length - 1 && (
+                <div
+                  className={`hidden sm:block w-16 h-0.5 ml-4 ${
+                    currentStep > step.id ? "bg-indigo-600" : "bg-gray-300"
+                  }`}
+                />
+              )}
+            </div>
+          ))}
+        </div>
       </div>
 
-      {renderStepIndicator()}
+      {/* Form Content */}
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            Step {currentStep}: {steps[currentStep - 1].name}
+          </CardTitle>
+          <CardDescription>Complete this step to continue with your first visit form</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {error && (
+            <Alert variant="destructive" className="mb-6">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
 
-      {error && (
-        <Alert className="mb-6">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+          {loading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin mr-2" />
+              <span>Loading...</span>
+            </div>
+          ) : (
+            renderStepContent()
+          )}
+        </CardContent>
+      </Card>
 
-      <div className="mb-6 sm:mb-8">
-        {currentStep === 1 && renderTreatmentSelection()}
-        {currentStep === 2 && renderClientInfo()}
-        {currentStep === 3 && renderMedicalInfo()}
-        {currentStep === 4 && renderTreatmentPreferences()}
-        {currentStep === 5 && renderConsent()}
-      </div>
-
-      <div className="flex flex-col sm:flex-row justify-between gap-4">
-        <Button variant="outline" onClick={prevStep} disabled={currentStep === 1} className="h-12 px-6 bg-transparent">
+      {/* Navigation Buttons */}
+      <div className="flex justify-between mt-6">
+        <Button
+          variant="outline"
+          onClick={handlePrevious}
+          disabled={currentStep === 1 || loading}
+          className="min-h-[44px] bg-transparent"
+        >
+          <ChevronLeft className="h-4 w-4 mr-2" />
           Previous
         </Button>
 
-        {currentStep < 5 ? (
-          <Button onClick={nextStep} className="h-12 px-6">
-            Next
-          </Button>
-        ) : (
-          <Button
-            onClick={handleSubmit}
-            disabled={loading || !formData.consentSigned || !formData.consentSignature}
-            className="h-12 px-6"
-          >
-            {loading ? "Submitting..." : "Complete Form"}
-          </Button>
-        )}
+        <Button onClick={handleNext} disabled={loading} className="min-h-[44px]">
+          {loading ? (
+            <>
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              Processing...
+            </>
+          ) : currentStep === 5 ? (
+            <>
+              Complete Form
+              <Check className="h-4 w-4 ml-2" />
+            </>
+          ) : (
+            <>
+              Next
+              <ChevronRight className="h-4 w-4 ml-2" />
+            </>
+          )}
+        </Button>
       </div>
     </div>
   )
 }
-
-// Default export for backward compatibility
-export default FirstVisitForm
