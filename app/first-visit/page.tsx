@@ -6,7 +6,7 @@ import { DashboardLayout } from "@/components/dashboard-layout"
 import { FirstVisitForm } from "@/components/first-visit-form"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { CheckCircle, Clock, Users, Clipboard, AlertCircle, Shield, UserCheck } from "lucide-react"
+import { CheckCircle, Clock, Users, Clipboard, AlertCircle, Shield, UserCheck, Calendar } from "lucide-react"
 import { getCurrentUserWithProfile } from "@/lib/user"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 
@@ -94,6 +94,18 @@ export default function FirstVisitPage() {
     console.log("FirstVisit: Starting new form")
     setCompletedForm(null)
     setShowForm(false)
+  }
+
+  const handleScheduleAppointment = () => {
+    // Navigate to appointments page with pre-filled client info
+    const clientInfo = completedForm?.client
+    const queryParams = new URLSearchParams({
+      client_name: `${clientInfo?.first_name || ""} ${clientInfo?.last_name || ""}`.trim(),
+      treatment: completedForm?.treatment?.name || "",
+      location_id: completedForm?.location_id || "",
+    })
+
+    router.push(`/appointments?${queryParams.toString()}`)
   }
 
   // Show loading state
@@ -230,6 +242,11 @@ export default function FirstVisitPage() {
                   <p>
                     <strong>Staff Member:</strong> {userContext.profile.first_name} {userContext.profile.last_name}
                   </p>
+                  {completedForm.addons && completedForm.addons.length > 0 && (
+                    <p>
+                      <strong>Add-ons:</strong> {completedForm.addons.map((addon: any) => addon.name).join(", ")}
+                    </p>
+                  )}
                   <p>
                     <strong>Total Amount:</strong> ${completedForm.total || 0}
                   </p>
@@ -245,7 +262,22 @@ export default function FirstVisitPage() {
                   have been recorded for {userContext.currentLocation.name}.
                 </p>
 
+                <Alert className="text-left">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription>
+                    <strong>Next Steps:</strong> The client is now in the system as a lead. You can schedule their
+                    appointment or they will need to sign a membership contract for future treatments.
+                  </AlertDescription>
+                </Alert>
+
                 <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                  <button
+                    onClick={handleScheduleAppointment}
+                    className="h-12 bg-green-500 hover:bg-green-600 text-white rounded-lg px-4 py-2 flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Calendar className="w-4 h-4" />
+                    Schedule Appointment
+                  </button>
                   <button
                     onClick={handleStartNew}
                     className="h-12 bg-blue-500 hover:bg-blue-600 text-white rounded-lg px-4 py-2 flex items-center justify-center gap-2 transition-colors"
@@ -337,8 +369,10 @@ export default function FirstVisitPage() {
                     1
                   </div>
                   <div>
-                    <h4 className="font-medium">Staff Selection</h4>
-                    <p className="text-sm text-gray-600">Choose treatment and verify client information</p>
+                    <h4 className="font-medium">Treatment & Add-ons Selection</h4>
+                    <p className="text-sm text-gray-600">
+                      Choose treatment and available add-ons for first-time clients
+                    </p>
                   </div>
                 </div>
 
@@ -347,8 +381,8 @@ export default function FirstVisitPage() {
                     2
                   </div>
                   <div>
-                    <h4 className="font-medium">Client Completion</h4>
-                    <p className="text-sm text-gray-600">Client fills out medical history and preferences on iPad</p>
+                    <h4 className="font-medium">Client Information</h4>
+                    <p className="text-sm text-gray-600">Collect contact details and personal information</p>
                   </div>
                 </div>
 
@@ -357,8 +391,28 @@ export default function FirstVisitPage() {
                     3
                   </div>
                   <div>
+                    <h4 className="font-medium">Medical History</h4>
+                    <p className="text-sm text-gray-600">Complete medical questionnaire and health screening</p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-sm font-semibold">
+                    4
+                  </div>
+                  <div>
+                    <h4 className="font-medium">Treatment Preferences</h4>
+                    <p className="text-sm text-gray-600">Set goals and communication preferences</p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-sm font-semibold">
+                    5
+                  </div>
+                  <div>
                     <h4 className="font-medium">Consent & Signature</h4>
-                    <p className="text-sm text-gray-600">Review treatment details and obtain digital consent</p>
+                    <p className="text-sm text-gray-600">Review details and obtain digital consent</p>
                   </div>
                 </div>
               </div>
@@ -426,24 +480,56 @@ export default function FirstVisitPage() {
             <div className="prose prose-sm max-w-none">
               <ul className="space-y-2">
                 <li>
-                  <strong>Step 1:</strong> Staff member selects the treatment and enters basic client information
+                  <strong>Step 1:</strong> Staff member selects the treatment and available add-ons for the client
                 </li>
                 <li>
-                  <strong>Step 2:</strong> Hand the iPad to the client to complete medical history and treatment
-                  preferences
+                  <strong>Step 2:</strong> Collect client contact information and personal details
                 </li>
                 <li>
-                  <strong>Step 3:</strong> Review all information with the client and obtain digital signature for
+                  <strong>Step 3:</strong> Hand the iPad to the client to complete medical history and health screening
+                </li>
+                <li>
+                  <strong>Step 4:</strong> Client sets treatment goals and communication preferences
+                </li>
+                <li>
+                  <strong>Step 5:</strong> Review all information with the client and obtain digital signature for
                   consent
                 </li>
                 <li>
-                  <strong>Note:</strong> Add-on services are only offered to new clients (leads) during their first
-                  visit
+                  <strong>Important:</strong> Add-on services are available for all first-visit clients since they are
+                  considered leads
                 </li>
                 <li>
-                  <strong>Important:</strong> All forms completed here will be associated with{" "}
-                  {userContext.currentLocation?.name}
+                  <strong>Note:</strong> After completing the form, clients can schedule their appointment or will need
+                  to sign a membership contract for future treatments
                 </li>
+              </ul>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* First Visit Special Info */}
+        <Card className="mt-6 border-green-200 bg-green-50">
+          <CardHeader>
+            <CardTitle className="text-green-800 flex items-center gap-2">
+              <Shield className="h-5 w-5" />
+              First Visit Special
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-sm text-green-700 space-y-2">
+              <p>
+                <strong>All clients using this form are treated as leads</strong> and are eligible for add-on services
+                during their first visit.
+              </p>
+              <p>
+                This form is specifically designed for first-time clients who haven't signed a membership contract yet.
+                After their first visit, they can either:
+              </p>
+              <ul className="list-disc list-inside ml-4 space-y-1">
+                <li>Schedule individual appointments as needed</li>
+                <li>Sign a membership contract for ongoing treatments</li>
+                <li>Become a regular member with different pricing and form processes</li>
               </ul>
             </div>
           </CardContent>

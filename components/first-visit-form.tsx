@@ -29,10 +29,20 @@ import {
   Mail,
   MapPin,
   Clock,
+  Plus,
 } from "lucide-react"
+import {
+  getAllTreatments,
+  getTreatmentAddons,
+  findClientByContact,
+  createClient,
+  createFirstVisitForm,
+  completeFirstVisitForm,
+} from "@/lib/treatments"
 
 interface FirstVisitFormProps {
   locationId: string
+  staffMemberId: string
   onComplete?: (formData: any) => void
 }
 
@@ -44,57 +54,24 @@ const steps = [
   { id: 5, name: "Consent", icon: Check, shortName: "Sign" },
 ]
 
-export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) {
+export function FirstVisitForm({ locationId, staffMemberId, onComplete }: FirstVisitFormProps) {
   const [currentStep, setCurrentStep] = useState(1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [formId, setFormId] = useState<string | null>(null)
 
-  // Sample data for demo - replace with actual API calls
-  const [treatments] = useState([
-    {
-      id: "1",
-      name: "LED Facial",
-      description: "Rejuvenating light therapy treatment",
-      duration_minutes: 60,
-      base_price: 150,
-    },
-    {
-      id: "2",
-      name: "HydraFacial",
-      description: "Deep cleansing and hydrating facial",
-      duration_minutes: 45,
-      base_price: 200,
-    },
-    {
-      id: "3",
-      name: "Microneedling",
-      description: "Collagen induction therapy",
-      duration_minutes: 90,
-      base_price: 300,
-    },
-    {
-      id: "4",
-      name: "Chemical Peel",
-      description: "Skin resurfacing treatment",
-      duration_minutes: 30,
-      base_price: 120,
-    },
-  ])
-
-  const [addons] = useState([
-    { id: "1", name: "LED Add-on", description: "Additional LED therapy", price: 50, duration_minutes: 15 },
-    { id: "2", name: "Serum Boost", description: "Premium serum application", price: 75, duration_minutes: 10 },
-    { id: "3", name: "Lymphatic Massage", description: "Facial lymphatic drainage", price: 60, duration_minutes: 20 },
-  ])
+  // Data from API
+  const [treatments, setTreatments] = useState<any[]>([])
+  const [addons, setAddons] = useState<any[]>([])
+  const [loadingData, setLoadingData] = useState(true)
 
   // Form state
   const [selectedTreatment, setSelectedTreatment] = useState<any>(null)
   const [selectedAddons, setSelectedAddons] = useState<string[]>([])
   const [existingClient, setExistingClient] = useState<any>(null)
-  const [isNewClient, setIsNewClient] = useState(true)
+  const [clientId, setClientId] = useState<string | null>(null)
 
-  // Client data with better mobile defaults
+  // Client data
   const [clientData, setClientData] = useState({
     email: "",
     phone: "",
@@ -138,6 +115,63 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
 
   const [totalAmount, setTotalAmount] = useState(0)
 
+  // Load initial data
+  useEffect(() => {
+    loadInitialData()
+  }, [])
+
+  const loadInitialData = async () => {
+    try {
+      setLoadingData(true)
+
+      // Load treatments
+      const treatmentsResult = await getAllTreatments()
+      if (treatmentsResult.success) {
+        setTreatments(treatmentsResult.treatments || [])
+      } else {
+        console.error("Failed to load treatments:", treatmentsResult.error)
+      }
+    } catch (error) {
+      console.error("Error loading initial data:", error)
+    } finally {
+      setLoadingData(false)
+    }
+  }
+
+  // Load addons when treatment is selected
+  useEffect(() => {
+    if (selectedTreatment) {
+      loadTreatmentAddons()
+    }
+  }, [selectedTreatment])
+
+  const loadTreatmentAddons = async () => {
+    if (!selectedTreatment) return
+
+    try {
+      const addonsResult = await getTreatmentAddons(selectedTreatment.id)
+      if (addonsResult.success) {
+        setAddons(addonsResult.data || [])
+      } else {
+        console.error("Failed to load addons:", addonsResult.error)
+        // Use fallback addons for demo
+        setAddons([
+          { id: "1", name: "LED Add-on", description: "Additional LED therapy", price: 50, duration_minutes: 15 },
+          { id: "2", name: "Serum Boost", description: "Premium serum application", price: 75, duration_minutes: 10 },
+          {
+            id: "3",
+            name: "Lymphatic Massage",
+            description: "Facial lymphatic drainage",
+            price: 60,
+            duration_minutes: 20,
+          },
+        ])
+      }
+    } catch (error) {
+      console.error("Error loading addons:", error)
+    }
+  }
+
   // Calculate total when treatment or addons change
   useEffect(() => {
     let total = selectedTreatment?.base_price || 0
@@ -150,23 +184,33 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
     setTotalAmount(total)
   }, [selectedTreatment, selectedAddons, addons])
 
-  // Mock client detection
+  // Check for existing client
   const checkExistingClient = async () => {
-    if (clientData.email === "sarah.johnson@email.com") {
-      setExistingClient({
-        id: "1",
-        first_name: "Sarah",
-        last_name: "Johnson",
-        email: "sarah.johnson@email.com",
-        phone: "(555) 123-4567",
-        total_visits: 3,
-        is_lead: false,
-        status: "member",
-      })
-      setIsNewClient(false)
-    } else {
-      setExistingClient(null)
-      setIsNewClient(true)
+    if (!clientData.email && !clientData.phone) return
+
+    try {
+      const result = await findClientByContact(clientData.email, clientData.phone)
+      if (result.success && result.client) {
+        setExistingClient(result.client)
+        setClientId(result.client.id)
+        // Pre-fill form with existing client data
+        setClientData({
+          ...clientData,
+          first_name: result.client.first_name || clientData.first_name,
+          last_name: result.client.last_name || clientData.last_name,
+          phone: result.client.phone || clientData.phone,
+          date_of_birth: result.client.date_of_birth || clientData.date_of_birth,
+          address: result.client.address || clientData.address,
+          city: result.client.city || clientData.city,
+          state: result.client.state || clientData.state,
+          zip_code: result.client.zip_code || clientData.zip_code,
+        })
+      } else {
+        setExistingClient(null)
+        setClientId(null)
+      }
+    } catch (error) {
+      console.error("Error checking existing client:", error)
     }
   }
 
@@ -212,16 +256,82 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
   const handleSubmit = async () => {
     setLoading(true)
     try {
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 2000))
-      onComplete?.({
-        client: clientData,
-        treatment: selectedTreatment,
-        addons: selectedAddons,
-        total: totalAmount,
-      })
-    } catch (err) {
-      setError("Failed to submit form")
+      let finalClientId = clientId
+
+      // Create client if new
+      if (!finalClientId) {
+        const clientResult = await createClient({
+          ...clientData,
+          status: "lead", // First visit clients are always leads
+        })
+
+        if (clientResult.success) {
+          finalClientId = clientResult.data.id
+        } else {
+          throw new Error(clientResult.error || "Failed to create client")
+        }
+      }
+
+      // Create first visit form
+      const formData = {
+        client_id: finalClientId,
+        location_id: locationId,
+        treatment_id: selectedTreatment.id,
+        staff_member_id: staffMemberId,
+
+        // Medical Information
+        is_pregnant: medicalData.is_pregnant,
+        is_nursing: medicalData.is_nursing,
+        has_allergies: medicalData.has_allergies,
+        allergies_description: medicalData.allergies,
+        current_medications: medicalData.medications,
+        medical_notes: medicalData.medical_conditions,
+
+        // Treatment Information
+        treatment_goals: preferencesData.treatment_goals,
+        previous_treatments: medicalData.previous_treatments,
+        skin_concerns: preferencesData.skin_concerns,
+
+        // Selected add-ons
+        selected_addons: selectedAddons,
+        total_amount: totalAmount,
+
+        // Consent
+        consent_signed: consentData.consent_given,
+        consent_signature: consentData.consent_signature,
+
+        // Client status at time of form (always lead for first visit)
+        client_status_at_time: "lead",
+      }
+
+      const formResult = await createFirstVisitForm(formData)
+      if (formResult.success) {
+        setFormId(formResult.form.id)
+
+        // Complete the form
+        const completeResult = await completeFirstVisitForm(formResult.form.id)
+        if (completeResult.success) {
+          onComplete?.({
+            id: formResult.form.id,
+            client: {
+              first_name: clientData.first_name,
+              last_name: clientData.last_name,
+            },
+            treatment: selectedTreatment,
+            addons: selectedAddons.map((id) => addons.find((a) => a.id === id)).filter(Boolean),
+            total: totalAmount,
+            location_id: locationId,
+            staff_member_id: staffMemberId,
+          })
+        } else {
+          throw new Error(completeResult.error || "Failed to complete form")
+        }
+      } else {
+        throw new Error(formResult.error || "Failed to create form")
+      }
+    } catch (err: any) {
+      console.error("Form submission error:", err)
+      setError(err.message || "Failed to submit form")
     } finally {
       setLoading(false)
     }
@@ -234,97 +344,114 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
       case 1:
         return (
           <div className="space-y-6">
-            {/* Treatment Selection - Mobile Optimized */}
+            {/* Treatment Selection */}
             <div>
               <Label className="text-base font-medium mb-4 block">Select Treatment</Label>
-              <div className="grid gap-4">
-                {treatments.map((treatment) => (
-                  <Card
-                    key={treatment.id}
-                    className={`cursor-pointer transition-all touch-manipulation ${
-                      selectedTreatment?.id === treatment.id
-                        ? "ring-2 ring-blue-500 bg-blue-50 border-blue-200"
-                        : "hover:shadow-md active:scale-[0.98]"
-                    }`}
-                    onClick={() => setSelectedTreatment(treatment)}
-                  >
-                    <CardContent className="p-4">
-                      <div className="flex justify-between items-start gap-3">
-                        <div className="flex-1 min-w-0">
-                          <h3 className="font-semibold text-lg leading-tight">{treatment.name}</h3>
-                          <p className="text-sm text-gray-600 mt-1 line-clamp-2">{treatment.description}</p>
-                          <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
-                            <div className="flex items-center gap-1">
-                              <Clock className="h-4 w-4" />
-                              <span>{treatment.duration_minutes} min</span>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex flex-col items-end gap-2">
-                          <Badge variant="secondary" className="text-base font-semibold px-3 py-1">
-                            ${treatment.base_price}
-                          </Badge>
-                          {selectedTreatment?.id === treatment.id && (
-                            <div className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center">
-                              <Check className="h-4 w-4 text-white" />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            </div>
-
-            {/* Add-ons - Only for new clients */}
-            {selectedTreatment && isNewClient && (
-              <div>
-                <Label className="text-base font-medium mb-4 block">
-                  Available Add-ons{" "}
-                  <Badge variant="outline" className="ml-2">
-                    New Clients Only
-                  </Badge>
-                </Label>
-                <div className="space-y-3">
-                  {addons.map((addon) => (
+              {loadingData ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="h-6 w-6 animate-spin mr-2" />
+                  <span>Loading treatments...</span>
+                </div>
+              ) : (
+                <div className="grid gap-4">
+                  {treatments.map((treatment) => (
                     <Card
-                      key={addon.id}
+                      key={treatment.id}
                       className={`cursor-pointer transition-all touch-manipulation ${
-                        selectedAddons.includes(addon.id)
-                          ? "ring-2 ring-green-500 bg-green-50 border-green-200"
-                          : "hover:shadow-sm active:scale-[0.98]"
+                        selectedTreatment?.id === treatment.id
+                          ? "ring-2 ring-blue-500 bg-blue-50 border-blue-200"
+                          : "hover:shadow-md active:scale-[0.98]"
                       }`}
-                      onClick={() => {
-                        if (selectedAddons.includes(addon.id)) {
-                          setSelectedAddons(selectedAddons.filter((id) => id !== addon.id))
-                        } else {
-                          setSelectedAddons([...selectedAddons, addon.id])
-                        }
-                      }}
+                      onClick={() => setSelectedTreatment(treatment)}
                     >
                       <CardContent className="p-4">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`w-6 h-6 rounded border-2 flex items-center justify-center ${
-                              selectedAddons.includes(addon.id) ? "bg-green-500 border-green-500" : "border-gray-300"
-                            }`}
-                          >
-                            {selectedAddons.includes(addon.id) && <Check className="h-4 w-4 text-white" />}
-                          </div>
+                        <div className="flex justify-between items-start gap-3">
                           <div className="flex-1 min-w-0">
-                            <h4 className="font-medium">{addon.name}</h4>
-                            <p className="text-sm text-gray-600">{addon.description}</p>
+                            <h3 className="font-semibold text-lg leading-tight">{treatment.name}</h3>
+                            <p className="text-sm text-gray-600 mt-1 line-clamp-2">{treatment.description}</p>
+                            <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
+                              <div className="flex items-center gap-1">
+                                <Clock className="h-4 w-4" />
+                                <span>{treatment.duration_minutes} min</span>
+                              </div>
+                            </div>
                           </div>
-                          <div className="flex flex-col items-end text-sm">
-                            <span className="font-semibold">${addon.price}</span>
-                            <span className="text-gray-500">{addon.duration_minutes} min</span>
+                          <div className="flex flex-col items-end gap-2">
+                            <Badge variant="secondary" className="text-base font-semibold px-3 py-1">
+                              ${treatment.base_price}
+                            </Badge>
+                            {selectedTreatment?.id === treatment.id && (
+                              <div className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center">
+                                <Check className="h-4 w-4 text-white" />
+                              </div>
+                            )}
                           </div>
                         </div>
                       </CardContent>
                     </Card>
                   ))}
                 </div>
+              )}
+            </div>
+
+            {/* Add-ons - Always show for first visit forms */}
+            {selectedTreatment && (
+              <div>
+                <Label className="text-base font-medium mb-4 block">
+                  Available Add-ons{" "}
+                  <Badge variant="outline" className="ml-2">
+                    First Visit Special
+                  </Badge>
+                </Label>
+                <p className="text-sm text-gray-600 mb-4">
+                  Add-on services are available for first-time clients. These can enhance your treatment experience.
+                </p>
+                {addons.length === 0 ? (
+                  <div className="text-center py-8 text-gray-500">
+                    <Plus className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                    <p>No add-ons available for this treatment</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {addons.map((addon) => (
+                      <Card
+                        key={addon.id}
+                        className={`cursor-pointer transition-all touch-manipulation ${
+                          selectedAddons.includes(addon.id)
+                            ? "ring-2 ring-green-500 bg-green-50 border-green-200"
+                            : "hover:shadow-sm active:scale-[0.98]"
+                        }`}
+                        onClick={() => {
+                          if (selectedAddons.includes(addon.id)) {
+                            setSelectedAddons(selectedAddons.filter((id) => id !== addon.id))
+                          } else {
+                            setSelectedAddons([...selectedAddons, addon.id])
+                          }
+                        }}
+                      >
+                        <CardContent className="p-4">
+                          <div className="flex items-center gap-3">
+                            <div
+                              className={`w-6 h-6 rounded border-2 flex items-center justify-center ${
+                                selectedAddons.includes(addon.id) ? "bg-green-500 border-green-500" : "border-gray-300"
+                              }`}
+                            >
+                              {selectedAddons.includes(addon.id) && <Check className="h-4 w-4 text-white" />}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <h4 className="font-medium">{addon.name}</h4>
+                              <p className="text-sm text-gray-600">{addon.description}</p>
+                            </div>
+                            <div className="flex flex-col items-end text-sm">
+                              <span className="font-semibold">${addon.price}</span>
+                              <span className="text-gray-500">{addon.duration_minutes} min</span>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -335,6 +462,15 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
                   <span className="text-lg font-medium">Total Amount:</span>
                   <span className="text-2xl font-bold text-blue-600">${totalAmount}</span>
                 </div>
+                {selectedAddons.length > 0 && (
+                  <div className="text-sm text-gray-600 mt-2">
+                    Base treatment: ${selectedTreatment.base_price} + Add-ons: $
+                    {selectedAddons.reduce((sum, addonId) => {
+                      const addon = addons.find((a) => a.id === addonId)
+                      return sum + (addon?.price || 0)
+                    }, 0)}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -345,19 +481,23 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
           <div className="space-y-6">
             {/* Existing Client Alert */}
             {existingClient && (
-              <Alert className="border-green-200 bg-green-50">
-                <User className="h-4 w-4 text-green-600" />
-                <AlertDescription className="text-green-800">
+              <Alert className="border-amber-200 bg-amber-50">
+                <User className="h-4 w-4 text-amber-600" />
+                <AlertDescription className="text-amber-800">
                   <div className="space-y-2">
-                    <p className="font-medium">Welcome back, {existingClient.first_name}!</p>
+                    <p className="font-medium">Returning Client Detected: {existingClient.first_name}!</p>
                     <div className="flex flex-wrap gap-2 text-sm">
                       <Badge variant="outline" className="bg-white">
                         {existingClient.status}
                       </Badge>
                       <Badge variant="outline" className="bg-white">
-                        {existingClient.total_visits} visits
+                        {existingClient.total_visits} previous visits
                       </Badge>
                     </div>
+                    <p className="text-sm">
+                      Note: This client will still be treated as a lead for this first visit form and can receive add-on
+                      services.
+                    </p>
                   </div>
                 </AlertDescription>
               </Alert>
@@ -396,6 +536,7 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
                       type="tel"
                       value={clientData.phone}
                       onChange={(e) => setClientData({ ...clientData, phone: e.target.value })}
+                      onBlur={checkExistingClient}
                       placeholder="(555) 123-4567"
                       className="pl-10 h-12 text-base"
                     />
@@ -505,6 +646,7 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
                         <SelectItem value="NY">New York</SelectItem>
                         <SelectItem value="TX">Texas</SelectItem>
                         <SelectItem value="FL">Florida</SelectItem>
+                        <SelectItem value="HI">Hawaii</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -726,7 +868,14 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="font-medium">Duration:</span>
-                  <span>{selectedTreatment?.duration_minutes} minutes</span>
+                  <span>
+                    {(selectedTreatment?.duration_minutes || 0) +
+                      selectedAddons.reduce((sum, addonId) => {
+                        const addon = addons.find((a) => a.id === addonId)
+                        return sum + (addon?.duration_minutes || 0)
+                      }, 0)}{" "}
+                    minutes
+                  </span>
                 </div>
                 {selectedAddons.length > 0 && (
                   <div className="flex justify-between items-start">
@@ -819,6 +968,17 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
     }
   }
 
+  if (loadingData) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
+          <p className="text-gray-600">Loading first visit form...</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 pb-safe">
       {/* Mobile-optimized header */}
@@ -889,7 +1049,7 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <Loader2 className="h-8 w-8 animate-spin mr-3" />
-                <span className="text-lg">Processing...</span>
+                <span className="text-lg">Processing form...</span>
               </div>
             ) : (
               renderStepContent()
