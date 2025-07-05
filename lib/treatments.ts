@@ -453,6 +453,46 @@ export async function updateTreatmentAddon(addonId: string, addonData: Partial<T
   }
 }
 
+export async function deleteTreatment(treatmentId: string) {
+  try {
+    const { data: treatment, error } = await supabaseAdmin
+      .from("treatments")
+      .update({ is_active: false })
+      .eq("id", treatmentId)
+      .select()
+      .single()
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    return { success: true, treatment }
+  } catch (error) {
+    console.error("Error deleting treatment:", error)
+    return { error: "Failed to delete treatment" }
+  }
+}
+
+export async function deleteTreatmentAddon(addonId: string) {
+  try {
+    const { data: addon, error } = await supabaseAdmin
+      .from("treatment_addons")
+      .update({ is_active: false })
+      .eq("id", addonId)
+      .select()
+      .single()
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    return { success: true, addon }
+  } catch (error) {
+    console.error("Error deleting treatment addon:", error)
+    return { error: "Failed to delete addon" }
+  }
+}
+
 // Client management functions
 export async function findClient(email: string) {
   try {
