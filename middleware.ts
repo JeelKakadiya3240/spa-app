@@ -35,14 +35,22 @@ export async function middleware(request: NextRequest) {
     "/reports",
     "/settings",
     "/locations",
-    "/first-visit",
+    "/first-visit", // Protected route with role-based access control handled in the page
   ]
 
   const isProtectedRoute = protectedRoutes.some((route) => pathname.startsWith(route))
 
   // Only redirect to login if accessing protected route without auth
   if (isProtectedRoute && (!hasAuthCookie || !hasUserIdCookie)) {
+    console.log(`Middleware: Redirecting ${pathname} to login - missing auth cookies`)
     return NextResponse.redirect(new URL("/login", request.url))
+  }
+
+  // Log successful middleware pass for debugging
+  if (pathname === "/first-visit") {
+    console.log(
+      `Middleware: Allowing access to ${pathname} with auth cookies present - role-based access will be handled by the page`,
+    )
   }
 
   return NextResponse.next()

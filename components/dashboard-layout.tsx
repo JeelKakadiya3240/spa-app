@@ -26,7 +26,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
 
     async function loadUserData() {
       try {
-        console.log("DashboardLayout: Loading user data...")
+        console.log("DashboardLayout: Loading user data for path:", currentPath)
         const result = await getCurrentUserWithProfile()
 
         if (!isMounted) return
@@ -38,11 +38,18 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
           return
         }
 
-        console.log("DashboardLayout: User context loaded successfully")
+        console.log("DashboardLayout: User context loaded successfully", {
+          role: result.profile.role,
+          currentLocation: result.currentLocation?.name || "None",
+          needsLocationSelection: result.needsLocationSelection,
+          path: currentPath,
+        })
+
         setUserContext(result)
 
-        // Show location selector if needed
-        if (result.needsLocationSelection) {
+        // Show location selector if needed, but don't block the page
+        // Exception: Don't show for first-visit page as it has its own access control
+        if (result.needsLocationSelection && currentPath !== "/first-visit") {
           console.log("DashboardLayout: User needs location selection")
           setShowLocationSelector(true)
         }
@@ -63,7 +70,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
-      console.log("DashboardLayout: Auth state changed:", event)
+      console.log("DashboardLayout: Auth state changed:", event, "for path:", currentPath)
       if (event === "SIGNED_OUT" && isMounted) {
         console.log("DashboardLayout: User signed out, redirecting to login")
         window.location.href = "/login"
@@ -74,10 +81,10 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
       isMounted = false
       subscription.unsubscribe()
     }
-  }, [])
+  }, [currentPath])
 
   const handleLocationSelected = (location: any) => {
-    console.log("DashboardLayout: Location selected:", location.name)
+    console.log("DashboardLayout: Location selected:", location.name, "for path:", currentPath)
     if (userContext) {
       setUserContext({
         ...userContext,
@@ -89,15 +96,17 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
   }
 
   const handleLocationChange = (location: any) => {
-    console.log("DashboardLayout: Location changed:", location.name)
+    console.log("DashboardLayout: Location changed:", location.name, "for path:", currentPath)
     if (userContext) {
       setUserContext({
         ...userContext,
         currentLocation: location,
       })
     }
-    // Refresh the page to reload data with new location context
-    window.location.reload()
+    // Only refresh if not on first-visit page to avoid losing form state
+    if (currentPath !== "/first-visit") {
+      window.location.reload()
+    }
   }
 
   const handleLogout = async () => {
@@ -125,19 +134,25 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
       <div className="min-h-screen flex items-center justify-center">
         <div className="flex items-center space-x-2">
           <Loader2 className="h-6 w-6 animate-spin" />
-          <span>Loading...</span>
+          <span>Loading dashboard...</span>
         </div>
       </div>
     )
   }
 
-  // Show error state but don't redirect - let middleware handle it
+  // Show error state but don't redirect automatically
   if (error || !userContext) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
         <div className="text-center space-y-4">
           <p className="text-red-600">{error || "Authentication required"}</p>
           <p className="text-gray-600">Please refresh the page or contact support if the issue persists.</p>
+          <button
+            onClick={() => (window.location.href = "/login")}
+            className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors"
+          >
+            Go to Login
+          </button>
         </div>
       </div>
     )
@@ -156,6 +171,28 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
     return "JSO Spa"
   }
 
+  const getLocationDisplay = () => {
+    if (!userContext.currentLocation) {
+      return null
+    }
+
+    if (userContext.currentLocation.isAllLocations) {
+      return (
+        <>
+          <Globe className="h-3 w-3" />
+          <span>System-wide view across all locations</span>
+        </>
+      )
+    }
+
+    return (
+      <>
+        <span>Current Location: {userContext.currentLocation.name}</span>
+        {userContext.currentLocation.city && <span> • {userContext.currentLocation.city}</span>}
+      </>
+    )
+  }
+
   return (
     <>
       <div className="min-h-screen bg-gray-50">
@@ -172,28 +209,22 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
               <div className="flex-1">
                 <h1 className="text-lg font-semibold md:text-xl">{getPageTitle()}</h1>
                 {userContext.currentLocation && (
-                  <p className="text-sm text-gray-600 flex items-center gap-1">
-                    {userContext.currentLocation.isAllLocations ? (
-                      <>
-                        <Globe className="h-3 w-3" />
-                        <span>System-wide view across all locations</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Current Location: {userContext.currentLocation.name}</span>
-                        {userContext.currentLocation.city && <span> • {userContext.currentLocation.city}</span>}
-                      </>
-                    )}
-                  </p>
+                  <p className="text-sm text-gray-600 flex items-center gap-1">{getLocationDisplay()}</p>
+                )}
+                {!userContext.currentLocation && currentPath === "/first-visit" && (
+                  <p className="text-sm text-amber-600">First visit forms require location-specific staff access</p>
                 )}
               </div>
 
-              <LocationSwitcher
-                currentLocation={userContext.currentLocation}
-                availableLocations={userContext.availableLocations}
-                userRole={userContext.profile.role}
-                onLocationChange={handleLocationChange}
-              />
+              {/* Only show location switcher for admin/office users */}
+              {(userContext.profile.role === "admin" || userContext.profile.role === "office") && (
+                <LocationSwitcher
+                  currentLocation={userContext.currentLocation}
+                  availableLocations={userContext.availableLocations}
+                  userRole={userContext.profile.role}
+                  onLocationChange={handleLocationChange}
+                />
+              )}
             </div>
           </header>
 
@@ -202,12 +233,16 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
         </div>
       </div>
 
-      {/* Location Selector Modal */}
-      <LocationSelectorModal
-        open={showLocationSelector}
-        locations={userContext.availableLocations}
-        onLocationSelected={handleLocationSelected}
-      />
+      {/* Location Selector Modal - Only show for admin/office users who need location selection */}
+      {showLocationSelector &&
+        userContext.needsLocationSelection &&
+        (userContext.profile.role === "admin" || userContext.profile.role === "office") && (
+          <LocationSelectorModal
+            open={showLocationSelector}
+            locations={userContext.availableLocations}
+            onLocationSelected={handleLocationSelected}
+          />
+        )}
     </>
   )
 }

@@ -1,7 +1,6 @@
 "use client"
 
 import React from "react"
-
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -821,7 +820,7 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 pb-safe">
       {/* Mobile-optimized header */}
       <div className="bg-white border-b sticky top-0 z-10">
         <div className="max-w-4xl mx-auto px-4 py-4">
@@ -879,14 +878,14 @@ export function FirstVisitForm({ locationId, onComplete }: FirstVisitFormProps) 
           </Alert>
         )}
 
-        <Card className="border-0 shadow-sm">
-          <CardHeader className="pb-4">
+        <Card className="border-0 shadow-sm bg-white">
+          <CardHeader className="pb-4 px-4 sm:px-6">
             <CardTitle className="flex items-center gap-2 text-xl">
               {React.createElement(steps[currentStep - 1].icon, { className: "h-5 w-5" })}
               {steps[currentStep - 1].name}
             </CardTitle>
           </CardHeader>
-          <CardContent className="px-4 pb-4">
+          <CardContent className="px-4 sm:px-6 pb-4">
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <Loader2 className="h-8 w-8 animate-spin mr-3" />

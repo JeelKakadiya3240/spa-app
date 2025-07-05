@@ -4,18 +4,19 @@ import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { FirstVisitForm } from "@/components/first-visit-form"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { CheckCircle, Clock, Users, Clipboard } from "lucide-react"
+import { CheckCircle, Clock, Users, Clipboard, AlertCircle, Shield, UserCheck } from "lucide-react"
 import { getCurrentUserWithProfile } from "@/lib/user"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 export default function FirstVisitPage() {
   const router = useRouter()
-  const [user, setUser] = useState<any>(null)
-  const [currentLocation, setCurrentLocation] = useState<any>(null)
+  const [userContext, setUserContext] = useState<any>(null)
   const [showForm, setShowForm] = useState(false)
   const [completedForm, setCompletedForm] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     loadUserData()
@@ -23,53 +24,97 @@ export default function FirstVisitPage() {
 
   const loadUserData = async () => {
     try {
+      console.log("FirstVisit: Loading user data...")
       const result = await getCurrentUserWithProfile()
-      if (result.success && result.user) {
-        setUser(result.user)
-        setCurrentLocation(result.currentLocation)
-      } else {
-        router.push("/login")
+
+      if (!result) {
+        console.log("FirstVisit: No user context found, redirecting to login")
+        setError("Authentication required. Please log in.")
+        setTimeout(() => router.push("/login"), 2000)
+        return
       }
+
+      console.log("FirstVisit: User context loaded:", {
+        role: result.profile.role,
+        currentLocation: result.currentLocation?.name || "None",
+        needsLocationSelection: result.needsLocationSelection,
+      })
+
+      // Check if user role is allowed to use first visit forms
+      const allowedRoles = ["aesthetician", "consultant"]
+      if (!allowedRoles.includes(result.profile.role)) {
+        console.log("FirstVisit: User role not allowed:", result.profile.role)
+        setError(
+          `Access denied. First visit forms can only be completed by aestheticians and consultants. Your role: ${result.profile.role}`,
+        )
+        setLoading(false)
+        return
+      }
+
+      // If user needs location selection, don't redirect - let DashboardLayout handle it
+      if (result.needsLocationSelection) {
+        console.log("FirstVisit: User needs location selection, will be handled by DashboardLayout")
+        setUserContext(result)
+        setLoading(false)
+        return
+      }
+
+      // Check if user has a specific location (not "all locations")
+      if (!result.currentLocation || result.currentLocation.isAllLocations) {
+        console.log("FirstVisit: User has all locations access or no specific location")
+        setError(
+          "First visit forms require a specific location context. Please contact your administrator to assign you to a specific location.",
+        )
+        setLoading(false)
+        return
+      }
+
+      setUserContext(result)
+      setError(null)
     } catch (error) {
-      console.error("Error loading user data:", error)
-      router.push("/login")
+      console.error("FirstVisit: Error loading user data:", error)
+      setError("Failed to load user data. Please try refreshing the page.")
     } finally {
       setLoading(false)
     }
   }
 
   const handleStartForm = () => {
+    console.log("FirstVisit: Starting form")
     setShowForm(true)
   }
 
   const handleFormComplete = (formData: any) => {
+    console.log("FirstVisit: Form completed:", formData)
     setCompletedForm(formData)
     setShowForm(false)
   }
 
   const handleStartNew = () => {
+    console.log("FirstVisit: Starting new form")
     setCompletedForm(null)
     setShowForm(false)
   }
 
+  // Show loading state
   if (loading) {
     return (
       <DashboardLayout currentPath="/first-visit">
         <div className="flex items-center justify-center h-64">
           <div className="text-center">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
-            <p className="mt-2 text-gray-600">Loading...</p>
+            <p className="mt-2 text-gray-600">Loading first visit system...</p>
           </div>
         </div>
       </DashboardLayout>
     )
   }
 
-  if (!user || !currentLocation) {
+  // Show error state for access denied or other issues
+  if (error) {
     return (
       <DashboardLayout currentPath="/first-visit">
         <div className="space-y-6">
-          {/* Header */}
           <div className="space-y-2">
             <h1 className="text-2xl font-bold tracking-tight md:text-3xl">First Visit Form</h1>
             <p className="text-muted-foreground">
@@ -77,74 +122,78 @@ export default function FirstVisitPage() {
             </p>
           </div>
 
-          {/* Process Overview */}
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Clipboard className="h-5 w-5" />
-                Process Overview
+                <Shield className="h-5 w-5" />
+                Access Requirements
               </CardTitle>
-              <CardDescription>Follow these steps to complete a first visit form</CardDescription>
             </CardHeader>
-            <CardContent>
-              <div className="grid gap-4 md:grid-cols-5">
-                {[
-                  { step: 1, title: "Treatment Selection", icon: CheckCircle, status: "active" },
-                  { step: 2, title: "Client Information", icon: Users, status: "pending" },
-                  { step: 3, title: "Medical History", icon: Clipboard, status: "pending" },
-                  { step: 4, title: "Preferences", icon: Clock, status: "pending" },
-                  { step: 5, title: "Consent & Signature", icon: CheckCircle, status: "pending" },
-                ].map((item) => (
-                  <div key={item.step} className="flex flex-col items-center text-center space-y-2">
-                    <div
-                      className={`flex h-12 w-12 items-center justify-center rounded-full border-2 ${
-                        item.status === "active"
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-muted-foreground/20 bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      <item.icon className="h-5 w-5" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium">{item.title}</p>
-                      <Badge variant={item.status === "active" ? "default" : "secondary"} className="text-xs">
-                        Step {item.step}
+            <CardContent className="space-y-4">
+              <div className="space-y-4">
+                <div>
+                  <h4 className="font-medium mb-2">Who can use First Visit Forms:</h4>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="secondary" className="bg-green-100 text-green-800">
+                        <UserCheck className="h-3 w-3 mr-1" />
+                        Aestheticians
                       </Badge>
+                      <span className="text-sm text-gray-600">Can complete forms for their assigned location</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="secondary" className="bg-green-100 text-green-800">
+                        <UserCheck className="h-3 w-3 mr-1" />
+                        Consultants
+                      </Badge>
+                      <span className="text-sm text-gray-600">Can complete forms for their assigned location</span>
                     </div>
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+                </div>
 
-          {/* Instructions */}
-          <Card className="mt-6">
-            <CardHeader>
-              <CardTitle>Instructions</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="prose prose-sm max-w-none">
-                <ul className="space-y-2">
-                  <li>
-                    <strong>Step 1:</strong> Staff member selects the treatment and enters basic client information
-                  </li>
-                  <li>
-                    <strong>Step 2:</strong> Hand the iPad to the client to complete medical history and treatment
-                    preferences
-                  </li>
-                  <li>
-                    <strong>Step 3:</strong> Review all information with the client and obtain digital signature for
-                    consent
-                  </li>
-                  <li>
-                    <strong>Note:</strong> Add-on services are only offered to new clients (leads) during their first
-                    visit
-                  </li>
-                  <li>
-                    <strong>Tip:</strong> The system will automatically detect returning clients and show their visit
-                    history
-                  </li>
-                </ul>
+                <div>
+                  <h4 className="font-medium mb-2">Why this restriction exists:</h4>
+                  <ul className="text-sm text-gray-600 space-y-1 list-disc list-inside">
+                    <li>First visit forms must be associated with a specific location</li>
+                    <li>Staff members work at specific locations and handle client intake</li>
+                    <li>Admin and office users manage multiple locations and don't perform direct client services</li>
+                    <li>This ensures accurate location tracking and staff accountability</li>
+                  </ul>
+                </div>
+
+                {userContext?.profile?.role && (
+                  <div className="bg-blue-50 p-4 rounded-lg">
+                    <h4 className="font-medium text-blue-800 mb-2">Your Current Role:</h4>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="bg-white capitalize">
+                        {userContext.profile.role}
+                      </Badge>
+                      <span className="text-sm text-blue-700">
+                        {userContext.profile.role === "admin" && "System administrator with full access"}
+                        {userContext.profile.role === "office" && "Office manager with multi-location oversight"}
+                        {userContext.profile.role === "aesthetician" && "Licensed aesthetician providing treatments"}
+                        {userContext.profile.role === "consultant" && "Treatment consultant and client advisor"}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="bg-gray-50 p-4 rounded-lg">
+                  <h4 className="font-medium mb-2">Need access?</h4>
+                  <p className="text-sm text-gray-600">
+                    If you need to complete first visit forms, please contact your system administrator to:
+                  </p>
+                  <ul className="text-sm text-gray-600 mt-2 space-y-1 list-disc list-inside ml-4">
+                    <li>Update your role to aesthetician or consultant</li>
+                    <li>Assign you to a specific location</li>
+                    <li>Verify your permissions are configured correctly</li>
+                  </ul>
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -153,6 +202,7 @@ export default function FirstVisitPage() {
     )
   }
 
+  // Show form completion state
   if (completedForm) {
     return (
       <DashboardLayout currentPath="/first-visit">
@@ -169,16 +219,19 @@ export default function FirstVisitPage() {
                 <h3 className="font-semibold mb-2">Form Details</h3>
                 <div className="text-sm text-gray-600 space-y-1">
                   <p>
-                    <strong>Form ID:</strong> {completedForm.id}
+                    <strong>Client:</strong> {completedForm.client?.first_name} {completedForm.client?.last_name}
                   </p>
                   <p>
-                    <strong>Client:</strong> {completedForm.client_name || "New Client"}
+                    <strong>Treatment:</strong> {completedForm.treatment?.name}
                   </p>
                   <p>
-                    <strong>Treatment:</strong> {completedForm.treatment_name}
+                    <strong>Location:</strong> {userContext.currentLocation.name}
                   </p>
                   <p>
-                    <strong>Total Amount:</strong> ${completedForm.total_amount || 0}
+                    <strong>Staff Member:</strong> {userContext.profile.first_name} {userContext.profile.last_name}
+                  </p>
+                  <p>
+                    <strong>Total Amount:</strong> ${completedForm.total || 0}
                   </p>
                   <p>
                     <strong>Completed:</strong> {new Date().toLocaleString()}
@@ -189,20 +242,20 @@ export default function FirstVisitPage() {
               <div className="space-y-3">
                 <p className="text-gray-600">
                   The first visit form has been saved successfully. The client information and treatment preferences
-                  have been recorded in the system.
+                  have been recorded for {userContext.currentLocation.name}.
                 </p>
 
                 <div className="flex flex-col sm:flex-row gap-3 justify-center">
                   <button
                     onClick={handleStartNew}
-                    className="h-12 bg-blue-500 text-white rounded-lg px-4 py-2 flex items-center gap-2"
+                    className="h-12 bg-blue-500 hover:bg-blue-600 text-white rounded-lg px-4 py-2 flex items-center justify-center gap-2 transition-colors"
                   >
                     <Users className="w-4 h-4" />
                     Start New Form
                   </button>
                   <button
                     onClick={() => router.push("/clients")}
-                    className="h-12 bg-gray-200 text-gray-800 rounded-lg px-4 py-2 flex items-center gap-2"
+                    className="h-12 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-lg px-4 py-2 flex items-center justify-center gap-2 transition-colors"
                   >
                     <Clipboard className="w-4 h-4" />
                     View Clients
@@ -216,19 +269,38 @@ export default function FirstVisitPage() {
     )
   }
 
-  if (showForm) {
+  // Show active form
+  if (showForm && userContext?.currentLocation) {
     return (
       <DashboardLayout currentPath="/first-visit">
         <div className="mb-4">
           <button
             onClick={() => setShowForm(false)}
-            className="h-12 bg-gray-200 text-gray-800 rounded-lg px-4 py-2 flex items-center gap-2"
+            className="h-12 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-lg px-4 py-2 flex items-center gap-2 transition-colors"
           >
             <Clock className="w-4 h-4" />
             Back to Overview
           </button>
         </div>
-        <FirstVisitForm locationId={currentLocation.id} staffMemberId={user.id} onComplete={handleFormComplete} />
+        <FirstVisitForm
+          locationId={userContext.currentLocation.id}
+          staffMemberId={userContext.user.id}
+          onComplete={handleFormComplete}
+        />
+      </DashboardLayout>
+    )
+  }
+
+  // Show main first visit page for authorized users
+  if (!userContext) {
+    return (
+      <DashboardLayout currentPath="/first-visit">
+        <div className="flex items-center justify-center h-64">
+          <div className="text-center">
+            <AlertCircle className="h-8 w-8 text-amber-500 mx-auto mb-4" />
+            <p className="text-gray-600">Unable to load user context</p>
+          </div>
+        </div>
       </DashboardLayout>
     )
   }
@@ -238,7 +310,15 @@ export default function FirstVisitPage() {
       <div className="max-w-4xl mx-auto">
         <div className="mb-8">
           <h1 className="text-2xl sm:text-3xl font-bold mb-2">First Visit Form</h1>
-          <p className="text-gray-600">Complete intake forms for new clients visiting {currentLocation.name}</p>
+          <p className="text-gray-600">
+            Complete intake forms for new clients visiting {userContext.currentLocation?.name}
+          </p>
+          <div className="flex items-center gap-2 mt-2">
+            <Badge variant="secondary" className="bg-blue-100 text-blue-800 capitalize">
+              {userContext.profile.role}
+            </Badge>
+            <Badge variant="outline">{userContext.currentLocation?.name}</Badge>
+          </div>
         </div>
 
         <div className="grid gap-6 md:grid-cols-2">
@@ -298,13 +378,26 @@ export default function FirstVisitPage() {
                 <div>
                   <label className="text-sm font-medium text-gray-600">Staff Member</label>
                   <p className="font-medium">
-                    {user.first_name && user.last_name ? `${user.first_name} ${user.last_name}` : user.email}
+                    {userContext.profile?.first_name && userContext.profile?.last_name
+                      ? `${userContext.profile.first_name} ${userContext.profile.last_name}`
+                      : userContext.user?.email || "Unknown User"}
                   </p>
+                  <div className="flex items-center gap-2 mt-1">
+                    <Badge variant="secondary" className="capitalize text-xs">
+                      {userContext.profile?.role}
+                    </Badge>
+                    <Badge variant="outline" className="text-xs">
+                      Location Staff
+                    </Badge>
+                  </div>
                 </div>
 
                 <div>
                   <label className="text-sm font-medium text-gray-600">Location</label>
-                  <p className="font-medium">{currentLocation.name}</p>
+                  <p className="font-medium">{userContext.currentLocation?.name}</p>
+                  {userContext.currentLocation?.city && (
+                    <p className="text-sm text-gray-500">{userContext.currentLocation.city}</p>
+                  )}
                 </div>
 
                 <div>
@@ -315,7 +408,7 @@ export default function FirstVisitPage() {
 
               <button
                 onClick={handleStartForm}
-                className="w-full h-12 text-base bg-blue-500 text-white rounded-lg flex items-center gap-2"
+                className="w-full h-12 text-base bg-blue-500 hover:bg-blue-600 text-white rounded-lg flex items-center justify-center gap-2 transition-colors"
               >
                 <Users className="w-5 h-5" />
                 Start First Visit Form
@@ -348,13 +441,66 @@ export default function FirstVisitPage() {
                   visit
                 </li>
                 <li>
-                  <strong>Tip:</strong> The system will automatically detect returning clients and show their visit
-                  history
+                  <strong>Important:</strong> All forms completed here will be associated with{" "}
+                  {userContext.currentLocation?.name}
                 </li>
               </ul>
             </div>
           </CardContent>
         </Card>
+
+        {/* Location Assignment Info */}
+        <Card className="mt-6 border-blue-200 bg-blue-50">
+          <CardHeader>
+            <CardTitle className="text-blue-800 flex items-center gap-2">
+              <Shield className="h-5 w-5" />
+              Location Assignment
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-sm text-blue-700 space-y-2">
+              <p>
+                <strong>You are assigned to:</strong> {userContext.currentLocation?.name}
+              </p>
+              <p>
+                All first visit forms you complete will be automatically associated with this location. This ensures
+                proper tracking and accountability for client intake processes.
+              </p>
+              {userContext.currentLocation?.address && (
+                <p>
+                  <strong>Location Address:</strong> {userContext.currentLocation.address}
+                  {userContext.currentLocation.city && `, ${userContext.currentLocation.city}`}
+                  {userContext.currentLocation.state && `, ${userContext.currentLocation.state}`}
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Debug Information (only in development) */}
+        {process.env.NODE_ENV === "development" && (
+          <Card className="mt-6 border-amber-200 bg-amber-50">
+            <CardHeader>
+              <CardTitle className="text-amber-800">Debug Information</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <pre className="text-xs text-amber-700 overflow-auto">
+                {JSON.stringify(
+                  {
+                    userRole: userContext.profile?.role,
+                    currentLocation: userContext.currentLocation?.name,
+                    locationId: userContext.currentLocation?.id,
+                    isAllLocations: userContext.currentLocation?.isAllLocations,
+                    needsLocationSelection: userContext.needsLocationSelection,
+                    availableLocations: userContext.availableLocations?.length,
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </DashboardLayout>
   )

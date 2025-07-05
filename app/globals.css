@@ -76,8 +76,12 @@
   }
 
   /* Safe area support for mobile devices */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 1rem);
+  }
+
   .safe-area-pb {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: env(safe-area-inset-bottom, 0);
   }
 
   .safe-area-pt {
@@ -91,7 +95,7 @@
     input[type="tel"],
     input[type="password"],
     input[type="number"],
-    input[type="search"],
+    input[type="date"],
     textarea,
     select {
       font-size: 16px !important;
@@ -251,28 +255,76 @@
     animation: scaleIn 0.2s ease-out;
   }
 
-  /* Custom scrollbar for webkit browsers */
+  /* Mobile-optimized button styles */
+  .btn-mobile {
+    min-height: 44px;
+    min-width: 44px;
+    touch-action: manipulation;
+  }
+
+  /* Form section spacing */
+  .form-section {
+    @apply space-y-4 p-4 sm:p-6;
+  }
+
+  /* Responsive grid for form fields */
+  .form-grid {
+    @apply grid grid-cols-1 sm:grid-cols-2 gap-4;
+  }
+
+  /* Mobile-first card styling */
+  .mobile-card {
+    @apply bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden;
+  }
+
+  /* Sticky form elements */
+  .sticky-form-element {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: white;
+    border-bottom: 1px solid #e5e7eb;
+  }
+
+  /* Form input consistent styling */
+  .form-input {
+    @apply h-12 text-base border-gray-300 rounded-md focus:border-blue-500 focus:ring-blue-500;
+  }
+
+  /* Mobile-optimized select styling */
+  .form-select {
+    @apply h-12 text-base border-gray-300 rounded-md focus:border-blue-500 focus:ring-blue-500;
+  }
+
+  /* Responsive form button */
+  .form-button {
+    @apply w-full sm:w-auto min-w-[120px] h-12 text-base font-medium;
+  }
+}
+
+/* Custom scrollbar for better mobile experience */
+@layer components {
   .custom-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: rgb(203 213 225) transparent;
+    scrollbar-color: #cbd5e1 #f1f5f9;
   }
 
   .custom-scrollbar::-webkit-scrollbar {
     width: 6px;
-    height: 6px;
   }
 
   .custom-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
+    background: #f1f5f9;
+    border-radius: 3px;
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: rgb(203 213 225);
+    background: #cbd5e1;
     border-radius: 3px;
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background-color: rgb(148 163 184);
+    background: #94a3b8;
   }
 }
 
@@ -288,23 +340,23 @@
 
 @keyframes slideUp {
   from {
+    transform: translateY(10px);
     opacity: 0;
-    transform: translateY(20px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
+    opacity: 1;
   }
 }
 
 @keyframes scaleIn {
   from {
-    opacity: 0;
     transform: scale(0.95);
+    opacity: 0;
   }
   to {
-    opacity: 1;
     transform: scale(1);
+    opacity: 1;
   }
 }
 
@@ -316,6 +368,14 @@
 
   .print-only {
     display: block !important;
+  }
+
+  .print-break {
+    page-break-before: always;
+  }
+
+  .print-avoid-break {
+    page-break-inside: avoid;
   }
 }
 
