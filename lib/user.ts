@@ -22,6 +22,23 @@ export interface UserWithLocationContext {
   needsLocationSelection: boolean
 }
 
+export async function getCurrentUser() {
+  try {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser()
+
+    if (authError || !user) {
+      return null
+    }
+
+    return user
+  } catch (error) {
+    return null
+  }
+}
+
 export async function getCurrentUserWithProfile(): Promise<UserWithLocationContext | null> {
   try {
     const {

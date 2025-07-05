@@ -1,7 +1,9 @@
 "use client"
 
 import type React from "react"
-
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { cn } from "@/lib/utils"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -14,21 +16,20 @@ import {
   UserCheck,
   Clock,
   Stethoscope,
-  MessageSquare,
   BookOpen,
   LogOut,
   Menu,
-  X,
   Home,
   ChevronRight,
   MapPin,
+  Scissors,
+  UserPlus,
 } from "lucide-react"
 import type { UserProfile } from "@/lib/user"
 
 interface SidebarProps {
   profile: UserProfile
   onLogout: () => void
-  currentPath?: string
 }
 
 interface MenuItem {
@@ -48,52 +49,6 @@ const menuItems: MenuItem[] = [
     icon: Home,
     path: "/dashboard",
     roles: ["admin", "office", "aesthetician", "consultant"],
-  },
-  {
-    id: "users",
-    label: "User Management",
-    icon: Users,
-    path: "/users",
-    roles: ["admin"],
-    subItems: [
-      {
-        id: "users-list",
-        label: "All Users",
-        icon: Users,
-        path: "/users",
-        roles: ["admin"],
-      },
-      {
-        id: "users-roles",
-        label: "Roles & Permissions",
-        icon: UserCheck,
-        path: "/users/roles",
-        roles: ["admin"],
-      },
-    ],
-  },
-  {
-    id: "locations",
-    label: "Location Management",
-    icon: MapPin,
-    path: "/locations",
-    roles: ["admin"],
-    subItems: [
-      {
-        id: "locations-list",
-        label: "All Locations",
-        icon: MapPin,
-        path: "/locations",
-        roles: ["admin"],
-      },
-      {
-        id: "locations-staff",
-        label: "Staff Assignment",
-        icon: Users,
-        path: "/locations/staff",
-        roles: ["admin"],
-      },
-    ],
   },
   {
     id: "appointments",
@@ -121,14 +76,14 @@ const menuItems: MenuItem[] = [
   {
     id: "clients",
     label: "Client Management",
-    icon: UserCheck,
+    icon: Users,
     path: "/clients",
     roles: ["admin", "office", "aesthetician", "consultant"],
     subItems: [
       {
         id: "clients-list",
         label: "All Clients",
-        icon: UserCheck,
+        icon: Users,
         path: "/clients",
         roles: ["admin", "office", "aesthetician", "consultant"],
       },
@@ -142,9 +97,16 @@ const menuItems: MenuItem[] = [
     ],
   },
   {
+    id: "firstVisitForm",
+    label: "First Visit Form",
+    icon: FileText,
+    path: "/first-visit",
+    roles: ["admin", "office", "aesthetician", "consultant"],
+  },
+  {
     id: "treatments",
     label: "Treatments",
-    icon: Stethoscope,
+    icon: Scissors,
     path: "/treatments",
     roles: ["admin", "aesthetician", "consultant"],
     subItems: [
@@ -165,26 +127,48 @@ const menuItems: MenuItem[] = [
     ],
   },
   {
-    id: "consultations",
-    label: "Consultations",
-    icon: MessageSquare,
-    path: "/consultations",
-    roles: ["admin", "consultant"],
+    id: "locations",
+    label: "Location Management",
+    icon: MapPin,
+    path: "/locations",
+    roles: ["admin"],
     subItems: [
       {
-        id: "consultations-pending",
-        label: "Pending",
-        icon: Clock,
-        path: "/consultations",
-        badge: "3",
-        roles: ["admin", "consultant"],
+        id: "locations-list",
+        label: "All Locations",
+        icon: MapPin,
+        path: "/locations",
+        roles: ["admin"],
       },
       {
-        id: "consultations-completed",
-        label: "Completed",
-        icon: MessageSquare,
-        path: "/consultations/completed",
-        roles: ["admin", "consultant"],
+        id: "locations-staff",
+        label: "Staff Assignment",
+        icon: Users,
+        path: "/locations/staff",
+        roles: ["admin"],
+      },
+    ],
+  },
+  {
+    id: "users",
+    label: "User Management",
+    icon: UserPlus,
+    path: "/users",
+    roles: ["admin"],
+    subItems: [
+      {
+        id: "users-list",
+        label: "All Users",
+        icon: Users,
+        path: "/users",
+        roles: ["admin"],
+      },
+      {
+        id: "users-roles",
+        label: "Roles & Permissions",
+        icon: UserCheck,
+        path: "/users/roles",
+        roles: ["admin"],
       },
     ],
   },
@@ -227,9 +211,9 @@ const menuItems: MenuItem[] = [
   },
 ]
 
-export function Sidebar({ profile, onLogout, currentPath = "/dashboard" }: SidebarProps) {
+export function Sidebar({ profile, onLogout }: SidebarProps) {
+  const pathname = usePathname()
   const [isCollapsed, setIsCollapsed] = useState(false)
-  const [isMobileOpen, setIsMobileOpen] = useState(false)
   const [expandedItems, setExpandedItems] = useState<string[]>(["dashboard"])
 
   const filteredMenuItems = menuItems.filter((item) => item.roles.includes(profile.role))
@@ -254,7 +238,7 @@ export function Sidebar({ profile, onLogout, currentPath = "/dashboard" }: Sideb
   }
 
   const isItemActive = (path: string) => {
-    return currentPath === path || currentPath.startsWith(path + "/")
+    return pathname === path || pathname.startsWith(path + "/")
   }
 
   const renderMenuItem = (item: MenuItem, isSubItem = false) => {
@@ -266,19 +250,14 @@ export function Sidebar({ profile, onLogout, currentPath = "/dashboard" }: Sideb
 
     return (
       <div key={item.id} className={isSubItem ? "ml-4" : ""}>
-        <Button
-          variant={isActive ? "secondary" : "ghost"}
-          className={`w-full justify-start h-auto p-3 ${isActive ? "bg-blue-50 text-blue-700 border-r-2 border-blue-700" : "text-gray-700 hover:bg-gray-50"} ${isCollapsed && !isSubItem ? "px-2" : ""}`}
-          onClick={() => {
-            if (hasSubItems) {
-              toggleExpanded(item.id)
-            } else {
-              window.location.href = item.path
-              setIsMobileOpen(false)
-            }
-          }}
+        <Link
+          href={item.path}
+          className={cn(
+            isActive ? "bg-gray-800 text-white" : "text-gray-400 hover:text-white hover:bg-gray-800",
+            "group flex gap-x-3 rounded-md p-2 text-sm leading-6 font-semibold",
+          )}
         >
-          <Icon className={`${isCollapsed && !isSubItem ? "h-5 w-5" : "h-4 w-4 mr-3"} flex-shrink-0`} />
+          <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
           {(!isCollapsed || isSubItem) && (
             <>
               <span className="flex-1 text-left">{item.label}</span>
@@ -292,7 +271,7 @@ export function Sidebar({ profile, onLogout, currentPath = "/dashboard" }: Sideb
               )}
             </>
           )}
-        </Button>
+        </Link>
 
         {hasSubItems && isExpanded && filteredSubItems && (!isCollapsed || isSubItem) && (
           <div className="mt-1 space-y-1">{filteredSubItems.map((subItem) => renderMenuItem(subItem, true))}</div>
@@ -303,26 +282,11 @@ export function Sidebar({ profile, onLogout, currentPath = "/dashboard" }: Sideb
 
   return (
     <>
-      {/* Mobile Menu Button */}
-      <Button
-        variant="ghost"
-        size="sm"
-        className="fixed top-4 left-4 z-50 md:hidden"
-        onClick={() => setIsMobileOpen(!isMobileOpen)}
-      >
-        {isMobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-      </Button>
-
-      {/* Mobile Overlay */}
-      {isMobileOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-40 md:hidden" onClick={() => setIsMobileOpen(false)} />
-      )}
-
       {/* Sidebar */}
       <div
-        className={`fixed left-0 top-0 h-full bg-white border-r border-gray-200 z-40 transition-all duration-300 ${
+        className={`fixed left-0 top-0 h-full bg-gray-900 border-r border-gray-200 z-40 transition-all duration-300 ${
           isCollapsed ? "w-16" : "w-64"
-        } ${isMobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 md:static md:z-auto`}
+        }`}
       >
         <div className="flex flex-col h-full">
           {/* Header */}
