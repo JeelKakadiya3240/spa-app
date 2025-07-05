@@ -18,8 +18,9 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Search, Edit, Trash2, Clock, DollarSign, X } from "lucide-react"
+import { Plus, Search, Edit, Trash2, Clock, DollarSign, X, AlertCircle, Tag } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
   getTreatments,
   getTreatmentAddons,
@@ -43,12 +44,42 @@ interface Location {
   slug: string
 }
 
+interface LoadingState {
+  treatments: boolean
+  addons: boolean
+  categories: boolean
+  locations: boolean
+}
+
+interface ErrorState {
+  treatments: string | null
+  addons: string | null
+  categories: string | null
+  locations: string | null
+  general: string | null
+}
+
 export default function TreatmentsPage() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
   const [categories, setCategories] = useState<TreatmentCategory[]>([])
   const [locations, setLocations] = useState<Location[]>([])
-  const [loading, setLoading] = useState(true)
+
+  const [loading, setLoading] = useState<LoadingState>({
+    treatments: true,
+    addons: true,
+    categories: true,
+    locations: true,
+  })
+
+  const [errors, setErrors] = useState<ErrorState>({
+    treatments: null,
+    addons: null,
+    categories: null,
+    locations: null,
+    general: null,
+  })
+
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
   const [selectedLocation, setSelectedLocation] = useState<string>("all")
@@ -82,38 +113,123 @@ export default function TreatmentsPage() {
   }, [])
 
   const loadData = async () => {
+    console.log("🔄 Starting data load...")
+
+    // Reset errors
+    setErrors({
+      treatments: null,
+      addons: null,
+      categories: null,
+      locations: null,
+      general: null,
+    })
+
+    // Load categories first as they're needed for other components
+    await loadCategories()
+    await loadLocations()
+    await loadTreatments()
+    await loadAddons()
+  }
+
+  const loadCategories = async () => {
     try {
-      setLoading(true)
+      console.log("📂 Loading categories...")
+      setLoading((prev) => ({ ...prev, categories: true }))
 
-      // Load categories
       const categoriesData = await getCategories(true)
-      setCategories(categoriesData)
+      console.log("📂 Categories loaded:", categoriesData.length, "items")
 
-      // Load locations
-      const { data: locationsData } = await supabase
+      setCategories(categoriesData)
+      setErrors((prev) => ({ ...prev, categories: null }))
+    } catch (error) {
+      console.error("❌ Error loading categories:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to load categories"
+      setErrors((prev) => ({ ...prev, categories: errorMessage }))
+      toast({
+        title: "Error Loading Categories",
+        description: errorMessage,
+        variant: "destructive",
+      })
+    } finally {
+      setLoading((prev) => ({ ...prev, categories: false }))
+    }
+  }
+
+  const loadLocations = async () => {
+    try {
+      console.log("🏢 Loading locations...")
+      setLoading((prev) => ({ ...prev, locations: true }))
+
+      const { data: locationsData, error } = await supabase
         .from("locations")
         .select("id, name, slug")
         .eq("is_active", true)
         .order("name")
 
+      if (error) throw error
+
+      console.log("🏢 Locations loaded:", locationsData?.length || 0, "items")
       setLocations(locationsData || [])
-
-      // Load treatments
-      const treatmentsData = await getTreatments({ isActive: true })
-      setTreatments(treatmentsData)
-
-      // Load add-ons
-      const addonsData = await getTreatmentAddons({ isActive: true })
-      setAddons(addonsData)
+      setErrors((prev) => ({ ...prev, locations: null }))
     } catch (error) {
-      console.error("Error loading data:", error)
+      console.error("❌ Error loading locations:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to load locations"
+      setErrors((prev) => ({ ...prev, locations: errorMessage }))
       toast({
-        title: "Error",
-        description: "Failed to load treatments data",
+        title: "Error Loading Locations",
+        description: errorMessage,
         variant: "destructive",
       })
     } finally {
-      setLoading(false)
+      setLoading((prev) => ({ ...prev, locations: false }))
+    }
+  }
+
+  const loadTreatments = async () => {
+    try {
+      console.log("💊 Loading treatments...")
+      setLoading((prev) => ({ ...prev, treatments: true }))
+
+      const treatmentsData = await getTreatments({ isActive: true })
+      console.log("💊 Treatments loaded:", treatmentsData.length, "items")
+
+      setTreatments(treatmentsData)
+      setErrors((prev) => ({ ...prev, treatments: null }))
+    } catch (error) {
+      console.error("❌ Error loading treatments:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to load treatments"
+      setErrors((prev) => ({ ...prev, treatments: errorMessage }))
+      toast({
+        title: "Error Loading Treatments",
+        description: errorMessage,
+        variant: "destructive",
+      })
+    } finally {
+      setLoading((prev) => ({ ...prev, treatments: false }))
+    }
+  }
+
+  const loadAddons = async () => {
+    try {
+      console.log("➕ Loading add-ons...")
+      setLoading((prev) => ({ ...prev, addons: true }))
+
+      const addonsData = await getTreatmentAddons({ isActive: true })
+      console.log("➕ Add-ons loaded:", addonsData.length, "items")
+
+      setAddons(addonsData)
+      setErrors((prev) => ({ ...prev, addons: null }))
+    } catch (error) {
+      console.error("❌ Error loading add-ons:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to load add-ons"
+      setErrors((prev) => ({ ...prev, addons: errorMessage }))
+      toast({
+        title: "Error Loading Add-ons",
+        description: errorMessage,
+        variant: "destructive",
+      })
+    } finally {
+      setLoading((prev) => ({ ...prev, addons: false }))
     }
   }
 
@@ -382,11 +498,35 @@ export default function TreatmentsPage() {
     setSelectedLocation("all")
   }
 
-  if (loading) {
+  const isLoading = loading.treatments || loading.addons || loading.categories || loading.locations
+  const hasErrors = Object.values(errors).some((error) => error !== null)
+
+  // Debug information
+  console.log("🔍 Debug Info:", {
+    treatments: treatments.length,
+    addons: addons.length,
+    categories: categories.length,
+    locations: locations.length,
+    loading,
+    errors,
+    filteredTreatments: filteredTreatments.length,
+    filteredAddons: filteredAddons.length,
+  })
+
+  if (isLoading) {
     return (
       <div className="container mx-auto p-6">
         <div className="flex items-center justify-center h-64">
-          <div className="text-lg">Loading treatments...</div>
+          <div className="text-center space-y-4">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto"></div>
+            <div className="text-lg">Loading treatments data...</div>
+            <div className="text-sm text-muted-foreground">
+              {loading.categories && "Loading categories..."}
+              {loading.locations && "Loading locations..."}
+              {loading.treatments && "Loading treatments..."}
+              {loading.addons && "Loading add-ons..."}
+            </div>
+          </div>
         </div>
       </div>
     )
@@ -400,6 +540,37 @@ export default function TreatmentsPage() {
           <p className="text-muted-foreground">Manage your treatment services and add-on options</p>
         </div>
       </div>
+
+      {/* Error Display */}
+      {hasErrors && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>
+            <div className="space-y-1">
+              {errors.general && <div>General: {errors.general}</div>}
+              {errors.categories && <div>Categories: {errors.categories}</div>}
+              {errors.locations && <div>Locations: {errors.locations}</div>}
+              {errors.treatments && <div>Treatments: {errors.treatments}</div>}
+              {errors.addons && <div>Add-ons: {errors.addons}</div>}
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Debug Information (remove in production) */}
+      <Card className="bg-muted/50">
+        <CardHeader>
+          <CardTitle className="text-sm">Debug Information</CardTitle>
+        </CardHeader>
+        <CardContent className="text-xs space-y-2">
+          <div>Categories: {categories.length} loaded</div>
+          <div>Locations: {locations.length} loaded</div>
+          <div>Treatments: {treatments.length} loaded</div>
+          <div>Add-ons: {addons.length} loaded</div>
+          <div>Filtered Treatments: {filteredTreatments.length}</div>
+          <div>Filtered Add-ons: {filteredAddons.length}</div>
+        </CardContent>
+      </Card>
 
       {/* Search and Filters */}
       <Card>
@@ -461,6 +632,7 @@ export default function TreatmentsPage() {
         <TabsList>
           <TabsTrigger value="treatments">Treatments ({filteredTreatments.length})</TabsTrigger>
           <TabsTrigger value="addons">Add-ons ({filteredAddons.length})</TabsTrigger>
+          <TabsTrigger value="categories">Categories ({categories.length})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="treatments" className="space-y-4">
@@ -825,6 +997,69 @@ export default function TreatmentsPage() {
                       ? "Try adjusting your search or filters"
                       : "Create your first add-on to get started"}
                   </p>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        <TabsContent value="categories" className="space-y-4">
+          <div className="flex justify-between items-center">
+            <h2 className="text-xl font-semibold">Categories Overview</h2>
+            <Button onClick={() => (window.location.href = "/admin/categories")}>
+              <Tag className="h-4 w-4 mr-2" />
+              Manage Categories
+            </Button>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {categories.map((category) => {
+              const treatmentCount = treatments.filter((t) => t.treatment_categories === category.id).length
+              const addonCount = addons.filter((a) => a.treatment_categories === category.id).length
+              const totalCount = treatmentCount + addonCount
+
+              return (
+                <Card key={category.id}>
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded-full flex-shrink-0" style={{ backgroundColor: category.color }} />
+                      <div className="flex-1">
+                        <CardTitle className="text-lg">{category.name}</CardTitle>
+                        {category.description && (
+                          <CardDescription className="text-sm">{category.description}</CardDescription>
+                        )}
+                      </div>
+                      {category.icon && <span className="text-lg">{category.icon}</span>}
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                      <div>{treatmentCount} treatments</div>
+                      <div>{addonCount} add-ons</div>
+                      <div className="font-medium">{totalCount} total</div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Badge variant={category.is_active ? "default" : "secondary"}>
+                        {category.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    </div>
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+
+          {categories.length === 0 && (
+            <Card>
+              <CardContent className="flex flex-col items-center justify-center py-12">
+                <Tag className="h-12 w-12 text-muted-foreground mb-4" />
+                <div className="text-muted-foreground text-center">
+                  <p className="text-lg font-medium">No categories found</p>
+                  <p className="text-sm mb-4">Create categories to organize your treatments and add-ons</p>
+                  <Button onClick={() => (window.location.href = "/admin/categories")}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Create Categories
+                  </Button>
                 </div>
               </CardContent>
             </Card>

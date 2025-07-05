@@ -61,30 +61,28 @@ export const CATEGORY_COLORS = [
 
 // Predefined icons for categories
 export const CATEGORY_ICONS = [
-  "Sparkles",
-  "Heart",
-  "User",
-  "Smile",
-  "Star",
-  "Zap",
-  "Sun",
-  "Moon",
-  "Flower",
-  "Leaf",
-  "Droplets",
-  "Flame",
-  "Wind",
-  "Mountain",
-  "Waves",
+  "✨", // Sparkles
+  "❤️", // Heart
+  "👤", // User
+  "😊", // Smile
+  "⭐", // Star
+  "⚡", // Zap
+  "☀️", // Sun
+  "🌙", // Moon
+  "🌸", // Flower
+  "🍃", // Leaf
+  "💧", // Droplets
+  "🔥", // Flame
+  "💨", // Wind
+  "⛰️", // Mountain
+  "🌊", // Waves
 ]
 
 // Get all active categories
-export async function getActiveCategories(): Promise<{
-  success: boolean
-  categories?: TreatmentCategory[]
-  error?: string
-}> {
+export async function getActiveCategories(): Promise<TreatmentCategory[]> {
   try {
+    console.log("🔍 Fetching active categories...")
+
     const { data, error } = await supabase
       .from("treatment_categories")
       .select("*")
@@ -93,20 +91,23 @@ export async function getActiveCategories(): Promise<{
       .order("name", { ascending: true })
 
     if (error) {
-      console.error("Error fetching active categories:", error)
-      return { success: false, error: error.message }
+      console.error("❌ Error fetching active categories:", error)
+      throw new Error(`Failed to fetch categories: ${error.message}`)
     }
 
-    return { success: true, categories: data || [] }
+    console.log("✅ Active categories loaded:", data?.length || 0, "items")
+    return data || []
   } catch (error) {
-    console.error("Error in getActiveCategories:", error)
-    return { success: false, error: "Failed to fetch categories" }
+    console.error("❌ Error in getActiveCategories:", error)
+    throw error
   }
 }
 
 // Get all categories (including inactive)
 export async function getAllCategories(): Promise<TreatmentCategory[]> {
   try {
+    console.log("🔍 Fetching all categories...")
+
     const { data, error } = await supabase
       .from("treatment_categories")
       .select("*")
@@ -114,13 +115,14 @@ export async function getAllCategories(): Promise<TreatmentCategory[]> {
       .order("name", { ascending: true })
 
     if (error) {
-      console.error("Error fetching all categories:", error)
-      throw error
+      console.error("❌ Error fetching all categories:", error)
+      throw new Error(`Failed to fetch categories: ${error.message}`)
     }
 
+    console.log("✅ All categories loaded:", data?.length || 0, "items")
     return data || []
   } catch (error) {
-    console.error("Error in getAllCategories:", error)
+    console.error("❌ Error in getAllCategories:", error)
     throw error
   }
 }
@@ -128,6 +130,8 @@ export async function getAllCategories(): Promise<TreatmentCategory[]> {
 // Get categories (with optional active filter)
 export async function getCategories(activeOnly = true): Promise<TreatmentCategory[]> {
   try {
+    console.log(`🔍 Fetching categories (activeOnly: ${activeOnly})...`)
+
     let query = supabase.from("treatment_categories").select("*")
 
     if (activeOnly) {
@@ -137,13 +141,14 @@ export async function getCategories(activeOnly = true): Promise<TreatmentCategor
     const { data, error } = await query.order("display_order", { ascending: true }).order("name", { ascending: true })
 
     if (error) {
-      console.error("Error fetching categories:", error)
-      throw error
+      console.error("❌ Error fetching categories:", error)
+      throw new Error(`Failed to fetch categories: ${error.message}`)
     }
 
+    console.log("✅ Categories loaded:", data?.length || 0, "items")
     return data || []
   } catch (error) {
-    console.error("Error in getCategories:", error)
+    console.error("❌ Error in getCategories:", error)
     throw error
   }
 }
@@ -198,7 +203,7 @@ export async function createCategory(categoryData: CreateCategoryData): Promise<
         name: categoryData.name,
         description: categoryData.description || null,
         color: categoryData.color || "#3B82F6",
-        icon: categoryData.icon || "Sparkles",
+        icon: categoryData.icon || "✨",
         display_order: categoryData.display_order || nextOrder,
         is_active: true,
         created_at: new Date().toISOString(),
