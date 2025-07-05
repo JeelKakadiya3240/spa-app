@@ -1,46 +1,50 @@
--- Add is_active column to user_profiles table
--- This script adds the missing is_active column that the application expects
+-- Script to add is_active column to user_profiles table
+-- This script is idempotent and can be run multiple times safely
 
 BEGIN;
 
--- Add is_active column to user_profiles table
-ALTER TABLE user_profiles 
-ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+-- Check if the column already exists
+DO $$ 
+BEGIN
+    -- Add is_active column if it doesn't exist
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_name = 'user_profiles' 
+        AND column_name = 'is_active'
+    ) THEN
+        ALTER TABLE user_profiles 
+        ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT true;
+        
+        RAISE NOTICE 'Added is_active column to user_profiles table';
+    ELSE
+        RAISE NOTICE 'is_active column already exists in user_profiles table';
+    END IF;
+END $$;
 
--- Update any existing records to be active by default
+-- Ensure all existing users are marked as active
 UPDATE user_profiles 
 SET is_active = true 
 WHERE is_active IS NULL;
 
--- Add comment to document the column
-COMMENT ON COLUMN user_profiles.is_active IS 'Indicates whether the user profile is active and can be assigned to locations';
-
--- Add index for performance on queries filtering by is_active
+-- Add index for performance on is_active queries
 CREATE INDEX IF NOT EXISTS idx_user_profiles_is_active 
 ON user_profiles(is_active);
 
--- Add index for combined queries on is_active and role
-CREATE INDEX IF NOT EXISTS idx_user_profiles_is_active_role 
-ON user_profiles(is_active, role);
+-- Add composite index for role and is_active queries
+CREATE INDEX IF NOT EXISTS idx_user_profiles_role_active 
+ON user_profiles(role, is_active);
 
--- Verify the column was added successfully
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 
-        FROM information_schema.columns 
-        WHERE table_name = 'user_profiles' 
-        AND column_name = 'is_active'
-    ) THEN
-        RAISE NOTICE 'SUCCESS: is_active column added to user_profiles table';
-    ELSE
-        RAISE EXCEPTION 'FAILED: is_active column was not added to user_profiles table';
-    END IF;
-END $$;
+-- Verify the changes
+SELECT 
+    'user_profiles' as table_name,
+    COUNT(*) as total_users,
+    COUNT(*) FILTER (WHERE is_active = true) as active_users,
+    COUNT(*) FILTER (WHERE is_active = false) as inactive_users,
+    COUNT(*) FILTER (WHERE role IN ('aesthetician', 'consultant')) as staff_users,
+    COUNT(*) FILTER (WHERE role IN ('aesthetician', 'consultant') AND is_active = true) as active_staff
+FROM user_profiles;
 
-COMMIT;
-
--- Display current structure of user_profiles table
+-- Show the updated table structure
 SELECT 
     column_name,
     data_type,
@@ -49,3 +53,5 @@ SELECT
 FROM information_schema.columns 
 WHERE table_name = 'user_profiles' 
 ORDER BY ordinal_position;
+
+COMMIT;

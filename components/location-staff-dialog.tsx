@@ -6,39 +6,20 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Users, Plus, X, Loader2 } from "lucide-react"
+import { Users, Plus, X, Loader2, RefreshCw } from "lucide-react"
 import {
   getLocationStaff,
   assignUserToLocation,
   removeUserFromLocation,
   getUnassignedUsers,
+  debugLocationStaff,
   type Location,
+  type StaffMember,
+  type UserProfile,
 } from "@/lib/locations"
 
 interface ExtendedLocation extends Location {
   staff_count: number
-}
-
-interface StaffMember {
-  id: string
-  user_id: string
-  location_id: string
-  assigned_at: string
-  assigned_by?: string
-  email: string
-  first_name: string
-  last_name: string
-  role: string
-  created_at: string
-}
-
-interface AvailableUser {
-  id: string
-  email: string
-  first_name: string
-  last_name: string
-  role: string
-  created_at: string
 }
 
 interface LocationStaffDialogProps {
@@ -50,11 +31,12 @@ interface LocationStaffDialogProps {
 
 export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: LocationStaffDialogProps) {
   const [staff, setStaff] = useState<StaffMember[]>([])
-  const [availableUsers, setAvailableUsers] = useState<AvailableUser[]>([])
+  const [availableUsers, setAvailableUsers] = useState<UserProfile[]>([])
   const [selectedUserId, setSelectedUserId] = useState("")
   const [loading, setLoading] = useState(false)
   const [initialLoading, setInitialLoading] = useState(false)
-  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
+  const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null)
+  const [debugMode, setDebugMode] = useState(false)
 
   useEffect(() => {
     if (open) {
@@ -65,6 +47,7 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
       setAvailableUsers([])
       setSelectedUserId("")
       setMessage(null)
+      setDebugMode(false)
     }
   }, [open, location.id])
 
@@ -75,6 +58,7 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
     try {
       await Promise.all([loadStaff(), loadAvailableUsers()])
     } catch (error) {
+      console.error("Load data error:", error)
       setMessage({ type: "error", text: "Failed to load data" })
     } finally {
       setInitialLoading(false)
@@ -83,16 +67,22 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
 
   const loadStaff = async () => {
     try {
+      console.log("Loading staff for location:", location.id)
       const result = await getLocationStaff(location.id)
 
       if (result.error) {
-        setMessage({ type: "error", text: result.error })
+        console.error("Load staff error:", result.error)
+        setMessage({ type: "error", text: `Failed to load staff: ${result.error}` })
         setStaff([])
       } else {
+        console.log("Staff loaded successfully:", result.staff)
         setStaff(result.staff || [])
+        if (result.staff && result.staff.length > 0) {
+          setMessage({ type: "info", text: `Found ${result.staff.length} staff member(s)` })
+        }
       }
     } catch (error) {
-      console.error("Error loading staff:", error)
+      console.error("Load staff exception:", error)
       setMessage({ type: "error", text: "Failed to load staff" })
       setStaff([])
     }
@@ -100,16 +90,19 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
 
   const loadAvailableUsers = async () => {
     try {
+      console.log("Loading available users...")
       const result = await getUnassignedUsers()
 
       if (result.error) {
-        setMessage({ type: "error", text: result.error })
+        console.error("Load available users error:", result.error)
+        setMessage({ type: "error", text: `Failed to load available users: ${result.error}` })
         setAvailableUsers([])
       } else {
+        console.log("Available users loaded:", result.users)
         setAvailableUsers(result.users || [])
       }
     } catch (error) {
-      console.error("Error loading available users:", error)
+      console.error("Load available users exception:", error)
       setMessage({ type: "error", text: "Failed to load available users" })
       setAvailableUsers([])
     }
@@ -122,6 +115,7 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
     setMessage(null)
 
     try {
+      console.log("Assigning staff:", selectedUserId, "to location:", location.id)
       const result = await assignUserToLocation(selectedUserId, location.id)
 
       if (result.error) {
@@ -133,7 +127,7 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
         onUpdate()
       }
     } catch (error) {
-      console.error("Error assigning staff:", error)
+      console.error("Assign staff exception:", error)
       setMessage({ type: "error", text: "Failed to assign staff" })
     } finally {
       setLoading(false)
@@ -159,10 +153,22 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
         onUpdate()
       }
     } catch (error) {
-      console.error("Error removing staff:", error)
+      console.error("Remove staff exception:", error)
       setMessage({ type: "error", text: "Failed to remove staff" })
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleDebug = async () => {
+    setDebugMode(true)
+    try {
+      const result = await debugLocationStaff(location.id)
+      console.log("Debug result:", result)
+      setMessage({ type: "info", text: "Debug information logged to console" })
+    } catch (error) {
+      console.error("Debug error:", error)
+      setMessage({ type: "error", text: "Debug failed" })
     }
   }
 
@@ -215,13 +221,23 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
           <DialogTitle className="flex items-center gap-2">
             <Users className="h-5 w-5" />
             Manage Staff - {location.name}
+            <Button variant="ghost" size="sm" onClick={() => loadData()} disabled={loading} className="ml-auto">
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            </Button>
           </DialogTitle>
-          <DialogDescription>Assign and manage staff for this location</DialogDescription>
+          <DialogDescription>
+            Assign and manage staff for this location
+            <Button variant="ghost" size="sm" onClick={handleDebug} className="ml-2 text-xs">
+              Debug
+            </Button>
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6">
           {message && (
-            <Alert variant={message.type === "error" ? "destructive" : "default"}>
+            <Alert
+              variant={message.type === "error" ? "destructive" : message.type === "success" ? "default" : "default"}
+            >
               <AlertDescription>{message.text}</AlertDescription>
             </Alert>
           )}
@@ -234,6 +250,13 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
                 <Users className="h-12 w-12 mx-auto mb-4 text-gray-400" />
                 <p className="font-medium">No staff assigned to this location</p>
                 <p className="text-sm">Assign staff members to get started</p>
+                {debugMode && (
+                  <div className="mt-4 text-xs text-left bg-gray-100 p-2 rounded">
+                    <p>Debug Info:</p>
+                    <p>Location ID: {location.id}</p>
+                    <p>Staff Array Length: {staff.length}</p>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -251,6 +274,11 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
                             {member.first_name} {member.last_name}
                           </p>
                           <Badge variant={getRoleBadgeVariant(member.role)}>{formatRoleName(member.role)}</Badge>
+                          {member.is_active === false && (
+                            <Badge variant="secondary" className="text-xs">
+                              Inactive
+                            </Badge>
+                          )}
                         </div>
                         <p className="text-sm text-gray-600">{member.email}</p>
                         <p className="text-xs text-gray-500">
@@ -286,6 +314,7 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
                     {availableUsers.map((user) => (
                       <SelectItem key={user.id} value={user.id}>
                         {user.first_name} {user.last_name} ({formatRoleName(user.role)}) - {user.email}
+                        {user.is_active === false && " (Inactive)"}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -300,6 +329,12 @@ export function LocationStaffDialog({ open, onOpenChange, location, onUpdate }: 
                 <Users className="h-8 w-8 mx-auto mb-2 text-gray-400" />
                 <p>No unassigned staff available</p>
                 <p className="text-sm">All aestheticians and consultants are already assigned to locations</p>
+                {debugMode && (
+                  <div className="mt-4 text-xs text-left bg-gray-100 p-2 rounded">
+                    <p>Debug Info:</p>
+                    <p>Available Users: {availableUsers.length}</p>
+                  </div>
+                )}
               </div>
             )}
           </div>
