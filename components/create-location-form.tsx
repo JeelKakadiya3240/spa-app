@@ -2,254 +2,172 @@
 
 import type React from "react"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import { Switch } from "@/components/ui/switch"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Loader2, Plus, X } from "lucide-react"
-import { type Location, type LocationFormData, createLocation } from "@/lib/locations"
+import { createLocation } from "@/lib/locations"
 
 interface CreateLocationFormProps {
-  onSuccess: (location: Location) => void
-  onCancel: () => void
+  onSuccess: () => void
 }
 
-export function CreateLocationForm({ onSuccess, onCancel }: CreateLocationFormProps) {
-  const [formData, setFormData] = useState<LocationFormData>({
+const timezones = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Phoenix",
+  "America/Anchorage",
+  "Pacific/Honolulu",
+]
+
+export function CreateLocationForm({ onSuccess }: CreateLocationFormProps) {
+  const [isLoading, setIsLoading] = useState(false)
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
+  const [formData, setFormData] = useState({
     name: "",
+    timezone: "America/New_York",
     address: "",
     city: "",
     state: "",
-    zip_code: "",
+    zipCode: "",
     phone: "",
     email: "",
-    timezone: "America/New_York",
-    is_active: true,
   })
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
-
-  // Real-time validation
-  useEffect(() => {
-    const errors: Record<string, string> = {}
-
-    if (formData.name && formData.name.length > 100) {
-      errors.name = "Name must be 100 characters or less"
-    }
-
-    if (formData.email && formData.email.trim() !== "") {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailRegex.test(formData.email)) {
-        errors.email = "Invalid email format"
-      }
-    }
-
-    if (formData.state && formData.state.trim() !== "") {
-      if (formData.state.length !== 2) {
-        errors.state = "State must be exactly 2 characters"
-      }
-    }
-
-    if (formData.zip_code && formData.zip_code.trim() !== "") {
-      const zipRegex = /^\d{5}(-\d{4})?$/
-      if (!zipRegex.test(formData.zip_code)) {
-        errors.zip_code = "Invalid ZIP code format (use 12345 or 12345-6789)"
-      }
-    }
-
-    setValidationErrors(errors)
-  }, [formData])
-
-  const handleInputChange = (field: keyof LocationFormData, value: string | boolean) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value,
-    }))
-    setError(null)
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-
-    if (!formData.name.trim()) {
-      setError("Location name is required")
-      return
-    }
-
-    if (Object.keys(validationErrors).length > 0) {
-      setError("Please fix validation errors before submitting")
-      return
-    }
-
-    setLoading(true)
-    setError(null)
+    setIsLoading(true)
+    setMessage(null)
 
     try {
-      const newLocation = await createLocation(formData)
-      onSuccess(newLocation)
-    } catch (err) {
-      console.error("Error creating location:", err)
-      setError(err instanceof Error ? err.message : "Failed to create location")
+      const result = await createLocation(formData)
+
+      if (result.error) {
+        setMessage({ type: "error", text: result.error })
+        return
+      }
+
+      setMessage({ type: "success", text: "Location created successfully!" })
+      setTimeout(() => {
+        onSuccess()
+      }, 1000)
+    } catch (error) {
+      setMessage({ type: "error", text: "An unexpected error occurred" })
     } finally {
-      setLoading(false)
+      setIsLoading(false)
     }
   }
 
   return (
-    <Card className="w-full max-w-2xl mx-auto">
-      <CardHeader>
-        <CardTitle className="flex items-center justify-between">
-          Create New Location
-          <Button variant="ghost" size="sm" onClick={onCancel}>
-            <X className="h-4 w-4" />
-          </Button>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {error && (
-          <Alert className="mb-6" variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="name">Location Name *</Label>
+        <Input
+          id="name"
+          value={formData.name}
+          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+          required
+          disabled={isLoading}
+          placeholder="JSO Spa Downtown"
+        />
+      </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="md:col-span-2">
-              <Label htmlFor="name">
-                Location Name <span className="text-red-500">*</span>
-              </Label>
-              <Input
-                id="name"
-                value={formData.name}
-                onChange={(e) => handleInputChange("name", e.target.value)}
-                placeholder="Enter location name"
-                className={validationErrors.name ? "border-red-500" : ""}
-                required
-              />
-              {validationErrors.name && <p className="text-sm text-red-500 mt-1">{validationErrors.name}</p>}
-            </div>
+      <div className="space-y-2">
+        <Label htmlFor="timezone">Timezone</Label>
+        <Select value={formData.timezone} onValueChange={(value) => setFormData({ ...formData, timezone: value })}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {timezones.map((tz) => (
+              <SelectItem key={tz} value={tz}>
+                {tz.replace("_", " ")}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
-            <div className="md:col-span-2">
-              <Label htmlFor="address">Address</Label>
-              <Textarea
-                id="address"
-                value={formData.address}
-                onChange={(e) => handleInputChange("address", e.target.value)}
-                placeholder="Enter street address"
-                rows={2}
-              />
-            </div>
+      <div className="space-y-2">
+        <Label htmlFor="address">Address</Label>
+        <Input
+          id="address"
+          value={formData.address}
+          onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+          disabled={isLoading}
+          placeholder="123 Main Street"
+        />
+      </div>
 
-            <div>
-              <Label htmlFor="city">City</Label>
-              <Input
-                id="city"
-                value={formData.city}
-                onChange={(e) => handleInputChange("city", e.target.value)}
-                placeholder="Enter city"
-              />
-            </div>
+      <div className="grid grid-cols-3 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="city">City</Label>
+          <Input
+            id="city"
+            value={formData.city}
+            onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+            disabled={isLoading}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="state">State</Label>
+          <Input
+            id="state"
+            value={formData.state}
+            onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+            disabled={isLoading}
+            placeholder="CA"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="zipCode">ZIP Code</Label>
+          <Input
+            id="zipCode"
+            value={formData.zipCode}
+            onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })}
+            disabled={isLoading}
+          />
+        </div>
+      </div>
 
-            <div>
-              <Label htmlFor="state">State</Label>
-              <Input
-                id="state"
-                value={formData.state}
-                onChange={(e) => handleInputChange("state", e.target.value.toUpperCase())}
-                placeholder="CA"
-                maxLength={2}
-                className={validationErrors.state ? "border-red-500" : ""}
-              />
-              {validationErrors.state && <p className="text-sm text-red-500 mt-1">{validationErrors.state}</p>}
-            </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="phone">Phone</Label>
+          <Input
+            id="phone"
+            type="tel"
+            value={formData.phone}
+            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+            disabled={isLoading}
+            placeholder="(555) 123-4567"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="email">Email</Label>
+          <Input
+            id="email"
+            type="email"
+            value={formData.email}
+            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+            disabled={isLoading}
+            placeholder="location@jsospa.com"
+          />
+        </div>
+      </div>
 
-            <div>
-              <Label htmlFor="zip_code">ZIP Code</Label>
-              <Input
-                id="zip_code"
-                value={formData.zip_code}
-                onChange={(e) => handleInputChange("zip_code", e.target.value)}
-                placeholder="12345 or 12345-6789"
-                className={validationErrors.zip_code ? "border-red-500" : ""}
-              />
-              {validationErrors.zip_code && <p className="text-sm text-red-500 mt-1">{validationErrors.zip_code}</p>}
-            </div>
+      {message && (
+        <Alert variant={message.type === "error" ? "destructive" : "default"}>
+          <AlertDescription>{message.text}</AlertDescription>
+        </Alert>
+      )}
 
-            <div>
-              <Label htmlFor="phone">Phone</Label>
-              <Input
-                id="phone"
-                value={formData.phone}
-                onChange={(e) => handleInputChange("phone", e.target.value)}
-                placeholder="(555) 123-4567"
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                value={formData.email}
-                onChange={(e) => handleInputChange("email", e.target.value)}
-                placeholder="location@example.com"
-                className={validationErrors.email ? "border-red-500" : ""}
-              />
-              {validationErrors.email && <p className="text-sm text-red-500 mt-1">{validationErrors.email}</p>}
-            </div>
-
-            <div>
-              <Label htmlFor="timezone">Timezone</Label>
-              <select
-                id="timezone"
-                value={formData.timezone}
-                onChange={(e) => handleInputChange("timezone", e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="America/New_York">Eastern Time</option>
-                <option value="America/Chicago">Central Time</option>
-                <option value="America/Denver">Mountain Time</option>
-                <option value="America/Los_Angeles">Pacific Time</option>
-                <option value="America/Anchorage">Alaska Time</option>
-                <option value="Pacific/Honolulu">Hawaii Time</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <Switch
-              id="is_active"
-              checked={formData.is_active}
-              onCheckedChange={(checked) => handleInputChange("is_active", checked)}
-            />
-            <Label htmlFor="is_active">Active Location</Label>
-          </div>
-
-          <div className="flex gap-4 pt-4">
-            <Button type="submit" disabled={loading || Object.keys(validationErrors).length > 0}>
-              {loading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Creating...
-                </>
-              ) : (
-                <>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Create Location
-                </>
-              )}
-            </Button>
-            <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+      <Button type="submit" className="w-full" disabled={isLoading}>
+        {isLoading ? "Creating..." : "Create Location"}
+      </Button>
+    </form>
   )
 }

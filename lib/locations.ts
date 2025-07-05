@@ -1,374 +1,330 @@
-import { createClient } from "@/lib/supabase"
+"use server"
+
+import { createClient } from "@supabase/supabase-js"
+
+const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+  },
+})
 
 export interface Location {
   id: string
   name: string
+  timezone: string
   address?: string
   city?: string
   state?: string
   zip_code?: string
   phone?: string
   email?: string
-  timezone?: string
   is_active: boolean
   created_at: string
   updated_at: string
 }
 
-export interface LocationFormData {
+export interface CreateLocationData {
   name: string
+  timezone?: string
   address?: string
   city?: string
   state?: string
-  zip_code?: string
+  zipCode?: string
   phone?: string
   email?: string
-  timezone?: string
-  is_active: boolean
 }
 
-export interface LocationStats {
-  total_locations: number
-  active_locations: number
-  inactive_locations: number
-  locations_with_staff: number
-  total_staff_assigned: number
-}
-
-export interface UserProfile {
+export interface UpdateLocationData extends Partial<CreateLocationData> {
   id: string
-  email: string
-  full_name?: string
-  role: string
-  is_active: boolean
-  created_at: string
+  isActive?: boolean
 }
 
-export interface LocationStaff {
+export interface UserLocationAssignment {
   id: string
   user_id: string
   location_id: string
   assigned_at: string
   assigned_by?: string
-  user_profiles: UserProfile
-}
-
-// Get all locations
-export async function getAllLocations(): Promise<Location[]> {
-  const supabase = createClient()
-
-  const { data, error } = await supabase.from("locations").select("*").order("name")
-
-  if (error) {
-    console.error("Error fetching locations:", error)
-    throw new Error(`Failed to fetch locations: ${error.message}`)
+  location?: Location
+  user?: {
+    first_name: string
+    last_name: string
+    email: string
+    role: string
   }
-
-  return data || []
 }
 
-// Get locations (alias for getAllLocations for backward compatibility)
-export async function getLocations(): Promise<Location[]> {
-  return getAllLocations()
-}
+export async function createLocation(locationData: CreateLocationData) {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from("locations")
+      .insert({
+        name: locationData.name,
+        timezone: locationData.timezone || "America/New_York",
+        address: locationData.address || null,
+        city: locationData.city || null,
+        state: locationData.state || null,
+        zip_code: locationData.zipCode || null,
+        phone: locationData.phone || null,
+        email: locationData.email || null,
+        is_active: true,
+      })
+      .select()
+      .single()
 
-export async function getLocationById(id: string): Promise<Location | null> {
-  const supabase = createClient()
-
-  const { data, error } = await supabase.from("locations").select("*").eq("id", id).single()
-
-  if (error) {
-    if (error.code === "PGRST116") {
-      return null // Location not found
+    if (error) {
+      return { error: error.message }
     }
-    console.error("Error fetching location:", error)
-    throw new Error(`Failed to fetch location: ${error.message}`)
-  }
 
-  return data
-}
-
-export async function createLocation(locationData: LocationFormData): Promise<Location> {
-  const supabase = createClient()
-
-  // Validate required fields
-  if (!locationData.name?.trim()) {
-    throw new Error("Location name is required")
-  }
-
-  // Clean and validate data
-  const cleanData = {
-    name: locationData.name.trim(),
-    address: locationData.address?.trim() || null,
-    city: locationData.city?.trim() || null,
-    state: locationData.state?.trim().toUpperCase() || null,
-    zip_code: locationData.zip_code?.trim() || null,
-    phone: locationData.phone?.trim() || null,
-    email: locationData.email?.trim() || null,
-    timezone: locationData.timezone || "America/New_York",
-    is_active: locationData.is_active ?? true,
-  }
-
-  // Validate email format if provided
-  if (cleanData.email && !isValidEmail(cleanData.email)) {
-    throw new Error("Invalid email format")
-  }
-
-  // Validate state format if provided
-  if (cleanData.state && cleanData.state.length !== 2) {
-    throw new Error("State must be exactly 2 characters")
-  }
-
-  // Validate ZIP code format if provided
-  if (cleanData.zip_code && !isValidZipCode(cleanData.zip_code)) {
-    throw new Error("Invalid ZIP code format (use 12345 or 12345-6789)")
-  }
-
-  const { data, error } = await supabase.from("locations").insert([cleanData]).select().single()
-
-  if (error) {
-    console.error("Error creating location:", error)
-    throw new Error(`Failed to create location: ${error.message}`)
-  }
-
-  return data
-}
-
-export async function updateLocation(id: string, locationData: LocationFormData): Promise<Location> {
-  const supabase = createClient()
-
-  // Validate required fields
-  if (!locationData.name?.trim()) {
-    throw new Error("Location name is required")
-  }
-
-  // Clean and validate data
-  const cleanData = {
-    name: locationData.name.trim(),
-    address: locationData.address?.trim() || null,
-    city: locationData.city?.trim() || null,
-    state: locationData.state?.trim().toUpperCase() || null,
-    zip_code: locationData.zip_code?.trim() || null,
-    phone: locationData.phone?.trim() || null,
-    email: locationData.email?.trim() || null,
-    timezone: locationData.timezone || "America/New_York",
-    is_active: locationData.is_active ?? true,
-    updated_at: new Date().toISOString(),
-  }
-
-  // Validate email format if provided
-  if (cleanData.email && !isValidEmail(cleanData.email)) {
-    throw new Error("Invalid email format")
-  }
-
-  // Validate state format if provided
-  if (cleanData.state && cleanData.state.length !== 2) {
-    throw new Error("State must be exactly 2 characters")
-  }
-
-  // Validate ZIP code format if provided
-  if (cleanData.zip_code && !isValidZipCode(cleanData.zip_code)) {
-    throw new Error("Invalid ZIP code format (use 12345 or 12345-6789)")
-  }
-
-  const { data, error } = await supabase.from("locations").update(cleanData).eq("id", id).select().single()
-
-  if (error) {
-    console.error("Error updating location:", error)
-    throw new Error(`Failed to update location: ${error.message}`)
-  }
-
-  return data
-}
-
-export async function deleteLocation(id: string): Promise<void> {
-  const supabase = createClient()
-
-  // Check if location has assigned staff
-  const { data: assignments, error: assignmentError } = await supabase
-    .from("user_location_assignments")
-    .select("id")
-    .eq("location_id", id)
-    .limit(1)
-
-  if (assignmentError) {
-    console.error("Error checking location assignments:", assignmentError)
-    throw new Error("Failed to check location assignments")
-  }
-
-  if (assignments && assignments.length > 0) {
-    throw new Error("Cannot delete location with assigned staff. Please reassign staff first.")
-  }
-
-  const { error } = await supabase.from("locations").delete().eq("id", id)
-
-  if (error) {
-    console.error("Error deleting location:", error)
-    throw new Error(`Failed to delete location: ${error.message}`)
+    return { success: true, location: data }
+  } catch (error) {
+    return { error: "Failed to create location" }
   }
 }
 
-export async function getLocationStats(): Promise<LocationStats> {
-  const supabase = createClient()
+export async function getAllLocations() {
+  try {
+    const { data: locations, error: locationsError } = await supabaseAdmin
+      .from("locations")
+      .select("*")
+      .order("created_at", { ascending: false })
 
-  const { data, error } = await supabase.rpc("get_location_statistics")
+    if (locationsError) {
+      return { error: locationsError.message }
+    }
 
-  if (error) {
-    console.error("Error fetching location statistics:", error)
-    // Return default stats if function doesn't exist
-    const locations = await getLocations()
+    // Get staff count for each location
+    const locationsWithStats = await Promise.all(
+      locations.map(async (location) => {
+        const { data: assignments, error: assignmentError } = await supabaseAdmin
+          .from("user_location_assignments")
+          .select("id")
+          .eq("location_id", location.id)
+
+        return {
+          ...location,
+          staff_count: assignmentError ? 0 : assignments?.length || 0,
+        }
+      }),
+    )
+
+    return { success: true, locations: locationsWithStats }
+  } catch (error) {
+    return { error: "Failed to fetch locations" }
+  }
+}
+
+export async function updateLocation(locationData: UpdateLocationData) {
+  try {
+    const { id, ...updateData } = locationData
+
+    const updatePayload: any = {}
+    if (updateData.name) updatePayload.name = updateData.name
+    if (updateData.timezone) updatePayload.timezone = updateData.timezone
+    if (updateData.address !== undefined) updatePayload.address = updateData.address || null
+    if (updateData.city !== undefined) updatePayload.city = updateData.city || null
+    if (updateData.state !== undefined) updatePayload.state = updateData.state || null
+    if (updateData.zipCode !== undefined) updatePayload.zip_code = updateData.zipCode || null
+    if (updateData.phone !== undefined) updatePayload.phone = updateData.phone || null
+    if (updateData.email !== undefined) updatePayload.email = updateData.email || null
+    if (typeof updateData.isActive === "boolean") updatePayload.is_active = updateData.isActive
+
+    const { error } = await supabaseAdmin.from("locations").update(updatePayload).eq("id", id)
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    return { success: true }
+  } catch (error) {
+    return { error: "Failed to update location" }
+  }
+}
+
+export async function deactivateLocation(locationId: string) {
+  try {
+    // Use the safe deactivation function
+    const { data, error } = await supabaseAdmin.rpc("safely_deactivate_location", {
+      location_id: locationId,
+    })
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    if (!data.success) {
+      return { error: data.error }
+    }
+
     return {
-      total_locations: locations.length,
-      active_locations: locations.filter((l) => l.is_active).length,
-      inactive_locations: locations.filter((l) => !l.is_active).length,
-      locations_with_staff: 0,
-      total_staff_assigned: 0,
+      success: true,
+      message: `Location "${data.location_name}" deactivated successfully. ${data.affected_users} users were affected.`,
     }
+  } catch (error) {
+    return { error: "Failed to deactivate location" }
   }
+}
 
-  return (
-    data || {
-      total_locations: 0,
-      active_locations: 0,
-      inactive_locations: 0,
-      locations_with_staff: 0,
-      total_staff_assigned: 0,
+export async function getLocationStaff(locationId: string) {
+  try {
+    const { data: assignments, error } = await supabaseAdmin
+      .from("user_location_assignments")
+      .select(`
+        *,
+        user_profiles(*)
+      `)
+      .eq("location_id", locationId)
+
+    if (error) {
+      return { error: error.message }
     }
-  )
-}
 
-export async function searchLocations(query: string): Promise<Location[]> {
-  const supabase = createClient()
+    const staff = assignments?.map((assignment) => assignment.user_profiles).filter(Boolean) || []
 
-  if (!query.trim()) {
-    return getLocations()
-  }
-
-  const { data, error } = await supabase
-    .from("locations")
-    .select("*")
-    .or(`name.ilike.%${query}%,city.ilike.%${query}%,state.ilike.%${query}%`)
-    .order("name")
-
-  if (error) {
-    console.error("Error searching locations:", error)
-    throw new Error(`Failed to search locations: ${error.message}`)
-  }
-
-  return data || []
-}
-
-// Get staff assigned to a specific location
-export async function getLocationStaff(locationId: string): Promise<LocationStaff[]> {
-  const supabase = createClient()
-
-  const { data, error } = await supabase
-    .from("user_location_assignments")
-    .select(`
-      *,
-      user_profiles (
-        id,
-        email,
-        full_name,
-        role,
-        is_active,
-        created_at
-      )
-    `)
-    .eq("location_id", locationId)
-    .order("assigned_at", { ascending: false })
-
-  if (error) {
-    console.error("Error fetching location staff:", error)
-    throw new Error(`Failed to fetch location staff: ${error.message}`)
-  }
-
-  return data || []
-}
-
-// Assign a user to a location
-export async function assignUserToLocation(userId: string, locationId: string, assignedBy?: string): Promise<void> {
-  const supabase = createClient()
-
-  // Check if assignment already exists
-  const { data: existing, error: checkError } = await supabase
-    .from("user_location_assignments")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("location_id", locationId)
-    .single()
-
-  if (checkError && checkError.code !== "PGRST116") {
-    console.error("Error checking existing assignment:", checkError)
-    throw new Error("Failed to check existing assignment")
-  }
-
-  if (existing) {
-    throw new Error("User is already assigned to this location")
-  }
-
-  const { error } = await supabase.from("user_location_assignments").insert({
-    user_id: userId,
-    location_id: locationId,
-    assigned_by: assignedBy || null,
-    assigned_at: new Date().toISOString(),
-  })
-
-  if (error) {
-    console.error("Error assigning user to location:", error)
-    throw new Error(`Failed to assign user to location: ${error.message}`)
+    return { success: true, staff }
+  } catch (error) {
+    return { error: "Failed to fetch location staff" }
   }
 }
 
-// Remove a user from a location
-export async function removeUserFromLocation(userId: string, locationId: string): Promise<void> {
-  const supabase = createClient()
+export async function getUserLocations(userId: string) {
+  try {
+    const { data: assignments, error } = await supabaseAdmin
+      .from("user_location_assignments")
+      .select(`
+        *,
+        locations(*)
+      `)
+      .eq("user_id", userId)
 
-  const { error } = await supabase
-    .from("user_location_assignments")
-    .delete()
-    .eq("user_id", userId)
-    .eq("location_id", locationId)
+    if (error) {
+      return { error: error.message }
+    }
 
-  if (error) {
-    console.error("Error removing user from location:", error)
-    throw new Error(`Failed to remove user from location: ${error.message}`)
+    const locations = assignments?.map((assignment) => assignment.locations).filter(Boolean) || []
+
+    return { success: true, locations }
+  } catch (error) {
+    return { error: "Failed to fetch user locations" }
   }
 }
 
-// Get users not assigned to any location
-export async function getUnassignedUsers(): Promise<UserProfile[]> {
-  const supabase = createClient()
+export async function assignUserToLocation(userId: string, locationId: string, assignedBy?: string) {
+  try {
+    const { error } = await supabaseAdmin.from("user_location_assignments").insert({
+      user_id: userId,
+      location_id: locationId,
+      assigned_by: assignedBy || null,
+    })
 
-  const { data, error } = await supabase
-    .from("user_profiles")
-    .select(`
-      id,
-      email,
-      full_name,
-      role,
-      is_active,
-      created_at
-    `)
-    .eq("is_active", true)
-    .not("id", "in", `(SELECT user_id FROM user_location_assignments)`)
-    .order("full_name")
+    if (error) {
+      return { error: error.message }
+    }
 
-  if (error) {
-    console.error("Error fetching unassigned users:", error)
-    throw new Error(`Failed to fetch unassigned users: ${error.message}`)
+    return { success: true }
+  } catch (error) {
+    return { error: "Failed to assign user to location" }
+  }
+}
+
+export async function removeUserFromLocation(userId: string, locationId: string) {
+  try {
+    const { error } = await supabaseAdmin
+      .from("user_location_assignments")
+      .delete()
+      .eq("user_id", userId)
+      .eq("location_id", locationId)
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    return { success: true }
+  } catch (error) {
+    return { error: "Failed to remove user from location" }
+  }
+}
+
+export async function setUserCurrentLocation(userId: string, locationId: string) {
+  try {
+    const { error } = await supabaseAdmin
+      .from("user_profiles")
+      .update({ current_location_id: locationId })
+      .eq("id", userId)
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    return { success: true }
+  } catch (error) {
+    return { error: "Failed to set current location" }
+  }
+}
+
+export async function getAllUsers() {
+  try {
+    const { data: profiles, error: profileError } = await supabaseAdmin
+      .from("user_profiles")
+      .select("*")
+      .order("created_at", { ascending: false })
+
+    if (profileError) {
+      return { error: profileError.message }
+    }
+
+    return { success: true, users: profiles || [] }
+  } catch (error) {
+    return { error: "Failed to fetch users" }
+  }
+}
+
+export async function getUnassignedUsers() {
+  try {
+    // Get users who are aestheticician or consultant but not assigned to any location
+    const { data: profiles, error: profileError } = await supabaseAdmin
+      .from("user_profiles")
+      .select("*")
+      .in("role", ["aesthetician", "consultant"])
+
+    if (profileError) {
+      return { error: profileError.message }
+    }
+
+    // Get all user assignments
+    const { data: assignments, error: assignmentError } = await supabaseAdmin
+      .from("user_location_assignments")
+      .select("user_id")
+
+    if (assignmentError) {
+      return { error: assignmentError.message }
+    }
+
+    const assignedUserIds = assignments?.map((a) => a.user_id) || []
+    const unassignedUsers = profiles?.filter((user) => !assignedUserIds.includes(user.id)) || []
+
+    return { success: true, users: unassignedUsers }
+  } catch (error) {
+    return { error: "Failed to fetch unassigned users" }
+  }
+}
+
+// Legacy function for backward compatibility - now uses the new system
+export async function assignStaffToLocation(userId: string, locationId: string) {
+  if (!locationId) {
+    // Remove all assignments for this user
+    const { error } = await supabaseAdmin.from("user_location_assignments").delete().eq("user_id", userId)
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    // Clear current location
+    await supabaseAdmin.from("user_profiles").update({ current_location_id: null }).eq("id", userId)
+
+    return { success: true }
   }
 
-  return data || []
-}
-
-// Utility functions
-function isValidEmail(email: string): boolean {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-  return emailRegex.test(email)
-}
-
-function isValidZipCode(zipCode: string): boolean {
-  const zipRegex = /^\d{5}(-\d{4})?$/
-  return zipRegex.test(zipCode)
+  return assignUserToLocation(userId, locationId)
 }
