@@ -1,370 +1,360 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Plus, Search, MapPin, Users, Building, Edit, Trash2, Loader2, MoreHorizontal } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
-  MapPin,
-  Search,
-  Plus,
-  MoreHorizontal,
-  Edit,
-  Users,
-  Phone,
-  Mail,
-  Clock,
-  Building,
-  UserX,
-  AlertTriangle,
-} from "lucide-react"
-import { DashboardLayout } from "@/components/dashboard-layout"
+  getAllLocations,
+  deleteLocation,
+  searchLocations,
+  getLocationStats,
+  type Location,
+  type LocationStats,
+} from "@/lib/locations"
 import { CreateLocationForm } from "@/components/create-location-form"
 import { EditLocationForm } from "@/components/edit-location-form"
-import { LocationStaffDialog } from "@/components/location-staff-dialog"
-import { getAllLocations, deactivateLocation, updateLocation, type Location } from "@/lib/locations"
-
-interface ExtendedLocation extends Location {
-  staff_count: number
-}
 
 export default function LocationsPage() {
-  const [locations, setLocations] = useState<ExtendedLocation[]>([])
-  const [filteredLocations, setFilteredLocations] = useState<ExtendedLocation[]>([])
+  const [locations, setLocations] = useState<Location[]>([])
+  const [filteredLocations, setFilteredLocations] = useState<Location[]>([])
+  const [stats, setStats] = useState<LocationStats>({
+    total_locations: 0,
+    active_locations: 0,
+    inactive_locations: 0,
+    locations_with_staff: 0,
+    total_staff_assigned: 0,
+  })
   const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState("")
-  const [selectedLocation, setSelectedLocation] = useState<ExtendedLocation | null>(null)
-  const [showCreateDialog, setShowCreateDialog] = useState(false)
-  const [showEditDialog, setShowEditDialog] = useState(false)
-  const [showStaffDialog, setShowStaffDialog] = useState(false)
-  const [actionLoading, setActionLoading] = useState<string | null>(null)
-  const [message, setMessage] = useState<{ type: "success" | "error" | "warning"; text: string } | null>(null)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all")
+  const [showCreateForm, setShowCreateForm] = useState(false)
+  const [editingLocation, setEditingLocation] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  useEffect(() => {
-    loadLocations()
-  }, [])
-
-  useEffect(() => {
-    const filtered = locations.filter(
-      (location) =>
-        location.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (location.city && location.city.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (location.address && location.address.toLowerCase().includes(searchTerm.toLowerCase())),
-    )
-    setFilteredLocations(filtered)
-  }, [locations, searchTerm])
-
-  const loadLocations = async () => {
-    setLoading(true)
+  // Load locations and stats
+  const loadData = async () => {
     try {
-      const result = await getAllLocations()
-      if (result.error) {
-        setMessage({ type: "error", text: result.error })
-      } else {
-        setLocations(result.locations || [])
-      }
-    } catch (error) {
-      setMessage({ type: "error", text: "Failed to load locations" })
+      setLoading(true)
+      setError(null)
+
+      const [locationsData, statsData] = await Promise.all([getAllLocations(), getLocationStats()])
+
+      setLocations(locationsData)
+      setStats(statsData)
+    } catch (err) {
+      console.error("Error loading data:", err)
+      setError(err instanceof Error ? err.message : "Failed to load locations")
     } finally {
       setLoading(false)
     }
   }
 
-  const handleLocationCreated = () => {
-    setShowCreateDialog(false)
-    loadLocations()
-    setMessage({ type: "success", text: "Location created successfully" })
-  }
+  // Initial load
+  useEffect(() => {
+    loadData()
+  }, [])
 
-  const handleLocationUpdated = () => {
-    setShowEditDialog(false)
-    setSelectedLocation(null)
-    loadLocations()
-    setMessage({ type: "success", text: "Location updated successfully" })
-  }
+  // Filter and search locations
+  useEffect(() => {
+    let filtered = locations
 
-  const handleToggleLocationStatus = async (location: ExtendedLocation) => {
-    setActionLoading(location.id)
-    try {
-      const result = await updateLocation({
-        id: location.id,
-        isActive: !location.is_active,
-      })
+    // Apply search filter
+    if (searchQuery.trim()) {
+      filtered = filtered.filter(
+        (location) =>
+          location.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          location.city?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          location.state?.toLowerCase().includes(searchQuery.toLowerCase()),
+      )
+    }
 
-      if (result.error) {
-        setMessage({ type: "error", text: result.error })
-      } else {
-        loadLocations()
-        setMessage({
-          type: "success",
-          text: `Location ${location.is_active ? "deactivated" : "activated"} successfully`,
-        })
+    // Apply status filter
+    if (statusFilter !== "all") {
+      filtered = filtered.filter((location) => (statusFilter === "active" ? location.is_active : !location.is_active))
+    }
+
+    setFilteredLocations(filtered)
+  }, [locations, searchQuery, statusFilter])
+
+  const handleSearch = async (query: string) => {
+    setSearchQuery(query)
+    if (query.trim()) {
+      try {
+        const results = await searchLocations(query)
+        setLocations(results)
+      } catch (err) {
+        console.error("Search error:", err)
+        setError("Search failed")
       }
-    } catch (error) {
-      setMessage({ type: "error", text: "Failed to update location status" })
-    } finally {
-      setActionLoading(null)
+    } else {
+      loadData()
     }
   }
 
-  const handleDeactivateLocation = async (location: ExtendedLocation) => {
-    if (
-      !confirm(
-        `Are you sure you want to deactivate ${location.name}? This will remove it from active use and affected users will need to select a different location.`,
-      )
-    ) {
+  const handleDelete = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) {
       return
     }
 
-    setActionLoading(location.id)
+    setDeletingId(id)
     try {
-      const result = await deactivateLocation(location.id)
-
-      if (result.error) {
-        setMessage({ type: "error", text: result.error })
-      } else {
-        loadLocations()
-        setMessage({ type: "success", text: result.message || "Location deactivated successfully" })
-      }
-    } catch (error) {
-      setMessage({ type: "error", text: "Failed to deactivate location" })
+      await deleteLocation(id)
+      await loadData() // Refresh data
+    } catch (err) {
+      console.error("Delete error:", err)
+      setError(err instanceof Error ? err.message : "Failed to delete location")
     } finally {
-      setActionLoading(null)
+      setDeletingId(null)
     }
   }
 
-  const getStatusBadge = (isActive: boolean) => {
-    return isActive ? <Badge variant="default">Active</Badge> : <Badge variant="secondary">Inactive</Badge>
+  const handleCreateSuccess = (location: Location) => {
+    setShowCreateForm(false)
+    loadData() // Refresh data
+  }
+
+  const handleEditSuccess = (location: Location) => {
+    setEditingLocation(null)
+    loadData() // Refresh data
+  }
+
+  if (showCreateForm) {
+    return (
+      <div className="container mx-auto py-8">
+        <CreateLocationForm onSuccess={handleCreateSuccess} onCancel={() => setShowCreateForm(false)} />
+      </div>
+    )
+  }
+
+  if (editingLocation) {
+    return (
+      <div className="container mx-auto py-8">
+        <EditLocationForm
+          locationId={editingLocation}
+          onSuccess={handleEditSuccess}
+          onCancel={() => setEditingLocation(null)}
+        />
+      </div>
+    )
   }
 
   return (
-    <DashboardLayout currentPath="/locations">
-      <div className="p-6">
-        <div className="flex justify-between items-center mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900">Location Management</h1>
-            <p className="text-gray-600">Manage JSO Spa locations and their details</p>
-          </div>
-          <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
-            <DialogTrigger asChild>
-              <Button>
-                <Plus className="h-4 w-4 mr-2" />
-                Add New Location
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-lg">
-              <DialogHeader>
-                <DialogTitle>Create New Location</DialogTitle>
-                <DialogDescription>Add a new JSO Spa location to the system</DialogDescription>
-              </DialogHeader>
-              <CreateLocationForm onSuccess={handleLocationCreated} />
-            </DialogContent>
-          </Dialog>
+    <div className="container mx-auto py-8">
+      <div className="flex justify-between items-center mb-8">
+        <div>
+          <h1 className="text-3xl font-bold">Locations</h1>
+          <p className="text-gray-600 mt-2">Manage your business locations</p>
         </div>
-
-        {message && (
-          <Alert
-            variant={message.type === "error" ? "destructive" : message.type === "warning" ? "default" : "default"}
-            className="mb-6"
-          >
-            {message.type === "warning" && <AlertTriangle className="h-4 w-4" />}
-            <AlertDescription>{message.text}</AlertDescription>
-          </Alert>
-        )}
-
-        {/* Search and Stats */}
-        <div className="grid gap-6 md:grid-cols-4 mb-6">
-          <div className="md:col-span-2">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-              <Input
-                placeholder="Search locations..."
-                className="pl-10"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-            </div>
-          </div>
-          <Card>
-            <CardContent className="p-4">
-              <div className="text-center">
-                <p className="text-2xl font-bold text-gray-900">{locations.length}</p>
-                <p className="text-sm text-gray-600">Total Locations</p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="text-center">
-                <p className="text-2xl font-bold text-green-600">{locations.filter((l) => l.is_active).length}</p>
-                <p className="text-sm text-gray-600">Active Locations</p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Locations Grid */}
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {loading ? (
-            <div className="col-span-full text-center py-8">
-              <p className="text-gray-500">Loading locations...</p>
-            </div>
-          ) : filteredLocations.length === 0 ? (
-            <div className="col-span-full text-center py-8">
-              <Building className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-              <p className="text-gray-500">No locations found</p>
-              {searchTerm && <p className="text-sm text-gray-400 mt-2">Try adjusting your search criteria</p>}
-            </div>
-          ) : (
-            filteredLocations.map((location) => (
-              <Card key={location.id} className="relative">
-                <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center space-x-2">
-                      <MapPin className="h-5 w-5 text-blue-600" />
-                      <CardTitle className="text-lg">{location.name}</CardTitle>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      {getStatusBadge(location.is_active)}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={actionLoading === location.id}
-                            className="h-8 w-8 p-0"
-                          >
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setSelectedLocation(location)
-                              setShowEditDialog(true)
-                            }}
-                          >
-                            <Edit className="h-4 w-4 mr-2" />
-                            Edit Location
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setSelectedLocation(location)
-                              setShowStaffDialog(true)
-                            }}
-                          >
-                            <Users className="h-4 w-4 mr-2" />
-                            Manage Staff
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          {location.is_active && (
-                            <DropdownMenuItem onClick={() => handleDeactivateLocation(location)}>
-                              <UserX className="h-4 w-4 mr-2" />
-                              Deactivate Location
-                            </DropdownMenuItem>
-                          )}
-                          {location.staff_count > 0 ? (
-                            <DropdownMenuItem onClick={() => handleDeactivateLocation(location)}>
-                              <UserX className="h-4 w-4 mr-2" />
-                              Deactivate & Clear Users
-                            </DropdownMenuItem>
-                          ) : null}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    {location.address && (
-                      <div className="flex items-center space-x-2 text-sm text-gray-600">
-                        <MapPin className="h-4 w-4" />
-                        <span>
-                          {location.address}
-                          {location.city && `, ${location.city}`}
-                          {location.state && `, ${location.state}`}
-                          {location.zip_code && ` ${location.zip_code}`}
-                        </span>
-                      </div>
-                    )}
-                    {location.phone && (
-                      <div className="flex items-center space-x-2 text-sm text-gray-600">
-                        <Phone className="h-4 w-4" />
-                        <span>{location.phone}</span>
-                      </div>
-                    )}
-                    {location.email && (
-                      <div className="flex items-center space-x-2 text-sm text-gray-600">
-                        <Mail className="h-4 w-4" />
-                        <span>{location.email}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center space-x-2 text-sm text-gray-600">
-                      <Clock className="h-4 w-4" />
-                      <span>Timezone: {location.timezone}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t">
-                    <div className="text-sm">
-                      <span className="text-gray-600">Staff: </span>
-                      <span className="font-medium">{location.staff_count}</span>
-                      {location.staff_count > 0 && !location.is_active && (
-                        <Badge variant="destructive" className="ml-2 text-xs">
-                          Needs Reassignment
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="text-sm text-gray-600">
-                      Created: {new Date(location.created_at).toLocaleDateString()}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))
-          )}
-        </div>
-
-        {/* Edit Location Dialog */}
-        <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Edit Location</DialogTitle>
-              <DialogDescription>Update location information and settings</DialogDescription>
-            </DialogHeader>
-            {selectedLocation && <EditLocationForm location={selectedLocation} onSuccess={handleLocationUpdated} />}
-          </DialogContent>
-        </Dialog>
-
-        {/* Staff Management Dialog */}
-        {selectedLocation && (
-          <LocationStaffDialog
-            open={showStaffDialog}
-            onOpenChange={setShowStaffDialog}
-            location={selectedLocation}
-            onUpdate={loadLocations}
-          />
-        )}
+        <Button onClick={() => setShowCreateForm(true)}>
+          <Plus className="mr-2 h-4 w-4" />
+          Add Location
+        </Button>
       </div>
-    </DashboardLayout>
+
+      {/* Statistics Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+        <Card>
+          <CardContent className="p-6">
+            <div className="flex items-center">
+              <Building className="h-8 w-8 text-blue-600" />
+              <div className="ml-4">
+                <p className="text-sm font-medium text-gray-600">Total Locations</p>
+                <p className="text-2xl font-bold">{stats.total_locations}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-6">
+            <div className="flex items-center">
+              <MapPin className="h-8 w-8 text-green-600" />
+              <div className="ml-4">
+                <p className="text-sm font-medium text-gray-600">Active Locations</p>
+                <p className="text-2xl font-bold">{stats.active_locations}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-6">
+            <div className="flex items-center">
+              <Users className="h-8 w-8 text-purple-600" />
+              <div className="ml-4">
+                <p className="text-sm font-medium text-gray-600">With Staff</p>
+                <p className="text-2xl font-bold">{stats.locations_with_staff}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-6">
+            <div className="flex items-center">
+              <Users className="h-8 w-8 text-orange-600" />
+              <div className="ml-4">
+                <p className="text-sm font-medium text-gray-600">Total Staff</p>
+                <p className="text-2xl font-bold">{stats.total_staff_assigned}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Search and Filter */}
+      <div className="flex flex-col sm:flex-row gap-4 mb-6">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+          <Input
+            placeholder="Search locations by name, city, or state..."
+            value={searchQuery}
+            onChange={(e) => handleSearch(e.target.value)}
+            className="pl-10"
+          />
+        </div>
+        <div className="flex gap-2">
+          <Button
+            variant={statusFilter === "all" ? "default" : "outline"}
+            onClick={() => setStatusFilter("all")}
+            size="sm"
+          >
+            All
+          </Button>
+          <Button
+            variant={statusFilter === "active" ? "default" : "outline"}
+            onClick={() => setStatusFilter("active")}
+            size="sm"
+          >
+            Active
+          </Button>
+          <Button
+            variant={statusFilter === "inactive" ? "default" : "outline"}
+            onClick={() => setStatusFilter("inactive")}
+            size="sm"
+          >
+            Inactive
+          </Button>
+        </div>
+      </div>
+
+      {error && (
+        <Alert className="mb-6" variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {/* Locations Grid */}
+      {loading ? (
+        <div className="flex items-center justify-center py-12">
+          <Loader2 className="h-8 w-8 animate-spin" />
+          <span className="ml-2">Loading locations...</span>
+        </div>
+      ) : filteredLocations.length === 0 ? (
+        <Card>
+          <CardContent className="text-center py-12">
+            <Building className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+            <h3 className="text-lg font-medium text-gray-900 mb-2">No locations found</h3>
+            <p className="text-gray-600 mb-4">
+              {searchQuery || statusFilter !== "all"
+                ? "Try adjusting your search or filter criteria."
+                : "Get started by creating your first location."}
+            </p>
+            {!searchQuery && statusFilter === "all" && (
+              <Button onClick={() => setShowCreateForm(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                Add Location
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredLocations.map((location) => (
+            <Card key={location.id} className="hover:shadow-lg transition-shadow">
+              <CardHeader className="pb-3">
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <CardTitle className="text-lg">{location.name}</CardTitle>
+                    <div className="flex items-center gap-2 mt-2">
+                      <Badge variant={location.is_active ? "default" : "secondary"}>
+                        {location.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    </div>
+                  </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="sm">
+                        <MoreHorizontal className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => setEditingLocation(location.id)}>
+                        <Edit className="mr-2 h-4 w-4" />
+                        Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => handleDelete(location.id, location.name)}
+                        className="text-red-600"
+                        disabled={deletingId === location.id}
+                      >
+                        {deletingId === location.id ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="mr-2 h-4 w-4" />
+                        )}
+                        Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2 text-sm text-gray-600">
+                  {location.address && (
+                    <div className="flex items-start gap-2">
+                      <MapPin className="h-4 w-4 mt-0.5 flex-shrink-0" />
+                      <div>
+                        <div>{location.address}</div>
+                        {(location.city || location.state || location.zip_code) && (
+                          <div>{[location.city, location.state, location.zip_code].filter(Boolean).join(", ")}</div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {location.phone && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs">📞</span>
+                      <span>{location.phone}</span>
+                    </div>
+                  )}
+
+                  {location.email && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs">✉️</span>
+                      <span>{location.email}</span>
+                    </div>
+                  )}
+
+                  {location.timezone && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs">🕐</span>
+                      <span>{location.timezone.replace("America/", "").replace("_", " ")}</span>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
