@@ -24,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Search,
@@ -48,6 +49,7 @@ import {
   deleteTreatment,
   deleteTreatmentAddon,
 } from "@/lib/treatments"
+import { getActiveCategories, type TreatmentCategory } from "@/lib/categories"
 import { toast } from "@/hooks/use-toast"
 
 interface Treatment {
@@ -56,7 +58,7 @@ interface Treatment {
   description: string
   base_price: number
   duration: number
-  category: string
+  treatment_categories: string
   is_active: boolean
 }
 
@@ -65,13 +67,14 @@ interface TreatmentAddon {
   name: string
   description: string
   base_price: number
-  category: string
+  treatment_categories: string
   is_active: boolean
 }
 
 export default function TreatmentsManagementPage() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
+  const [categories, setCategories] = useState<TreatmentCategory[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
@@ -89,14 +92,14 @@ export default function TreatmentsManagementPage() {
     description: "",
     base_price: 0,
     duration: 60,
-    category: "",
+    treatment_categories: "",
   })
 
   const [newAddon, setNewAddon] = useState({
     name: "",
     description: "",
     base_price: 0,
-    category: "",
+    treatment_categories: "",
   })
 
   const [editingTreatment, setEditingTreatment] = useState<Treatment | null>(null)
@@ -109,13 +112,20 @@ export default function TreatmentsManagementPage() {
   const loadData = async () => {
     setLoading(true)
     try {
-      const [treatmentsResult, addonsResult] = await Promise.all([getAllTreatments(), getAllTreatmentAddons()])
+      const [treatmentsResult, addonsResult, categoriesResult] = await Promise.all([
+        getAllTreatments(),
+        getAllTreatmentAddons(),
+        getActiveCategories(),
+      ])
 
       if (treatmentsResult.success) {
         setTreatments(treatmentsResult.treatments || [])
       }
       if (addonsResult.success) {
         setAddons(addonsResult.addons || [])
+      }
+      if (categoriesResult.success) {
+        setCategories(categoriesResult.categories || [])
       }
     } catch (error) {
       console.error("Error loading data:", error)
@@ -130,7 +140,7 @@ export default function TreatmentsManagementPage() {
   }
 
   const handleCreateTreatment = async () => {
-    if (!newTreatment.name || !newTreatment.category) {
+    if (!newTreatment.name || !newTreatment.treatment_categories) {
       toast({
         title: "Error",
         description: "Please fill in all required fields",
@@ -143,7 +153,7 @@ export default function TreatmentsManagementPage() {
     try {
       const result = await createTreatment(newTreatment)
       if (result.success) {
-        setNewTreatment({ name: "", description: "", base_price: 0, duration: 60, category: "" })
+        setNewTreatment({ name: "", description: "", base_price: 0, duration: 60, treatment_categories: "" })
         setShowNewTreatmentDialog(false)
         await loadData()
         toast({
@@ -166,7 +176,7 @@ export default function TreatmentsManagementPage() {
   }
 
   const handleCreateAddon = async () => {
-    if (!newAddon.name || !newAddon.category) {
+    if (!newAddon.name || !newAddon.treatment_categories) {
       toast({
         title: "Error",
         description: "Please fill in all required fields",
@@ -179,7 +189,7 @@ export default function TreatmentsManagementPage() {
     try {
       const result = await createTreatmentAddon(newAddon)
       if (result.success) {
-        setNewAddon({ name: "", description: "", base_price: 0, category: "" })
+        setNewAddon({ name: "", description: "", base_price: 0, treatment_categories: "" })
         setShowNewAddonDialog(false)
         await loadData()
         toast({
@@ -211,7 +221,7 @@ export default function TreatmentsManagementPage() {
         description: editingTreatment.description,
         base_price: editingTreatment.base_price,
         duration: editingTreatment.duration,
-        category: editingTreatment.category,
+        treatment_categories: editingTreatment.treatment_categories,
       })
       if (result.success) {
         setEditingTreatment(null)
@@ -245,7 +255,7 @@ export default function TreatmentsManagementPage() {
         name: editingAddon.name,
         description: editingAddon.description,
         base_price: editingAddon.base_price,
-        category: editingAddon.category,
+        treatment_categories: editingAddon.treatment_categories,
       })
       if (result.success) {
         setEditingAddon(null)
@@ -328,11 +338,22 @@ export default function TreatmentsManagementPage() {
     }
   }
 
+  const getCategoryName = (categoryId: string) => {
+    const category = categories.find((c) => c.id === categoryId)
+    return category?.name || "Uncategorized"
+  }
+
+  const getCategoryColor = (categoryId: string) => {
+    const category = categories.find((c) => c.id === categoryId)
+    return category?.color || "#6B7280"
+  }
+
   const filteredTreatments = treatments.filter((treatment) => {
     const matchesSearch =
       treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       treatment.description.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesCategory = !filterCategory || filterCategory === "All" || treatment.category === filterCategory
+    const matchesCategory =
+      !filterCategory || filterCategory === "All" || treatment.treatment_categories === filterCategory
     return matchesSearch && matchesCategory
   })
 
@@ -340,12 +361,9 @@ export default function TreatmentsManagementPage() {
     const matchesSearch =
       addon.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       addon.description.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesCategory = !filterCategory || filterCategory === "All" || addon.category === filterCategory
+    const matchesCategory = !filterCategory || filterCategory === "All" || addon.treatment_categories === filterCategory
     return matchesSearch && matchesCategory
   })
-
-  const treatmentCategories = ["All", ...Array.from(new Set(treatments.map((t) => t.category)))]
-  const addonCategories = ["All", ...Array.from(new Set(addons.map((a) => a.category)))]
 
   const formatPrice = (price: number) => {
     return new Intl.NumberFormat("en-US", {
@@ -397,18 +415,22 @@ export default function TreatmentsManagementPage() {
               />
             </div>
             <div className="flex gap-2">
-              <select
-                className="px-3 py-2 border border-gray-300 rounded-md text-sm"
-                value={filterCategory}
-                onChange={(e) => setFilterCategory(e.target.value)}
-              >
-                <option value="">All Categories</option>
-                {treatmentCategories.slice(1).map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
+              <Select value={filterCategory} onValueChange={setFilterCategory}>
+                <SelectTrigger className="w-48">
+                  <SelectValue placeholder="Filter by category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All">All Categories</SelectItem>
+                  {categories.map((category) => (
+                    <SelectItem key={category.id} value={category.id}>
+                      <div className="flex items-center gap-2">
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                        {category.name}
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Button variant="outline" size="sm" className="bg-transparent">
                 <Filter className="h-4 w-4" />
               </Button>
@@ -452,7 +474,7 @@ export default function TreatmentsManagementPage() {
             <div className="flex items-center justify-between">
               <div className="space-y-1">
                 <p className="text-xs text-gray-600 md:text-sm">Categories</p>
-                <p className="text-lg font-bold text-gray-900 md:text-2xl">{treatmentCategories.length - 1}</p>
+                <p className="text-lg font-bold text-gray-900 md:text-2xl">{categories.length}</p>
               </div>
               <div className="p-2 bg-purple-100 rounded-lg">
                 <Tag className="h-4 w-4 text-purple-600 md:h-5 md:w-5" />
@@ -553,12 +575,24 @@ export default function TreatmentsManagementPage() {
                   </div>
                   <div>
                     <Label htmlFor="treatment-category">Category *</Label>
-                    <Input
-                      id="treatment-category"
-                      value={newTreatment.category}
-                      onChange={(e) => setNewTreatment({ ...newTreatment, category: e.target.value })}
-                      placeholder="e.g., Facial, Body Treatment, Massage"
-                    />
+                    <Select
+                      value={newTreatment.treatment_categories}
+                      onValueChange={(value) => setNewTreatment({ ...newTreatment, treatment_categories: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categories.map((category) => (
+                          <SelectItem key={category.id} value={category.id}>
+                            <div className="flex items-center gap-2">
+                              <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                              {category.name}
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
                 <DialogFooter>
@@ -626,7 +660,16 @@ export default function TreatmentsManagementPage() {
                     </div>
                   </div>
                   <div className="flex items-center justify-between">
-                    <Badge variant="secondary">{treatment.category}</Badge>
+                    <Badge
+                      variant="secondary"
+                      style={{
+                        backgroundColor: `${getCategoryColor(treatment.treatment_categories)}20`,
+                        color: getCategoryColor(treatment.treatment_categories),
+                        border: `1px solid ${getCategoryColor(treatment.treatment_categories)}40`,
+                      }}
+                    >
+                      {getCategoryName(treatment.treatment_categories)}
+                    </Badge>
                     <Badge variant={treatment.is_active ? "default" : "secondary"}>
                       {treatment.is_active ? "Active" : "Inactive"}
                     </Badge>
@@ -698,12 +741,24 @@ export default function TreatmentsManagementPage() {
                   </div>
                   <div>
                     <Label htmlFor="addon-category">Category *</Label>
-                    <Input
-                      id="addon-category"
-                      value={newAddon.category}
-                      onChange={(e) => setNewAddon({ ...newAddon, category: e.target.value })}
-                      placeholder="e.g., Enhancement, Aftercare, Upgrade"
-                    />
+                    <Select
+                      value={newAddon.treatment_categories}
+                      onValueChange={(value) => setNewAddon({ ...newAddon, treatment_categories: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categories.map((category) => (
+                          <SelectItem key={category.id} value={category.id}>
+                            <div className="flex items-center gap-2">
+                              <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                              {category.name}
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
                 <DialogFooter>
@@ -762,7 +817,16 @@ export default function TreatmentsManagementPage() {
                     </div>
                   </div>
                   <div className="flex items-center justify-between">
-                    <Badge variant="secondary">{addon.category}</Badge>
+                    <Badge
+                      variant="secondary"
+                      style={{
+                        backgroundColor: `${getCategoryColor(addon.treatment_categories)}20`,
+                        color: getCategoryColor(addon.treatment_categories),
+                        border: `1px solid ${getCategoryColor(addon.treatment_categories)}40`,
+                      }}
+                    >
+                      {getCategoryName(addon.treatment_categories)}
+                    </Badge>
                     <Badge variant={addon.is_active ? "default" : "secondary"}>
                       {addon.is_active ? "Active" : "Inactive"}
                     </Badge>
@@ -847,12 +911,24 @@ export default function TreatmentsManagementPage() {
               </div>
               <div>
                 <Label htmlFor="edit-treatment-category">Category *</Label>
-                <Input
-                  id="edit-treatment-category"
-                  value={editingTreatment.category}
-                  onChange={(e) => setEditingTreatment({ ...editingTreatment, category: e.target.value })}
-                  placeholder="e.g., Facial, Body Treatment, Massage"
-                />
+                <Select
+                  value={editingTreatment.treatment_categories}
+                  onValueChange={(value) => setEditingTreatment({ ...editingTreatment, treatment_categories: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((category) => (
+                      <SelectItem key={category.id} value={category.id}>
+                        <div className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                          {category.name}
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           )}
@@ -909,12 +985,24 @@ export default function TreatmentsManagementPage() {
               </div>
               <div>
                 <Label htmlFor="edit-addon-category">Category *</Label>
-                <Input
-                  id="edit-addon-category"
-                  value={editingAddon.category}
-                  onChange={(e) => setEditingAddon({ ...editingAddon, category: e.target.value })}
-                  placeholder="e.g., Enhancement, Aftercare, Upgrade"
-                />
+                <Select
+                  value={editingAddon.treatment_categories}
+                  onValueChange={(value) => setEditingAddon({ ...editingAddon, treatment_categories: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((category) => (
+                      <SelectItem key={category.id} value={category.id}>
+                        <div className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                          {category.name}
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           )}
