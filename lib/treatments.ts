@@ -8,7 +8,7 @@ interface Treatment {
   description: string
   base_price: number
   duration: number
-  category: string
+  treatment_categories: string
   is_active: boolean
 }
 
@@ -17,7 +17,7 @@ interface TreatmentAddon {
   name: string
   description: string
   base_price: number
-  category: string
+  treatment_categories: string
   is_active: boolean
 }
 
@@ -120,9 +120,11 @@ export async function getAllTreatments() {
   try {
     const { data: treatments, error } = await supabaseAdmin
       .from("treatments")
-      .select("*")
+      .select(`
+        *,
+        category:treatment_categories(id, name, color)
+      `)
       .eq("is_active", true)
-      .order("category", { ascending: true })
       .order("name", { ascending: true })
 
     if (error) {
@@ -140,9 +142,11 @@ export async function getAllTreatmentAddons() {
   try {
     const { data: addons, error } = await supabaseAdmin
       .from("treatment_addons")
-      .select("*")
+      .select(`
+        *,
+        category:treatment_categories(id, name, color)
+      `)
       .eq("is_active", true)
-      .order("category", { ascending: true })
       .order("name", { ascending: true })
 
     if (error) {
@@ -164,17 +168,16 @@ export async function getTreatmentAddons() {
 export async function getTreatmentCategories() {
   try {
     const { data: categories, error } = await supabaseAdmin
-      .from("treatments")
-      .select("category")
+      .from("treatment_categories")
+      .select("*")
       .eq("is_active", true)
-      .order("category")
+      .order("name")
 
     if (error) {
       return { error: error.message }
     }
 
-    const uniqueCategories = [...new Set(categories?.map((c) => c.category) || [])]
-    return { success: true, categories: uniqueCategories }
+    return { success: true, categories }
   } catch (error) {
     console.error("Error fetching treatment categories:", error)
     return { error: "Failed to fetch categories" }
@@ -184,17 +187,16 @@ export async function getTreatmentCategories() {
 export async function getAddonCategories() {
   try {
     const { data: categories, error } = await supabaseAdmin
-      .from("treatment_addons")
-      .select("category")
+      .from("treatment_categories")
+      .select("*")
       .eq("is_active", true)
-      .order("category")
+      .order("name")
 
     if (error) {
       return { error: error.message }
     }
 
-    const uniqueCategories = [...new Set(categories?.map((c) => c.category) || [])]
-    return { success: true, categories: uniqueCategories }
+    return { success: true, categories }
   } catch (error) {
     console.error("Error fetching addon categories:", error)
     return { error: "Failed to fetch categories" }
@@ -389,8 +391,8 @@ export async function getLocationFormStats(locationId: string, days = 30) {
         treatment_id,
         addon_id,
         action_type,
-        treatments:treatment_id (name, category),
-        treatment_addons:addon_id (name, category)
+        treatments:treatment_id (name, treatment_categories),
+        treatment_addons:addon_id (name, treatment_categories)
       `)
       .eq("location_id", locationId)
       .gte("timestamp", startDate.toISOString())
