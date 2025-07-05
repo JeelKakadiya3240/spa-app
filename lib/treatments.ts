@@ -161,6 +161,73 @@ export async function getTreatmentAddons() {
   return getAllTreatmentAddons()
 }
 
+export async function getTreatmentCategories() {
+  try {
+    const { data: categories, error } = await supabaseAdmin
+      .from("treatments")
+      .select("category")
+      .eq("is_active", true)
+      .order("category")
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    const uniqueCategories = [...new Set(categories?.map((c) => c.category) || [])]
+    return { success: true, categories: uniqueCategories }
+  } catch (error) {
+    console.error("Error fetching treatment categories:", error)
+    return { error: "Failed to fetch categories" }
+  }
+}
+
+export async function getAddonCategories() {
+  try {
+    const { data: categories, error } = await supabaseAdmin
+      .from("treatment_addons")
+      .select("category")
+      .eq("is_active", true)
+      .order("category")
+
+    if (error) {
+      return { error: error.message }
+    }
+
+    const uniqueCategories = [...new Set(categories?.map((c) => c.category) || [])]
+    return { success: true, categories: uniqueCategories }
+  } catch (error) {
+    console.error("Error fetching addon categories:", error)
+    return { error: "Failed to fetch categories" }
+  }
+}
+
+export async function getTreatmentStats() {
+  try {
+    const [treatmentsResult, addonsResult] = await Promise.all([
+      supabaseAdmin.from("treatments").select("id, is_active").eq("is_active", true),
+      supabaseAdmin.from("treatment_addons").select("id, is_active").eq("is_active", true),
+    ])
+
+    if (treatmentsResult.error) {
+      return { error: treatmentsResult.error.message }
+    }
+    if (addonsResult.error) {
+      return { error: addonsResult.error.message }
+    }
+
+    const stats = {
+      totalTreatments: treatmentsResult.data?.length || 0,
+      totalAddons: addonsResult.data?.length || 0,
+      totalItems: (treatmentsResult.data?.length || 0) + (addonsResult.data?.length || 0),
+    }
+
+    return { success: true, stats }
+  } catch (error) {
+    console.error("Error fetching treatment stats:", error)
+    return { error: "Failed to fetch stats" }
+  }
+}
+
 export async function createLocationFirstVisitForm(formData: LocationFirstVisitFormData) {
   try {
     // Calculate base amount and location adjustments
@@ -449,7 +516,7 @@ export async function updateTreatmentAddon(addonId: string, addonData: Partial<T
     return { success: true, addon }
   } catch (error) {
     console.error("Error updating treatment addon:", error)
-    return { error: "Failed to update addon" }
+    return { error: "Failed to update treatment addon" }
   }
 }
 
@@ -489,7 +556,7 @@ export async function deleteTreatmentAddon(addonId: string) {
     return { success: true, addon }
   } catch (error) {
     console.error("Error deleting treatment addon:", error)
-    return { error: "Failed to delete addon" }
+    return { error: "Failed to delete treatment addon" }
   }
 }
 
@@ -604,3 +671,6 @@ export async function createFirstVisitForm(formData: FirstVisitFormData) {
 
 // Export createClient as an alias for createNewClient
 export { createNewClient as createClient }
+
+// Add this export at the end of the file
+export const getAllAddons = getAllTreatmentAddons
