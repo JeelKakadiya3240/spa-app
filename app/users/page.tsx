@@ -33,13 +33,14 @@ import {
   UserX,
   UserCheck,
   Key,
-  Mail,
   Calendar,
   MapPin,
   Activity,
   Download,
   Filter,
   BarChart3,
+  ChevronDown,
+  X,
 } from "lucide-react"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { CreateUserForm } from "@/components/create-user-form"
@@ -85,6 +86,7 @@ export default function UsersPage() {
   const [filterLocation, setFilterLocation] = useState<string>("")
   const [filterRole, setFilterRole] = useState<string>("")
   const [filterStatus, setFilterStatus] = useState<string>("")
+  const [showFilters, setShowFilters] = useState(false)
 
   useEffect(() => {
     loadUsers()
@@ -318,27 +320,30 @@ export default function UsersPage() {
     setSearchTerm("")
   }
 
+  const hasActiveFilters = filterLocation || filterRole || filterStatus || searchTerm
+
   return (
     <DashboardLayout currentPath="/users">
-      <div className="p-6">
-        <div className="flex justify-between items-center mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900">User Management</h1>
-            <p className="text-gray-600">Manage system users, locations, and permissions</p>
+      <div className="p-3 sm:p-4 lg:p-6 space-y-4 sm:space-y-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4">
+          <div className="space-y-1">
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">User Management</h1>
+            <p className="text-sm sm:text-base text-gray-600">Manage system users, locations, and permissions</p>
           </div>
-          <div className="flex space-x-2">
-            <Button variant="outline" onClick={handleExportUsers}>
+          <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+            <Button variant="outline" onClick={handleExportUsers} className="w-full sm:w-auto bg-transparent">
               <Download className="h-4 w-4 mr-2" />
-              Export
+              <span className="sm:inline">Export</span>
             </Button>
             <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
               <DialogTrigger asChild>
-                <Button>
+                <Button className="w-full sm:w-auto">
                   <Plus className="h-4 w-4 mr-2" />
-                  Add New User
+                  <span className="sm:inline">Add User</span>
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-md">
+              <DialogContent className="w-[95vw] max-w-md mx-auto">
                 <DialogHeader>
                   <DialogTitle>Create New User</DialogTitle>
                   <DialogDescription>Add a new user to the JSO Spa system</DialogDescription>
@@ -350,39 +355,59 @@ export default function UsersPage() {
         </div>
 
         {message && (
-          <Alert variant={message.type === "error" ? "destructive" : "default"} className="mb-6">
+          <Alert variant={message.type === "error" ? "destructive" : "default"} className="mx-1">
             <AlertDescription>{message.text}</AlertDescription>
           </Alert>
         )}
 
-        <Tabs defaultValue="users" className="space-y-6">
-          <TabsList>
-            <TabsTrigger value="users">All Users</TabsTrigger>
-            <TabsTrigger value="analytics">Analytics</TabsTrigger>
+        <Tabs defaultValue="users" className="space-y-4 sm:space-y-6">
+          <TabsList className="grid w-full grid-cols-2 h-auto">
+            <TabsTrigger value="users" className="text-xs sm:text-sm py-2">
+              All Users
+            </TabsTrigger>
+            <TabsTrigger value="analytics" className="text-xs sm:text-sm py-2">
+              Analytics
+            </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="users" className="space-y-6">
-            {/* Filters and Search */}
+          <TabsContent value="users" className="space-y-4 sm:space-y-6">
+            {/* Search and Filters */}
             <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Filter className="h-5 w-5" />
-                  Filters & Search
-                </CardTitle>
+              <CardHeader className="pb-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                    <Filter className="h-4 w-4 sm:h-5 sm:w-5" />
+                    Search & Filters
+                  </CardTitle>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowFilters(!showFilters)}
+                    className="sm:hidden w-full justify-between"
+                  >
+                    <span>Filters</span>
+                    <ChevronDown className={`h-4 w-4 transition-transform ${showFilters ? "rotate-180" : ""}`} />
+                  </Button>
+                </div>
               </CardHeader>
-              <CardContent>
-                <div className="grid gap-4 md:grid-cols-5">
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                    <Input
-                      placeholder="Search users..."
-                      className="pl-10"
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                  </div>
+              <CardContent className="space-y-4">
+                {/* Search Bar */}
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                  <Input
+                    placeholder="Search users..."
+                    className="pl-10 h-11"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                </div>
+
+                {/* Filters */}
+                <div
+                  className={`grid gap-3 transition-all duration-200 ${showFilters || "hidden sm:grid"} sm:grid-cols-2 lg:grid-cols-4`}
+                >
                   <select
-                    className="px-3 py-2 border border-gray-300 rounded-md"
+                    className="px-3 py-2 border border-gray-300 rounded-md text-sm h-11"
                     value={filterLocation}
                     onChange={(e) => setFilterLocation(e.target.value)}
                   >
@@ -394,7 +419,7 @@ export default function UsersPage() {
                     ))}
                   </select>
                   <select
-                    className="px-3 py-2 border border-gray-300 rounded-md"
+                    className="px-3 py-2 border border-gray-300 rounded-md text-sm h-11"
                     value={filterRole}
                     onChange={(e) => setFilterRole(e.target.value)}
                   >
@@ -405,7 +430,7 @@ export default function UsersPage() {
                     <option value="consultant">Consultant</option>
                   </select>
                   <select
-                    className="px-3 py-2 border border-gray-300 rounded-md"
+                    className="px-3 py-2 border border-gray-300 rounded-md text-sm h-11"
                     value={filterStatus}
                     onChange={(e) => setFilterStatus(e.target.value)}
                   >
@@ -414,48 +439,82 @@ export default function UsersPage() {
                     <option value="inactive">Inactive</option>
                     <option value="unconfirmed">Unconfirmed</option>
                   </select>
-                  <Button variant="outline" onClick={clearFilters}>
-                    Clear Filters
+                  <Button
+                    variant="outline"
+                    onClick={clearFilters}
+                    disabled={!hasActiveFilters}
+                    className="h-11 bg-transparent"
+                  >
+                    {hasActiveFilters && <X className="h-4 w-4 mr-2" />}
+                    Clear
                   </Button>
                 </div>
+
+                {/* Active Filters Display */}
+                {hasActiveFilters && (
+                  <div className="flex flex-wrap gap-2">
+                    {searchTerm && (
+                      <Badge variant="secondary" className="text-xs">
+                        Search: {searchTerm}
+                      </Badge>
+                    )}
+                    {filterLocation && (
+                      <Badge variant="secondary" className="text-xs">
+                        Location: {locations.find((l) => l.id === filterLocation)?.name}
+                      </Badge>
+                    )}
+                    {filterRole && (
+                      <Badge variant="secondary" className="text-xs">
+                        Role: {filterRole}
+                      </Badge>
+                    )}
+                    {filterStatus && (
+                      <Badge variant="secondary" className="text-xs">
+                        Status: {filterStatus}
+                      </Badge>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
 
             {/* Stats Cards */}
-            <div className="grid gap-6 md:grid-cols-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <Card>
-                <CardContent className="p-4">
+                <CardContent className="p-3 sm:p-4">
                   <div className="text-center">
-                    <p className="text-2xl font-bold text-gray-900">{users.length}</p>
-                    <p className="text-sm text-gray-600">Total Users</p>
+                    <p className="text-xl sm:text-2xl font-bold text-gray-900">{users.length}</p>
+                    <p className="text-xs sm:text-sm text-gray-600">Total Users</p>
                   </div>
                 </CardContent>
               </Card>
               <Card>
-                <CardContent className="p-4">
+                <CardContent className="p-3 sm:p-4">
                   <div className="text-center">
-                    <p className="text-2xl font-bold text-green-600">{users.filter((u) => u.isActive).length}</p>
-                    <p className="text-sm text-gray-600">Active Users</p>
+                    <p className="text-xl sm:text-2xl font-bold text-green-600">
+                      {users.filter((u) => u.isActive).length}
+                    </p>
+                    <p className="text-xs sm:text-sm text-gray-600">Active Users</p>
                   </div>
                 </CardContent>
               </Card>
               <Card>
-                <CardContent className="p-4">
+                <CardContent className="p-3 sm:p-4">
                   <div className="text-center">
-                    <p className="text-2xl font-bold text-blue-600">
+                    <p className="text-xl sm:text-2xl font-bold text-blue-600">
                       {users.filter((u) => u.assignedLocations.length > 0).length}
                     </p>
-                    <p className="text-sm text-gray-600">Location Assigned</p>
+                    <p className="text-xs sm:text-sm text-gray-600">Assigned</p>
                   </div>
                 </CardContent>
               </Card>
               <Card>
-                <CardContent className="p-4">
+                <CardContent className="p-3 sm:p-4">
                   <div className="text-center">
-                    <p className="text-2xl font-bold text-purple-600">
+                    <p className="text-xl sm:text-2xl font-bold text-purple-600">
                       {users.filter((u) => u.assignedLocations.length > 1).length}
                     </p>
-                    <p className="text-sm text-gray-600">Multi-Location</p>
+                    <p className="text-xs sm:text-sm text-gray-600">Multi-Location</p>
                   </div>
                 </CardContent>
               </Card>
@@ -464,8 +523,8 @@ export default function UsersPage() {
             {/* Bulk Actions */}
             {selectedUsers.length > 0 && (
               <Card>
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between">
+                <CardContent className="p-3 sm:p-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div className="flex items-center space-x-2">
                       <Badge variant="secondary">{selectedUsers.length} selected</Badge>
                       <Button variant="outline" size="sm" onClick={() => setShowBulkDialog(true)}>
@@ -480,16 +539,18 @@ export default function UsersPage() {
               </Card>
             )}
 
-            {/* Users Table */}
+            {/* Users List */}
             <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Users className="h-5 w-5" />
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                  <Users className="h-4 w-4 sm:h-5 sm:w-5" />
                   Users ({filteredUsers.length})
                 </CardTitle>
-                <CardDescription>Complete list of system users with location assignments</CardDescription>
+                <CardDescription className="text-sm">
+                  Complete list of system users with location assignments
+                </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="p-0 sm:p-6">
                 {loading ? (
                   <div className="text-center py-8">
                     <p className="text-gray-500">Loading users...</p>
@@ -501,58 +562,296 @@ export default function UsersPage() {
                     <p className="text-sm text-gray-400 mt-2">Try adjusting your search or filters</p>
                   </div>
                 ) : (
-                  <div className="space-y-4">
-                    {filteredUsers.map((user) => (
-                      <div key={user.id} className="flex items-center justify-between p-4 border rounded-lg">
-                        <div className="flex items-center space-x-4">
-                          <input
-                            type="checkbox"
-                            checked={selectedUsers.includes(user.id)}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedUsers([...selectedUsers, user.id])
-                              } else {
-                                setSelectedUsers(selectedUsers.filter((id) => id !== user.id))
-                              }
-                            }}
-                            className="rounded"
-                          />
-                          <div className="w-12 h-12 bg-gray-200 rounded-full flex items-center justify-center">
-                            <span className="text-gray-600 font-medium">
-                              {user.first_name.charAt(0)}
-                              {user.last_name.charAt(0)}
-                            </span>
+                  <div className="space-y-0 sm:space-y-4">
+                    {/* Desktop Table View */}
+                    <div className="hidden lg:block">
+                      <div className="overflow-x-auto">
+                        <table className="w-full">
+                          <thead className="border-b">
+                            <tr className="text-left">
+                              <th className="pb-3 font-medium text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedUsers.length === filteredUsers.length && filteredUsers.length > 0}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedUsers(filteredUsers.map((u) => u.id))
+                                    } else {
+                                      setSelectedUsers([])
+                                    }
+                                  }}
+                                  className="rounded"
+                                />
+                              </th>
+                              <th className="pb-3 font-medium text-sm">User</th>
+                              <th className="pb-3 font-medium text-sm">Role</th>
+                              <th className="pb-3 font-medium text-sm">Status</th>
+                              <th className="pb-3 font-medium text-sm">Locations</th>
+                              <th className="pb-3 font-medium text-sm">Last Sign In</th>
+                              <th className="pb-3 font-medium text-sm">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredUsers.map((user) => (
+                              <tr key={user.id} className="border-b hover:bg-gray-50">
+                                <td className="py-4">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedUsers.includes(user.id)}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedUsers([...selectedUsers, user.id])
+                                      } else {
+                                        setSelectedUsers(selectedUsers.filter((id) => id !== user.id))
+                                      }
+                                    }}
+                                    className="rounded"
+                                  />
+                                </td>
+                                <td className="py-4">
+                                  <div className="flex items-center space-x-3">
+                                    <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center">
+                                      <span className="text-gray-600 font-medium text-sm">
+                                        {user.first_name.charAt(0)}
+                                        {user.last_name.charAt(0)}
+                                      </span>
+                                    </div>
+                                    <div>
+                                      <p className="font-medium">
+                                        {user.first_name} {user.last_name}
+                                      </p>
+                                      <p className="text-sm text-gray-600">{user.email}</p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-4">
+                                  <Badge variant={getRoleBadgeVariant(user.role)}>
+                                    {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+                                  </Badge>
+                                </td>
+                                <td className="py-4">
+                                  <div className="flex flex-col gap-1">
+                                    {getStatusBadge(user)}
+                                    {user.hasAllLocationAccess && (
+                                      <Badge variant="outline" className="text-blue-600 border-blue-600 text-xs">
+                                        All Locations
+                                      </Badge>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-4">
+                                  <div className="text-sm">
+                                    {user.hasAllLocationAccess ? (
+                                      <span className="text-blue-600 font-medium">All Locations</span>
+                                    ) : user.assignedLocations.length > 0 ? (
+                                      <div className="space-y-1">
+                                        {user.assignedLocations.slice(0, 2).map((loc) => (
+                                          <div key={loc.id} className="text-xs">
+                                            {loc.name}
+                                          </div>
+                                        ))}
+                                        {user.assignedLocations.length > 2 && (
+                                          <div className="text-xs text-gray-500">
+                                            +{user.assignedLocations.length - 2} more
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span className="text-gray-500">None</span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-4">
+                                  <div className="text-sm text-gray-600">
+                                    {user.lastSignIn ? new Date(user.lastSignIn).toLocaleDateString() : "Never"}
+                                  </div>
+                                </td>
+                                <td className="py-4">
+                                  <div className="flex items-center space-x-2">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => {
+                                        setSelectedUser(user)
+                                        setShowActivityDialog(true)
+                                      }}
+                                    >
+                                      <Activity className="h-4 w-4" />
+                                    </Button>
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          disabled={actionLoading === user.id}
+                                          className="h-8 w-8 p-0"
+                                        >
+                                          <MoreHorizontal className="h-4 w-4" />
+                                        </Button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="end">
+                                        <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                        <DropdownMenuItem
+                                          onClick={() => {
+                                            setSelectedUser(user)
+                                            setShowEditDialog(true)
+                                          }}
+                                        >
+                                          <Edit className="h-4 w-4 mr-2" />
+                                          Edit User
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => handleResetPassword(user)}>
+                                          <Key className="h-4 w-4 mr-2" />
+                                          Reset Password
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem onClick={() => handleToggleUserStatus(user)}>
+                                          {user.isActive ? (
+                                            <>
+                                              <UserX className="h-4 w-4 mr-2" />
+                                              Deactivate
+                                            </>
+                                          ) : (
+                                            <>
+                                              <UserCheck className="h-4 w-4 mr-2" />
+                                              Activate
+                                            </>
+                                          )}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                          onClick={() => handleDeleteUser(user)}
+                                          className="text-red-600 focus:text-red-600"
+                                        >
+                                          <Trash2 className="h-4 w-4 mr-2" />
+                                          Delete User
+                                        </DropdownMenuItem>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Mobile Card View */}
+                    <div className="lg:hidden space-y-3 p-3">
+                      {filteredUsers.map((user) => (
+                        <Card key={user.id} className="p-4">
+                          <div className="flex items-start justify-between mb-3">
+                            <div className="flex items-center space-x-3">
+                              <input
+                                type="checkbox"
+                                checked={selectedUsers.includes(user.id)}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedUsers([...selectedUsers, user.id])
+                                  } else {
+                                    setSelectedUsers(selectedUsers.filter((id) => id !== user.id))
+                                  }
+                                }}
+                                className="rounded mt-1"
+                              />
+                              <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center">
+                                <span className="text-gray-600 font-medium text-sm">
+                                  {user.first_name.charAt(0)}
+                                  {user.last_name.charAt(0)}
+                                </span>
+                              </div>
+                              <div>
+                                <p className="font-medium text-sm">
+                                  {user.first_name} {user.last_name}
+                                </p>
+                                <p className="text-xs text-gray-600">{user.email}</p>
+                              </div>
+                            </div>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={actionLoading === user.id}
+                                  className="h-8 w-8 p-0"
+                                >
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setSelectedUser(user)
+                                    setShowEditDialog(true)
+                                  }}
+                                >
+                                  <Edit className="h-4 w-4 mr-2" />
+                                  Edit User
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleResetPassword(user)}>
+                                  <Key className="h-4 w-4 mr-2" />
+                                  Reset Password
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => handleToggleUserStatus(user)}>
+                                  {user.isActive ? (
+                                    <>
+                                      <UserX className="h-4 w-4 mr-2" />
+                                      Deactivate
+                                    </>
+                                  ) : (
+                                    <>
+                                      <UserCheck className="h-4 w-4 mr-2" />
+                                      Activate
+                                    </>
+                                  )}
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  onClick={() => handleDeleteUser(user)}
+                                  className="text-red-600 focus:text-red-600"
+                                >
+                                  <Trash2 className="h-4 w-4 mr-2" />
+                                  Delete User
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
-                          <div>
-                            <div className="flex items-center space-x-2">
-                              <p className="font-medium">
-                                {user.first_name} {user.last_name}
-                              </p>
-                              <Badge variant={getRoleBadgeVariant(user.role)}>
+
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap gap-2">
+                              <Badge variant={getRoleBadgeVariant(user.role)} className="text-xs">
                                 {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
                               </Badge>
                               {getStatusBadge(user)}
                               {user.hasAllLocationAccess && (
-                                <Badge variant="outline" className="text-blue-600 border-blue-600">
+                                <Badge variant="outline" className="text-blue-600 border-blue-600 text-xs">
                                   All Locations
                                 </Badge>
                               )}
                               {!user.hasAllLocationAccess && user.locationCount > 1 && (
-                                <Badge variant="outline">{user.locationCount} locations</Badge>
+                                <Badge variant="outline" className="text-xs">
+                                  {user.locationCount} locations
+                                </Badge>
                               )}
                             </div>
-                            <div className="flex items-center space-x-4 text-sm text-gray-600 mt-1">
-                              <div className="flex items-center space-x-1">
-                                <Mail className="h-3 w-3" />
-                                <span>{user.email}</span>
-                              </div>
+
+                            <div className="text-xs text-gray-600 space-y-1">
                               <div className="flex items-center space-x-1">
                                 <MapPin className="h-3 w-3" />
                                 <span>
                                   {user.hasAllLocationAccess ? (
                                     <span className="text-blue-600 font-medium">All Locations Access</span>
                                   ) : user.assignedLocations.length > 0 ? (
-                                    user.assignedLocations.map((loc) => loc.name).join(", ")
+                                    user.assignedLocations
+                                      .slice(0, 2)
+                                      .map((loc) => loc.name)
+                                      .join(", ") +
+                                    (user.assignedLocations.length > 2
+                                      ? ` +${user.assignedLocations.length - 2} more`
+                                      : "")
                                   ) : (
                                     <span className="text-gray-500">No locations assigned</span>
                                   )}
@@ -565,82 +864,37 @@ export default function UsersPage() {
                                 </div>
                               )}
                             </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center space-x-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setSelectedUser(user)
-                              setShowActivityDialog(true)
-                            }}
-                          >
-                            <Activity className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setSelectedUser(user)
-                              setShowStatsDialog(true)
-                            }}
-                          >
-                            <BarChart3 className="h-4 w-4" />
-                          </Button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
+
+                            <div className="flex gap-2 pt-2">
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                disabled={actionLoading === user.id}
-                                className="h-8 w-8 p-0"
-                              >
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                              <DropdownMenuItem
                                 onClick={() => {
                                   setSelectedUser(user)
-                                  setShowEditDialog(true)
+                                  setShowActivityDialog(true)
                                 }}
+                                className="flex-1 text-xs"
                               >
-                                <Edit className="h-4 w-4 mr-2" />
-                                Edit User
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleResetPassword(user)}>
-                                <Key className="h-4 w-4 mr-2" />
-                                Reset Password
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onClick={() => handleToggleUserStatus(user)}>
-                                {user.isActive ? (
-                                  <>
-                                    <UserX className="h-4 w-4 mr-2" />
-                                    Deactivate
-                                  </>
-                                ) : (
-                                  <>
-                                    <UserCheck className="h-4 w-4 mr-2" />
-                                    Activate
-                                  </>
-                                )}
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                onClick={() => handleDeleteUser(user)}
-                                className="text-red-600 focus:text-red-600"
+                                <Activity className="h-3 w-3 mr-1" />
+                                Activity
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setSelectedUser(user)
+                                  setShowStatsDialog(true)
+                                }}
+                                className="flex-1 text-xs"
                               >
-                                <Trash2 className="h-4 w-4 mr-2" />
-                                Delete User
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </div>
-                    ))}
+                                <BarChart3 className="h-3 w-3 mr-1" />
+                                Stats
+                              </Button>
+                            </div>
+                          </div>
+                        </Card>
+                      ))}
+                    </div>
                   </div>
                 )}
               </CardContent>
@@ -666,7 +920,7 @@ export default function UsersPage() {
 
         {/* Dialogs */}
         <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
-          <DialogContent className="max-w-md">
+          <DialogContent className="w-[95vw] max-w-md mx-auto">
             <DialogHeader>
               <DialogTitle>Edit User</DialogTitle>
               <DialogDescription>Update user information and permissions</DialogDescription>

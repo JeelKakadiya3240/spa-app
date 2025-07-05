@@ -4,21 +4,26 @@ import { useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Progress } from "@/components/ui/progress"
 import {
-  BarChart3,
-  TrendingUp,
   Users,
   Calendar,
   DollarSign,
+  TrendingUp,
   Clock,
-  UserCheck,
-  ArrowRight,
-  Activity,
   MapPin,
+  Activity,
+  AlertCircle,
+  CheckCircle,
+  Plus,
+  ArrowRight,
+  BarChart3,
+  PieChart,
+  Filter,
+  Download,
 } from "lucide-react"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { getCurrentUserWithProfile } from "@/lib/user"
-import Link from "next/link"
 
 export default function DashboardPage() {
   const [user, setUser] = useState<any>(null)
@@ -32,7 +37,7 @@ export default function DashboardPage() {
   const loadUserData = async () => {
     try {
       const result = await getCurrentUserWithProfile()
-      if (result) {
+      if (result && result.profile) {
         setUser(result.profile)
         setCurrentLocation(result.currentLocation)
       }
@@ -44,13 +49,11 @@ export default function DashboardPage() {
   }
 
   // Sample data - replace with real API calls
-  const stats = {
-    todayAppointments: 12,
-    weeklyRevenue: 8450,
-    activeClients: 156,
-    completionRate: 94,
-    pendingAppointments: 3,
-    newClients: 8,
+  const todayStats = {
+    appointments: 12,
+    revenue: 2450,
+    newClients: 3,
+    completionRate: 92,
   }
 
   const recentAppointments = [
@@ -58,7 +61,7 @@ export default function DashboardPage() {
       id: 1,
       client: "Sarah Johnson",
       treatment: "Facial Treatment",
-      time: "2:00 PM",
+      time: "10:00 AM",
       status: "confirmed",
       duration: "60 min",
     },
@@ -66,56 +69,86 @@ export default function DashboardPage() {
       id: 2,
       client: "Michael Brown",
       treatment: "Consultation",
-      time: "3:30 PM",
-      status: "pending",
+      time: "11:30 AM",
+      status: "in-progress",
       duration: "30 min",
     },
     {
       id: 3,
       client: "Emma Davis",
       treatment: "Laser Treatment",
-      time: "4:00 PM",
-      status: "confirmed",
+      time: "2:00 PM",
+      status: "pending",
       duration: "45 min",
+    },
+    {
+      id: 4,
+      client: "James Wilson",
+      treatment: "Chemical Peel",
+      time: "3:30 PM",
+      status: "confirmed",
+      duration: "90 min",
     },
   ]
 
-  const quickActions = [
+  const recentActivity = [
     {
-      title: "New First Visit",
-      description: "Start intake form",
-      href: "/first-visit",
-      icon: UserCheck,
-      color: "bg-blue-500",
-    },
-    {
-      title: "Schedule Appointment",
-      description: "Book new appointment",
-      href: "/appointments",
+      id: 1,
+      type: "appointment",
+      message: "New appointment scheduled with Sarah Johnson",
+      time: "2 minutes ago",
       icon: Calendar,
-      color: "bg-green-500",
     },
     {
-      title: "Add Client",
-      description: "Register new client",
-      href: "/clients",
-      icon: Users,
-      color: "bg-purple-500",
+      id: 2,
+      type: "client",
+      message: "Michael Brown completed treatment",
+      time: "15 minutes ago",
+      icon: CheckCircle,
     },
     {
-      title: "View Reports",
-      description: "Analytics & insights",
-      href: "/reports",
-      icon: BarChart3,
-      color: "bg-orange-500",
+      id: 3,
+      type: "payment",
+      message: "Payment received from Emma Davis - $200",
+      time: "1 hour ago",
+      icon: DollarSign,
+    },
+    {
+      id: 4,
+      type: "alert",
+      message: "Low inventory alert: LED masks",
+      time: "2 hours ago",
+      icon: AlertCircle,
     },
   ]
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case "confirmed":
+        return <Badge className="text-xs bg-green-100 text-green-800 border-green-200">Confirmed</Badge>
+      case "pending":
+        return <Badge className="text-xs bg-yellow-100 text-yellow-800 border-yellow-200">Pending</Badge>
+      case "in-progress":
+        return <Badge className="text-xs bg-blue-100 text-blue-800 border-blue-200">In Progress</Badge>
+      case "completed":
+        return <Badge className="text-xs bg-gray-100 text-gray-800 border-gray-200">Completed</Badge>
+      default:
+        return (
+          <Badge variant="secondary" className="text-xs">
+            {status}
+          </Badge>
+        )
+    }
+  }
 
   if (loading) {
     return (
       <DashboardLayout currentPath="/dashboard">
-        <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        <div className="flex items-center justify-center min-h-[400px]">
+          <div className="text-center space-y-4">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+            <p className="text-gray-600">Loading dashboard...</p>
+          </div>
         </div>
       </DashboardLayout>
     )
@@ -123,269 +156,328 @@ export default function DashboardPage() {
 
   return (
     <DashboardLayout currentPath="/dashboard">
-      <div className="space-responsive animate-fade-in">
+      <div className="space-y-4 md:space-y-6 lg:space-y-8">
         {/* Welcome Header */}
-        <div className="mb-6 md:mb-8">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-responsive-xl font-bold text-gray-900">
-                Welcome back, {user?.first_name || "User"}!
-              </h1>
-              <p className="text-responsive-sm text-gray-600 mt-1">
-                Here's what's happening at {currentLocation?.name || "your spa"} today
-              </p>
-            </div>
-            <div className="flex items-center gap-2 text-sm text-gray-500">
-              <Activity className="h-4 w-4" />
-              <span>Last updated: {new Date().toLocaleTimeString()}</span>
-            </div>
+        <div className="space-y-2">
+          <h1 className="text-xl font-bold text-gray-900 md:text-2xl lg:text-3xl">
+            Welcome back{user?.first_name ? `, ${user.first_name}` : ""}!
+          </h1>
+          <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-4">
+            <p className="text-sm text-gray-600 md:text-base">
+              Here's what's happening at {currentLocation?.name || "your location"} today
+            </p>
+            {currentLocation && (
+              <div className="flex items-center gap-1 text-xs text-gray-500 md:text-sm">
+                <MapPin className="h-3 w-3 md:h-4 md:w-4" />
+                <span>{currentLocation.city}</span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Key Metrics */}
-        <div className="grid-responsive-4 gap-responsive mb-6 md:mb-8">
-          <Card className="animate-slide-up">
-            <CardContent className="card-responsive">
+        {/* Key Metrics - Responsive Grid */}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4 lg:gap-6">
+          <Card className="hover:shadow-md transition-shadow">
+            <CardContent className="p-4 md:p-6">
               <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-responsive-xs font-medium text-gray-600">Today's Appointments</p>
-                  <p className="text-responsive-lg font-bold text-gray-900">{stats.todayAppointments}</p>
-                  <p className="text-xs text-green-600 flex items-center mt-1">
-                    <TrendingUp className="h-3 w-3 mr-1" />
-                    +12% from yesterday
-                  </p>
+                <div className="space-y-1">
+                  <p className="text-xs text-gray-600 md:text-sm">Today's Appointments</p>
+                  <p className="text-lg font-bold text-gray-900 md:text-2xl lg:text-3xl">{todayStats.appointments}</p>
                 </div>
-                <div className="p-3 bg-blue-100 rounded-full">
-                  <Calendar className="h-5 w-5 md:h-6 md:w-6 text-blue-600" />
+                <div className="p-2 bg-blue-100 rounded-lg md:p-3">
+                  <Calendar className="h-4 w-4 text-blue-600 md:h-5 md:w-5 lg:h-6 lg:w-6" />
                 </div>
+              </div>
+              <div className="mt-2 flex items-center gap-1 text-xs text-green-600 md:text-sm">
+                <TrendingUp className="h-3 w-3" />
+                <span>+12% from yesterday</span>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="animate-slide-up" style={{ animationDelay: "0.1s" }}>
-            <CardContent className="card-responsive">
+          <Card className="hover:shadow-md transition-shadow">
+            <CardContent className="p-4 md:p-6">
               <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-responsive-xs font-medium text-gray-600">Weekly Revenue</p>
-                  <p className="text-responsive-lg font-bold text-gray-900">${stats.weeklyRevenue.toLocaleString()}</p>
-                  <p className="text-xs text-green-600 flex items-center mt-1">
-                    <TrendingUp className="h-3 w-3 mr-1" />
-                    +8% from last week
+                <div className="space-y-1">
+                  <p className="text-xs text-gray-600 md:text-sm">Revenue</p>
+                  <p className="text-lg font-bold text-gray-900 md:text-2xl lg:text-3xl">
+                    ${todayStats.revenue.toLocaleString()}
                   </p>
                 </div>
-                <div className="p-3 bg-green-100 rounded-full">
-                  <DollarSign className="h-5 w-5 md:h-6 md:w-6 text-green-600" />
+                <div className="p-2 bg-green-100 rounded-lg md:p-3">
+                  <DollarSign className="h-4 w-4 text-green-600 md:h-5 md:w-5 lg:h-6 lg:w-6" />
                 </div>
+              </div>
+              <div className="mt-2 flex items-center gap-1 text-xs text-green-600 md:text-sm">
+                <TrendingUp className="h-3 w-3" />
+                <span>+8% from yesterday</span>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="animate-slide-up" style={{ animationDelay: "0.2s" }}>
-            <CardContent className="card-responsive">
+          <Card className="hover:shadow-md transition-shadow">
+            <CardContent className="p-4 md:p-6">
               <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-responsive-xs font-medium text-gray-600">Active Clients</p>
-                  <p className="text-responsive-lg font-bold text-gray-900">{stats.activeClients}</p>
-                  <p className="text-xs text-blue-600 flex items-center mt-1">
-                    <Users className="h-3 w-3 mr-1" />
-                    {stats.newClients} new this week
-                  </p>
+                <div className="space-y-1">
+                  <p className="text-xs text-gray-600 md:text-sm">New Clients</p>
+                  <p className="text-lg font-bold text-gray-900 md:text-2xl lg:text-3xl">{todayStats.newClients}</p>
                 </div>
-                <div className="p-3 bg-purple-100 rounded-full">
-                  <Users className="h-5 w-5 md:h-6 md:w-6 text-purple-600" />
+                <div className="p-2 bg-purple-100 rounded-lg md:p-3">
+                  <Users className="h-4 w-4 text-purple-600 md:h-5 md:w-5 lg:h-6 lg:w-6" />
                 </div>
+              </div>
+              <div className="mt-2 flex items-center gap-1 text-xs text-green-600 md:text-sm">
+                <TrendingUp className="h-3 w-3" />
+                <span>+25% from yesterday</span>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="animate-slide-up" style={{ animationDelay: "0.3s" }}>
-            <CardContent className="card-responsive">
+          <Card className="hover:shadow-md transition-shadow">
+            <CardContent className="p-4 md:p-6">
               <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-responsive-xs font-medium text-gray-600">Completion Rate</p>
-                  <p className="text-responsive-lg font-bold text-gray-900">{stats.completionRate}%</p>
-                  <p className="text-xs text-green-600 flex items-center mt-1">
-                    <TrendingUp className="h-3 w-3 mr-1" />
-                    Excellent performance
+                <div className="space-y-1">
+                  <p className="text-xs text-gray-600 md:text-sm">Completion Rate</p>
+                  <p className="text-lg font-bold text-gray-900 md:text-2xl lg:text-3xl">
+                    {todayStats.completionRate}%
                   </p>
                 </div>
-                <div className="p-3 bg-orange-100 rounded-full">
-                  <BarChart3 className="h-5 w-5 md:h-6 md:w-6 text-orange-600" />
+                <div className="p-2 bg-orange-100 rounded-lg md:p-3">
+                  <Activity className="h-4 w-4 text-orange-600 md:h-5 md:w-5 lg:h-6 lg:w-6" />
                 </div>
+              </div>
+              <div className="mt-2">
+                <Progress value={todayStats.completionRate} className="h-1.5 md:h-2" />
               </div>
             </CardContent>
           </Card>
         </div>
 
-        {/* Quick Actions */}
-        <div className="mb-6 md:mb-8">
-          <h2 className="text-responsive-base font-semibold text-gray-900 mb-4">Quick Actions</h2>
-          <div className="grid-responsive-4 gap-responsive">
-            {quickActions.map((action, index) => (
-              <Link key={action.title} href={action.href}>
-                <Card className="hover:shadow-md transition-all duration-200 touch-manipulation animate-scale-in cursor-pointer group">
-                  <CardContent className="card-responsive">
-                    <div className="flex items-center space-x-3">
-                      <div
-                        className={`p-2 md:p-3 ${action.color} rounded-lg group-hover:scale-110 transition-transform`}
-                      >
-                        <action.icon className="h-4 w-4 md:h-5 md:w-5 text-white" />
+        {/* Quick Actions - Mobile Optimized */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base md:text-lg">Quick Actions</CardTitle>
+            <CardDescription className="text-sm">Common tasks and shortcuts</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
+              <Button
+                variant="outline"
+                className="h-auto p-4 flex-col gap-2 touch-target hover:bg-blue-50 hover:border-blue-200 bg-transparent"
+              >
+                <Plus className="h-5 w-5 text-blue-600" />
+                <span className="text-xs font-medium">New Appointment</span>
+              </Button>
+              <Button
+                variant="outline"
+                className="h-auto p-4 flex-col gap-2 touch-target hover:bg-green-50 hover:border-green-200 bg-transparent"
+              >
+                <Users className="h-5 w-5 text-green-600" />
+                <span className="text-xs font-medium">Add Client</span>
+              </Button>
+              <Button
+                variant="outline"
+                className="h-auto p-4 flex-col gap-2 touch-target hover:bg-purple-50 hover:border-purple-200 bg-transparent"
+              >
+                <Calendar className="h-5 w-5 text-purple-600" />
+                <span className="text-xs font-medium">View Schedule</span>
+              </Button>
+              <Button
+                variant="outline"
+                className="h-auto p-4 flex-col gap-2 touch-target hover:bg-orange-50 hover:border-orange-200 bg-transparent"
+              >
+                <BarChart3 className="h-5 w-5 text-orange-600" />
+                <span className="text-xs font-medium">Reports</span>
+              </Button>
+              <Button
+                variant="outline"
+                className="h-auto p-4 flex-col gap-2 touch-target hover:bg-indigo-50 hover:border-indigo-200 bg-transparent"
+              >
+                <PieChart className="h-5 w-5 text-indigo-600" />
+                <span className="text-xs font-medium">Analytics</span>
+              </Button>
+              <Button
+                variant="outline"
+                className="h-auto p-4 flex-col gap-2 touch-target hover:bg-gray-50 hover:border-gray-200 bg-transparent"
+              >
+                <Download className="h-5 w-5 text-gray-600" />
+                <span className="text-xs font-medium">Export</span>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Main Content Grid - Responsive Layout */}
+        <div className="grid gap-4 md:gap-6 lg:grid-cols-3 lg:gap-8">
+          {/* Today's Schedule - Takes full width on mobile, 2/3 on desktop */}
+          <div className="lg:col-span-2">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-3">
+                <div>
+                  <CardTitle className="text-base md:text-lg">Today's Schedule</CardTitle>
+                  <CardDescription className="text-sm">Upcoming appointments</CardDescription>
+                </div>
+                <Button variant="outline" size="sm" className="touch-target bg-transparent">
+                  <ArrowRight className="h-4 w-4" />
+                  <span className="hidden md:inline ml-2">View All</span>
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {/* Mobile Timeline Layout */}
+                <div className="space-y-3 md:hidden">
+                  {recentAppointments.map((appointment) => (
+                    <div key={appointment.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                      <div className="flex-shrink-0">
+                        <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-responsive-xs font-medium text-gray-900 truncate">{action.title}</p>
-                        <p className="text-xs text-gray-500 truncate">{action.description}</p>
-                      </div>
-                      <ArrowRight className="h-4 w-4 text-gray-400 group-hover:text-gray-600 transition-colors" />
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        {/* Main Content Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-responsive">
-          {/* Today's Schedule */}
-          <div className="lg:col-span-2">
-            <Card className="animate-slide-up">
-              <CardHeader className="card-responsive pb-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <CardTitle className="text-responsive-base flex items-center gap-2">
-                      <Clock className="h-4 w-4 md:h-5 md:w-5" />
-                      Today's Schedule
-                    </CardTitle>
-                    <CardDescription className="text-responsive-xs">Upcoming appointments for today</CardDescription>
-                  </div>
-                  <Link href="/appointments">
-                    <Button variant="outline" size="sm" className="touch-target bg-transparent">
-                      View All
-                      <ArrowRight className="h-4 w-4 ml-2" />
-                    </Button>
-                  </Link>
-                </div>
-              </CardHeader>
-              <CardContent className="px-4 md:px-6 pb-4 md:pb-6">
-                <div className="space-y-3 md:space-y-4">
-                  {recentAppointments.map((appointment, index) => (
-                    <div
-                      key={appointment.id}
-                      className="flex items-center justify-between p-3 md:p-4 border rounded-lg hover:bg-gray-50 transition-colors touch-manipulation"
-                    >
-                      <div className="flex items-center space-x-3 md:space-x-4 flex-1 min-w-0">
-                        <div className="flex flex-col items-center">
-                          <Clock className="h-4 w-4 text-gray-500" />
-                          <span className="text-xs font-medium mt-1">{appointment.time}</span>
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="font-medium text-sm truncate">{appointment.client}</p>
+                          {getStatusBadge(appointment.status)}
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-responsive-xs font-medium text-gray-900 truncate">{appointment.client}</p>
-                          <p className="text-xs text-gray-600 truncate">{appointment.treatment}</p>
-                          <p className="text-xs text-gray-500">{appointment.duration}</p>
+                        <p className="text-xs text-gray-600">{appointment.treatment}</p>
+                        <div className="flex items-center gap-2 mt-1 text-xs text-gray-500">
+                          <Clock className="h-3 w-3" />
+                          <span>{appointment.time}</span>
+                          <span>•</span>
+                          <span>{appointment.duration}</span>
                         </div>
-                      </div>
-                      <div className="flex items-center space-x-2 shrink-0">
-                        <Badge
-                          variant={appointment.status === "confirmed" ? "default" : "secondary"}
-                          className="text-xs"
-                        >
-                          {appointment.status}
-                        </Badge>
                       </div>
                     </div>
                   ))}
                 </div>
+
+                {/* Desktop Table Layout */}
+                <div className="hidden md:block">
+                  <div className="space-y-3">
+                    {recentAppointments.map((appointment) => (
+                      <div
+                        key={appointment.id}
+                        className="flex items-center justify-between p-3 hover:bg-gray-50 rounded-lg transition-colors"
+                      >
+                        <div className="flex items-center gap-4">
+                          <div className="flex items-center gap-2 text-sm font-medium min-w-[80px]">
+                            <Clock className="h-4 w-4 text-gray-400" />
+                            {appointment.time}
+                          </div>
+                          <div>
+                            <p className="font-medium text-sm">{appointment.client}</p>
+                            <p className="text-xs text-gray-600">
+                              {appointment.treatment} • {appointment.duration}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          {getStatusBadge(appointment.status)}
+                          <Button variant="ghost" size="sm" className="touch-target">
+                            <ArrowRight className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
                 {recentAppointments.length === 0 && (
                   <div className="text-center py-8">
                     <Calendar className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                    <p className="text-gray-500">No appointments scheduled for today</p>
+                    <p className="text-gray-500">No appointments scheduled</p>
+                    <p className="text-sm text-gray-400 mt-1">Your schedule is clear for today</p>
                   </div>
                 )}
               </CardContent>
             </Card>
           </div>
 
-          {/* Right Sidebar */}
-          <div className="space-y-4 md:space-y-6">
-            {/* Pending Actions */}
-            <Card className="animate-slide-up" style={{ animationDelay: "0.4s" }}>
-              <CardHeader className="card-responsive pb-3">
-                <CardTitle className="text-responsive-sm flex items-center gap-2">
-                  <Activity className="h-4 w-4" />
-                  Pending Actions
-                </CardTitle>
+          {/* Activity Feed - Sidebar on desktop, full width on mobile */}
+          <div>
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base md:text-lg">Recent Activity</CardTitle>
+                <CardDescription className="text-sm">Latest updates and notifications</CardDescription>
               </CardHeader>
-              <CardContent className="px-4 md:px-6 pb-4 md:pb-6">
+              <CardContent>
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-yellow-800">Pending Appointments</p>
-                      <p className="text-xs text-yellow-600">{stats.pendingAppointments} need confirmation</p>
-                    </div>
-                    <Badge variant="secondary" className="bg-yellow-100 text-yellow-800">
-                      {stats.pendingAppointments}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-blue-800">New Clients</p>
-                      <p className="text-xs text-blue-600">This week's new registrations</p>
-                    </div>
-                    <Badge variant="secondary" className="bg-blue-100 text-blue-800">
-                      {stats.newClients}
-                    </Badge>
-                  </div>
+                  {recentActivity.map((activity) => {
+                    const Icon = activity.icon
+                    return (
+                      <div
+                        key={activity.id}
+                        className="flex items-start gap-3 p-2 hover:bg-gray-50 rounded-lg transition-colors"
+                      >
+                        <div className="flex-shrink-0 p-1.5 bg-gray-100 rounded-lg">
+                          <Icon className="h-3 w-3 text-gray-600" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs text-gray-900 leading-relaxed">{activity.message}</p>
+                          <p className="text-xs text-gray-500 mt-1">{activity.time}</p>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
-              </CardContent>
-            </Card>
 
-            {/* Location Info */}
-            {currentLocation && (
-              <Card className="animate-slide-up" style={{ animationDelay: "0.5s" }}>
-                <CardHeader className="card-responsive pb-3">
-                  <CardTitle className="text-responsive-sm flex items-center gap-2">
-                    <MapPin className="h-4 w-4" />
-                    Current Location
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="px-4 md:px-6 pb-4 md:pb-6">
-                  <div className="space-y-2">
-                    <p className="font-medium text-gray-900">{currentLocation.name}</p>
-                    {currentLocation.city && <p className="text-sm text-gray-600">{currentLocation.city}</p>}
-                    <p className="text-xs text-gray-500">Timezone: {currentLocation.timezone}</p>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Quick Stats */}
-            <Card className="animate-slide-up" style={{ animationDelay: "0.6s" }}>
-              <CardHeader className="card-responsive pb-3">
-                <CardTitle className="text-responsive-sm">This Week</CardTitle>
-              </CardHeader>
-              <CardContent className="px-4 md:px-6 pb-4 md:pb-6">
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600">Appointments</span>
-                    <span className="font-medium">47</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600">Revenue</span>
-                    <span className="font-medium">${stats.weeklyRevenue.toLocaleString()}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600">New Clients</span>
-                    <span className="font-medium">{stats.newClients}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600">Completion Rate</span>
-                    <span className="font-medium text-green-600">{stats.completionRate}%</span>
-                  </div>
-                </div>
+                <Button variant="outline" size="sm" className="w-full mt-4 touch-target bg-transparent">
+                  View All Activity
+                </Button>
               </CardContent>
             </Card>
           </div>
         </div>
+
+        {/* Performance Overview - Full Width */}
+        <Card>
+          <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <div>
+              <CardTitle className="text-base md:text-lg">Performance Overview</CardTitle>
+              <CardDescription className="text-sm">Weekly performance metrics</CardDescription>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="touch-target bg-transparent">
+                <Filter className="h-4 w-4 mr-2" />
+                Filter
+              </Button>
+              <Button variant="outline" size="sm" className="touch-target bg-transparent">
+                <Download className="h-4 w-4 mr-2" />
+                Export
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-6">
+              <div className="text-center p-4 bg-blue-50 rounded-lg">
+                <p className="text-2xl font-bold text-blue-600">156</p>
+                <p className="text-xs text-blue-700 mt-1">Total Appointments</p>
+                <p className="text-xs text-green-600 mt-1">+12%</p>
+              </div>
+              <div className="text-center p-4 bg-green-50 rounded-lg">
+                <p className="text-2xl font-bold text-green-600">$12.4K</p>
+                <p className="text-xs text-green-700 mt-1">Revenue</p>
+                <p className="text-xs text-green-600 mt-1">+8%</p>
+              </div>
+              <div className="text-center p-4 bg-purple-50 rounded-lg">
+                <p className="text-2xl font-bold text-purple-600">23</p>
+                <p className="text-xs text-purple-700 mt-1">New Clients</p>
+                <p className="text-xs text-green-600 mt-1">+15%</p>
+              </div>
+              <div className="text-center p-4 bg-orange-50 rounded-lg">
+                <p className="text-2xl font-bold text-orange-600">94%</p>
+                <p className="text-xs text-orange-700 mt-1">Satisfaction</p>
+                <p className="text-xs text-green-600 mt-1">+2%</p>
+              </div>
+              <div className="text-center p-4 bg-indigo-50 rounded-lg">
+                <p className="text-2xl font-bold text-indigo-600">87%</p>
+                <p className="text-xs text-indigo-700 mt-1">Retention Rate</p>
+                <p className="text-xs text-green-600 mt-1">+5%</p>
+              </div>
+              <div className="text-center p-4 bg-pink-50 rounded-lg">
+                <p className="text-2xl font-bold text-pink-600">4.8</p>
+                <p className="text-xs text-pink-700 mt-1">Avg Rating</p>
+                <p className="text-xs text-green-600 mt-1">+0.2</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </DashboardLayout>
   )
