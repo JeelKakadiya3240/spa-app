@@ -49,6 +49,9 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
     locationIds: user.assignedLocations.map((loc) => loc.id),
   })
 
+  const [hasRoleChanged, setHasRoleChanged] = useState(false)
+  const [originalRole, setOriginalRole] = useState(user.role)
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
@@ -147,7 +150,14 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
         <Label htmlFor="role">Role</Label>
         <Select
           value={formData.role}
-          onValueChange={(value: UserRole) => setFormData({ ...formData, role: value, locationIds: [] })}
+          onValueChange={(value: UserRole) => {
+            setHasRoleChanged(value !== originalRole)
+            setFormData({
+              ...formData,
+              role: value,
+              locationIds: value === "admin" || value === "office" ? [] : formData.locationIds,
+            })
+          }}
         >
           <SelectTrigger>
             <SelectValue />
@@ -160,6 +170,28 @@ export function EditUserForm({ user, locations, onSuccess }: EditUserFormProps) 
           </SelectContent>
         </Select>
       </div>
+
+      {hasRoleChanged &&
+        (formData.role === "admin" || formData.role === "office") &&
+        (originalRole === "aesthetician" || originalRole === "consultant") && (
+          <Alert>
+            <AlertDescription>
+              ⚠️ Changing role to {formData.role} will grant access to all locations and remove specific location
+              assignments.
+            </AlertDescription>
+          </Alert>
+        )}
+
+      {hasRoleChanged &&
+        (formData.role === "aesthetician" || formData.role === "consultant") &&
+        (originalRole === "admin" || originalRole === "office") && (
+          <Alert>
+            <AlertDescription>
+              ⚠️ Changing role to {formData.role} will remove all-location access. Please assign specific locations
+              below.
+            </AlertDescription>
+          </Alert>
+        )}
 
       {showLocationSelection && (
         <div className="space-y-3">

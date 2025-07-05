@@ -64,6 +64,7 @@ interface ExtendedUserProfile extends UserProfile {
   emailConfirmed: boolean
   assignedLocations: any[]
   locationCount: number
+  hasAllLocationAccess: boolean
 }
 
 export default function UsersPage() {
@@ -523,7 +524,12 @@ export default function UsersPage() {
                                 {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
                               </Badge>
                               {getStatusBadge(user)}
-                              {user.locationCount > 1 && (
+                              {user.hasAllLocationAccess && (
+                                <Badge variant="outline" className="text-blue-600 border-blue-600">
+                                  All Locations
+                                </Badge>
+                              )}
+                              {!user.hasAllLocationAccess && user.locationCount > 1 && (
                                 <Badge variant="outline">{user.locationCount} locations</Badge>
                               )}
                             </div>
@@ -532,12 +538,18 @@ export default function UsersPage() {
                                 <Mail className="h-3 w-3" />
                                 <span>{user.email}</span>
                               </div>
-                              {user.assignedLocations.length > 0 && (
-                                <div className="flex items-center space-x-1">
-                                  <MapPin className="h-3 w-3" />
-                                  <span>{user.assignedLocations.map((loc) => loc.name).join(", ")}</span>
-                                </div>
-                              )}
+                              <div className="flex items-center space-x-1">
+                                <MapPin className="h-3 w-3" />
+                                <span>
+                                  {user.hasAllLocationAccess ? (
+                                    <span className="text-blue-600 font-medium">All Locations Access</span>
+                                  ) : user.assignedLocations.length > 0 ? (
+                                    user.assignedLocations.map((loc) => loc.name).join(", ")
+                                  ) : (
+                                    <span className="text-gray-500">No locations assigned</span>
+                                  )}
+                                </span>
+                              </div>
                               {user.lastSignIn && (
                                 <div className="flex items-center space-x-1">
                                   <Calendar className="h-3 w-3" />

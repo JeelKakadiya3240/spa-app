@@ -98,7 +98,7 @@ export async function getAllUsers() {
     // Get user profiles with explicit location assignments
     const { data: profiles, error: profileError } = await supabaseAdmin
       .from("user_profiles")
-      .select("*")
+      .select("*, view_all_locations")
       .order("created_at", { ascending: false })
 
     if (profileError) {
@@ -130,13 +130,28 @@ export async function getAllUsers() {
       const userAssignments = assignments?.filter((a) => a.user_id === profile.id) || []
       const assignedLocations = userAssignments.map((a) => a.locations).filter(Boolean)
 
+      // Determine effective location access
+      let effectiveLocations = assignedLocations
+      let locationAccess = "limited"
+
+      // TODO: Fetch all locations
+      const locations: any[] = []
+
+      if (profile.role === "admin" || profile.role === "office" || profile.view_all_locations) {
+        // Admin/office users have access to all locations
+        effectiveLocations = locations || [] // You'll need to fetch all locations too
+        locationAccess = "all"
+      }
+
       return {
         ...profile,
         isActive: authUser ? !authUser.banned_until : false,
         lastSignIn: authUser?.last_sign_in_at || null,
         emailConfirmed: authUser?.email_confirmed_at ? true : false,
-        assignedLocations,
-        locationCount: assignedLocations.length,
+        assignedLocations: effectiveLocations,
+        locationCount: effectiveLocations.length,
+        locationAccess,
+        hasAllLocationAccess: locationAccess === "all",
       }
     })
 
@@ -197,48 +212,82 @@ export async function updateUserProfile(userData: UpdateUserData) {
       }
     }
 
-    // Handle location assignments for aesthetician and consultant
-    if (
-      locationIds !== undefined &&
-      (updateData.role === "aesthetician" ||
-        updateData.role === "consultant" ||
-        profileUpdates.role === "aesthetician" ||
-        profileUpdates.role === "consultant")
-    ) {
-      // Remove existing assignments
-      await supabaseAdmin.from("user_location_assignments").delete().eq("user_id", id)
+    // Handle location assignments based on role changes
+    if (locationIds !== undefined || updateData.role) {
+      const newRole = updateData.role || profileUpdates.role
 
-      // Add new assignments
-      if (locationIds.length > 0) {
-        const locationAssignments = locationIds.map((locationId) => ({
-          user_id: id,
-          location_id: locationId,
-          assigned_by: null,
-        }))
+      // If user is becoming admin/office OR locationIds is explicitly provided
+      if (newRole === "admin" || newRole === "office") {
+        // Remove all existing location assignments for admin/office users
+        await supabaseAdmin.from("user_location_assignments").delete().eq("user_id", id)
 
-        const { error: assignmentError } = await supabaseAdmin
-          .from("user_location_assignments")
-          .insert(locationAssignments)
-
-        if (assignmentError) {
-          return { error: `Location assignment failed: ${assignmentError.message}` }
-        }
-
-        // Update current location if user doesn't have one or it's not in new assignments
-        const { data: currentUser } = await supabaseAdmin
+        // Set view_all_locations to true and clear current_location_id
+        await supabaseAdmin
           .from("user_profiles")
-          .select("current_location_id")
+          .update({
+            view_all_locations: true,
+            current_location_id: null,
+          })
           .eq("id", id)
-          .single()
 
-        if (!currentUser?.current_location_id || !locationIds.includes(currentUser.current_location_id)) {
-          await supabaseAdmin.from("user_profiles").update({ current_location_id: locationIds[0] }).eq("id", id)
+        await logUserActivity(
+          id,
+          null,
+          "role_updated",
+          `User role changed to ${newRole} - granted all locations access`,
+        )
+      } else if (newRole === "aesthetician" || newRole === "consultant") {
+        // Handle location assignments for staff users
+
+        // Remove existing assignments first
+        await supabaseAdmin.from("user_location_assignments").delete().eq("user_id", id)
+
+        // Set view_all_locations to false
+        await supabaseAdmin
+          .from("user_profiles")
+          .update({
+            view_all_locations: false,
+          })
+          .eq("id", id)
+
+        // Add new assignments if provided
+        if (locationIds && locationIds.length > 0) {
+          const locationAssignments = locationIds.map((locationId) => ({
+            user_id: id,
+            location_id: locationId,
+            assigned_by: null,
+          }))
+
+          const { error: assignmentError } = await supabaseAdmin
+            .from("user_location_assignments")
+            .insert(locationAssignments)
+
+          if (assignmentError) {
+            return { error: `Location assignment failed: ${assignmentError.message}` }
+          }
+
+          // Update current location if user doesn't have one or it's not in new assignments
+          const { data: currentUser } = await supabaseAdmin
+            .from("user_profiles")
+            .select("current_location_id")
+            .eq("id", id)
+            .single()
+
+          if (!currentUser?.current_location_id || !locationIds.includes(currentUser.current_location_id)) {
+            await supabaseAdmin.from("user_profiles").update({ current_location_id: locationIds[0] }).eq("id", id)
+          }
+
+          await logUserActivity(
+            id,
+            locationIds[0],
+            "locations_updated",
+            `Assigned to ${locationIds.length} location(s)`,
+          )
+        } else {
+          // Clear current location if no assignments
+          await supabaseAdmin.from("user_profiles").update({ current_location_id: null }).eq("id", id)
+          await logUserActivity(id, null, "locations_cleared", "All location assignments removed")
         }
-
-        await logUserActivity(id, locationIds[0], "locations_updated", `Assigned to ${locationIds.length} location(s)`)
-      } else {
-        // Clear current location if no assignments
-        await supabaseAdmin.from("user_profiles").update({ current_location_id: null }).eq("id", id)
       }
     }
 
