@@ -1,359 +1,225 @@
 "use client"
 
-import type React from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { cn } from "@/lib/utils"
-import { useState } from "react"
 import { Button } from "@/components/ui/button"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Badge } from "@/components/ui/badge"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
-  Users,
-  Calendar,
-  FileText,
-  Settings,
-  BarChart3,
-  UserCheck,
-  Clock,
-  Stethoscope,
-  BookOpen,
-  LogOut,
   Menu,
   Home,
-  ChevronRight,
+  Calendar,
+  Users,
   MapPin,
-  Scissors,
+  FileText,
+  BarChart3,
+  Settings,
   UserPlus,
+  ChevronDown,
+  ChevronRight,
+  LogOut,
+  Building2,
 } from "lucide-react"
-import type { UserProfile } from "@/lib/user"
 
 interface SidebarProps {
-  profile: UserProfile
-  onLogout: () => void
+  user?: {
+    id: string
+    email: string
+    role: string
+    first_name?: string
+    last_name?: string
+  }
+  currentLocation?: {
+    id: string
+    name: string
+  }
+  onLocationChange?: () => void
+  onLogout?: () => void
 }
 
-interface MenuItem {
-  id: string
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-  path: string
-  badge?: string
-  roles: string[]
-  subItems?: MenuItem[]
-}
-
-const menuItems: MenuItem[] = [
+const navigationItems = [
   {
-    id: "dashboard",
-    label: "Dashboard",
+    title: "Dashboard",
+    href: "/dashboard",
     icon: Home,
-    path: "/dashboard",
-    roles: ["admin", "office", "aesthetician", "consultant"],
   },
   {
-    id: "appointments",
-    label: "Appointments",
+    title: "Appointments",
+    href: "/appointments",
     icon: Calendar,
-    path: "/appointments",
-    roles: ["admin", "office", "aesthetician"],
-    subItems: [
-      {
-        id: "appointments-schedule",
-        label: "Schedule",
-        icon: Calendar,
-        path: "/appointments",
-        roles: ["admin", "office", "aesthetician"],
-      },
-      {
-        id: "appointments-history",
-        label: "History",
-        icon: Clock,
-        path: "/appointments/history",
-        roles: ["admin", "office", "aesthetician"],
-      },
-    ],
   },
   {
-    id: "clients",
-    label: "Client Management",
+    title: "Clients",
+    href: "/clients",
     icon: Users,
-    path: "/clients",
-    roles: ["admin", "office", "aesthetician", "consultant"],
-    subItems: [
-      {
-        id: "clients-list",
-        label: "All Clients",
-        icon: Users,
-        path: "/clients",
-        roles: ["admin", "office", "aesthetician", "consultant"],
-      },
-      {
-        id: "clients-new",
-        label: "New Client",
-        icon: Users,
-        path: "/clients/new",
-        roles: ["admin", "office"],
-      },
-    ],
   },
   {
-    id: "firstVisitForm",
-    label: "First Visit Form",
-    icon: FileText,
-    path: "/first-visit",
-    roles: ["admin", "office", "aesthetician", "consultant"],
-  },
-  {
-    id: "treatments",
-    label: "Treatments",
-    icon: Scissors,
-    path: "/treatments",
-    roles: ["admin", "aesthetician", "consultant"],
-    subItems: [
-      {
-        id: "treatments-active",
-        label: "Active Treatments",
-        icon: Stethoscope,
-        path: "/treatments",
-        roles: ["admin", "aesthetician", "consultant"],
-      },
-      {
-        id: "treatments-notes",
-        label: "Treatment Notes",
-        icon: FileText,
-        path: "/treatments/notes",
-        roles: ["aesthetician", "consultant"],
-      },
-    ],
-  },
-  {
-    id: "locations",
-    label: "Location Management",
-    icon: MapPin,
-    path: "/locations",
-    roles: ["admin"],
-    subItems: [
-      {
-        id: "locations-list",
-        label: "All Locations",
-        icon: MapPin,
-        path: "/locations",
-        roles: ["admin"],
-      },
-      {
-        id: "locations-staff",
-        label: "Staff Assignment",
-        icon: Users,
-        path: "/locations/staff",
-        roles: ["admin"],
-      },
-    ],
-  },
-  {
-    id: "users",
-    label: "User Management",
+    title: "First Visit",
+    href: "/first-visit",
     icon: UserPlus,
-    path: "/users",
-    roles: ["admin"],
-    subItems: [
-      {
-        id: "users-list",
-        label: "All Users",
-        icon: Users,
-        path: "/users",
-        roles: ["admin"],
-      },
-      {
-        id: "users-roles",
-        label: "Roles & Permissions",
-        icon: UserCheck,
-        path: "/users/roles",
-        roles: ["admin"],
-      },
-    ],
   },
   {
-    id: "reports",
-    label: "Reports & Analytics",
+    title: "Treatments",
+    href: "/treatments",
+    icon: FileText,
+  },
+  {
+    title: "Reports",
+    href: "/reports",
     icon: BarChart3,
-    path: "/reports",
-    roles: ["admin", "office"],
-    subItems: [
-      {
-        id: "reports-overview",
-        label: "Overview",
-        icon: BarChart3,
-        path: "/reports",
-        roles: ["admin", "office"],
-      },
-      {
-        id: "reports-financial",
-        label: "Financial",
-        icon: BarChart3,
-        path: "/reports/financial",
-        roles: ["admin"],
-      },
-    ],
-  },
-  {
-    id: "knowledge",
-    label: "Knowledge Base",
-    icon: BookOpen,
-    path: "/knowledge",
-    roles: ["admin", "aesthetician", "consultant"],
-  },
-  {
-    id: "settings",
-    label: "Settings",
-    icon: Settings,
-    path: "/settings",
-    roles: ["admin", "office", "aesthetician", "consultant"],
   },
 ]
 
-export function Sidebar({ profile, onLogout }: SidebarProps) {
+const adminItems = [
+  {
+    title: "User Management",
+    href: "/users",
+    icon: Users,
+  },
+  {
+    title: "Locations",
+    href: "/locations",
+    icon: MapPin,
+  },
+  {
+    title: "Settings",
+    href: "/settings",
+    icon: Settings,
+  },
+]
+
+function SidebarContent({ user, currentLocation, onLocationChange, onLogout }: SidebarProps) {
   const pathname = usePathname()
-  const [isCollapsed, setIsCollapsed] = useState(false)
-  const [expandedItems, setExpandedItems] = useState<string[]>(["dashboard"])
+  const [adminExpanded, setAdminExpanded] = useState(false)
 
-  const filteredMenuItems = menuItems.filter((item) => item.roles.includes(profile.role))
-
-  const toggleExpanded = (itemId: string) => {
-    setExpandedItems((prev) => (prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId]))
-  }
-
-  const getRoleBadgeVariant = (role: string) => {
-    switch (role) {
-      case "admin":
-        return "destructive"
-      case "office":
-        return "default"
-      case "aesthetician":
-        return "secondary"
-      case "consultant":
-        return "outline"
-      default:
-        return "default"
-    }
-  }
-
-  const isItemActive = (path: string) => {
-    return pathname === path || pathname.startsWith(path + "/")
-  }
-
-  const renderMenuItem = (item: MenuItem, isSubItem = false) => {
-    const Icon = item.icon
-    const hasSubItems = item.subItems && item.subItems.length > 0
-    const isExpanded = expandedItems.includes(item.id)
-    const isActive = isItemActive(item.path)
-    const filteredSubItems = item.subItems?.filter((subItem) => subItem.roles.includes(profile.role))
-
-    return (
-      <div key={item.id} className={isSubItem ? "ml-4" : ""}>
-        <Link
-          href={item.path}
-          className={cn(
-            isActive ? "bg-gray-800 text-white" : "text-gray-400 hover:text-white hover:bg-gray-800",
-            "group flex gap-x-3 rounded-md p-2 text-sm leading-6 font-semibold",
-          )}
-        >
-          <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
-          {(!isCollapsed || isSubItem) && (
-            <>
-              <span className="flex-1 text-left">{item.label}</span>
-              {item.badge && (
-                <Badge variant="secondary" className="ml-2 text-xs">
-                  {item.badge}
-                </Badge>
-              )}
-              {hasSubItems && (
-                <ChevronRight className={`h-4 w-4 ml-2 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
-              )}
-            </>
-          )}
-        </Link>
-
-        {hasSubItems && isExpanded && filteredSubItems && (!isCollapsed || isSubItem) && (
-          <div className="mt-1 space-y-1">{filteredSubItems.map((subItem) => renderMenuItem(subItem, true))}</div>
-        )}
-      </div>
-    )
-  }
+  const isAdmin = user?.role === "admin" || user?.role === "super_admin"
 
   return (
-    <>
-      {/* Sidebar */}
-      <div
-        className={`fixed left-0 top-0 h-full bg-gray-900 border-r border-gray-200 z-40 transition-all duration-300 ${
-          isCollapsed ? "w-16" : "w-64"
-        }`}
-      >
-        <div className="flex flex-col h-full">
-          {/* Header */}
-          <div className={`p-4 border-b border-gray-200 ${isCollapsed ? "px-2" : ""}`}>
-            <div className="flex items-center justify-between">
-              {!isCollapsed && (
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center">
-                    <span className="text-white font-bold text-sm">JSO</span>
-                  </div>
-                  <div>
-                    <h2 className="font-semibold text-gray-900">JSO Spa</h2>
-                    <p className="text-xs text-gray-500">Management System</p>
-                  </div>
-                </div>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="hidden md:flex p-1"
-                onClick={() => setIsCollapsed(!isCollapsed)}
-              >
-                <Menu className="h-4 w-4" />
-              </Button>
-            </div>
+    <div className="flex h-full flex-col">
+      {/* Header */}
+      <div className="border-b p-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-600 text-white">
+            <Building2 className="h-6 w-6" />
           </div>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-lg font-semibold truncate">JSO Spa</h2>
+            {currentLocation && <p className="text-sm text-gray-600 truncate">{currentLocation.name}</p>}
+          </div>
+        </div>
 
-          {/* User Profile */}
-          {!isCollapsed && (
-            <div className="p-4 border-b border-gray-200">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center">
-                  <span className="text-gray-600 font-medium text-sm">
-                    {profile.first_name.charAt(0)}
-                    {profile.last_name.charAt(0)}
-                  </span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">
-                    {profile.first_name} {profile.last_name}
-                  </p>
-                  <div className="flex items-center space-x-2">
-                    <Badge variant={getRoleBadgeVariant(profile.role)} className="text-xs">
-                      {profile.role.charAt(0).toUpperCase() + profile.role.slice(1)}
-                    </Badge>
-                  </div>
-                </div>
-              </div>
-            </div>
+        {onLocationChange && (
+          <Button variant="outline" size="sm" onClick={onLocationChange} className="w-full mt-3 h-10 bg-transparent">
+            Switch Location
+          </Button>
+        )}
+      </div>
+
+      {/* Navigation */}
+      <ScrollArea className="flex-1 px-3">
+        <div className="space-y-2 py-4">
+          {/* Main Navigation */}
+          {navigationItems.map((item) => {
+            const isActive = pathname === item.href
+            return (
+              <Link key={item.href} href={item.href}>
+                <Button variant={isActive ? "secondary" : "ghost"} className="w-full justify-start h-12 px-3 text-left">
+                  <item.icon className="mr-3 h-5 w-5 flex-shrink-0" />
+                  <span className="truncate">{item.title}</span>
+                </Button>
+              </Link>
+            )
+          })}
+
+          {/* Admin Section */}
+          {isAdmin && (
+            <Collapsible open={adminExpanded} onOpenChange={setAdminExpanded}>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" className="w-full justify-start h-12 px-3 text-left">
+                  <Settings className="mr-3 h-5 w-5 flex-shrink-0" />
+                  <span className="flex-1 truncate">Administration</span>
+                  {adminExpanded ? (
+                    <ChevronDown className="h-4 w-4 flex-shrink-0" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 flex-shrink-0" />
+                  )}
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-1 ml-6">
+                {adminItems.map((item) => {
+                  const isActive = pathname === item.href
+                  return (
+                    <Link key={item.href} href={item.href}>
+                      <Button
+                        variant={isActive ? "secondary" : "ghost"}
+                        className="w-full justify-start h-10 px-3 text-left text-sm"
+                      >
+                        <item.icon className="mr-3 h-4 w-4 flex-shrink-0" />
+                        <span className="truncate">{item.title}</span>
+                      </Button>
+                    </Link>
+                  )
+                })}
+              </CollapsibleContent>
+            </Collapsible>
           )}
+        </div>
+      </ScrollArea>
 
-          {/* Navigation */}
-          <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
-            {filteredMenuItems.map((item) => renderMenuItem(item))}
-          </nav>
-
-          {/* Footer */}
-          <div className="p-4 border-t border-gray-200">
-            <Button
-              variant="ghost"
-              className={`w-full justify-start text-red-600 hover:text-red-700 hover:bg-red-50 ${isCollapsed ? "px-2" : ""}`}
-              onClick={onLogout}
-            >
-              <LogOut className={`${isCollapsed ? "h-5 w-5" : "h-4 w-4 mr-3"} flex-shrink-0`} />
-              {!isCollapsed && "Sign Out"}
-            </Button>
+      {/* User Profile */}
+      <div className="border-t p-4">
+        <div className="flex items-center gap-3 mb-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-200 text-gray-600">
+            <Users className="h-5 w-5" />
           </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium truncate">
+              {user?.first_name && user?.last_name ? `${user.first_name} ${user.last_name}` : user?.email || "User"}
+            </p>
+            <div className="flex items-center gap-2">
+              <Badge variant="outline" className="text-xs">
+                {user?.role || "staff"}
+              </Badge>
+            </div>
+          </div>
+        </div>
+
+        {onLogout && (
+          <Button variant="outline" size="sm" onClick={onLogout} className="w-full h-10 bg-transparent">
+            <LogOut className="mr-2 h-4 w-4" />
+            Sign Out
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function Sidebar(props: SidebarProps) {
+  return (
+    <>
+      {/* Mobile Navigation */}
+      <div className="lg:hidden">
+        <Sheet>
+          <SheetTrigger asChild>
+            <Button variant="ghost" size="icon" className="fixed top-4 left-4 z-50 h-12 w-12 lg:hidden">
+              <Menu className="h-6 w-6" />
+              <span className="sr-only">Toggle navigation</span>
+            </Button>
+          </SheetTrigger>
+          <SheetContent side="left" className="w-80 p-0">
+            <SidebarContent {...props} />
+          </SheetContent>
+        </Sheet>
+      </div>
+
+      {/* Desktop Navigation */}
+      <div className="hidden lg:block">
+        <div className="fixed inset-y-0 left-0 z-50 w-80 border-r bg-background">
+          <SidebarContent {...props} />
         </div>
       </div>
     </>

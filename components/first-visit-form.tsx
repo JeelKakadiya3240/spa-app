@@ -62,7 +62,7 @@ interface FirstVisitFormProps {
   onComplete?: (formData: any) => void
 }
 
-export default function FirstVisitForm({ locationId, staffMemberId, onComplete }: FirstVisitFormProps) {
+export function FirstVisitForm({ locationId, staffMemberId, onComplete }: FirstVisitFormProps) {
   const [currentStep, setCurrentStep] = useState(1)
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
@@ -302,7 +302,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
   }
 
   const renderStepIndicator = () => (
-    <div className="flex items-center justify-center space-x-4 mb-8">
+    <div className="flex items-center justify-center space-x-2 sm:space-x-4 mb-6 sm:mb-8">
       {[
         { step: 1, icon: Package, label: "Treatment" },
         { step: 2, icon: User, label: "Client Info" },
@@ -312,13 +312,17 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
       ].map(({ step, icon: Icon, label }) => (
         <div key={step} className="flex flex-col items-center">
           <div
-            className={`w-10 h-10 rounded-full flex items-center justify-center ${
+            className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center ${
               currentStep >= step ? "bg-blue-600 text-white" : "bg-gray-200 text-gray-600"
             }`}
           >
-            {currentStep > step ? <CheckCircle className="w-5 h-5" /> : <Icon className="w-5 h-5" />}
+            {currentStep > step ? (
+              <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5" />
+            ) : (
+              <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+            )}
           </div>
-          <span className="text-xs mt-1 text-gray-600">{label}</span>
+          <span className="text-xs mt-1 text-gray-600 hidden sm:block">{label}</span>
         </div>
       ))}
     </div>
@@ -327,7 +331,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
   const renderTreatmentSelection = () => (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
           <Package className="w-5 h-5" />
           Select Treatment
         </CardTitle>
@@ -344,9 +348,9 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
               }`}
               onClick={() => handleTreatmentSelect(treatment.id)}
             >
-              <div className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-semibold">{treatment.name}</h3>
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
+                <div className="flex-1">
+                  <h3 className="font-semibold text-base sm:text-lg">{treatment.name}</h3>
                   <p className="text-sm text-gray-600 mt-1">{treatment.description}</p>
                   <Badge variant="outline" className="mt-2">
                     {treatment.treatment_categories.name}
@@ -354,7 +358,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
                 </div>
                 {treatment.base_price && (
                   <div className="text-right">
-                    <span className="text-lg font-semibold">${treatment.base_price}</span>
+                    <span className="text-lg sm:text-xl font-semibold">${treatment.base_price}</span>
                   </div>
                 )}
               </div>
@@ -368,7 +372,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
   const renderClientInfo = () => (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
           <User className="w-5 h-5" />
           Client Information
         </CardTitle>
@@ -378,7 +382,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
           <Alert>
             <CheckCircle className="h-4 w-4" />
             <AlertDescription>
-              Existing {client.status} found: {client.first_name} {client.last_name}({client.total_visits} previous
+              Existing {client.status} found: {client.first_name} {client.last_name} ({client.total_visits} previous
               visits)
             </AlertDescription>
           </Alert>
@@ -398,55 +402,70 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <Label htmlFor="firstName">First Name *</Label>
+            <Label htmlFor="firstName" className="text-base">
+              First Name *
+            </Label>
             <Input
               id="firstName"
               value={formData.firstName}
               onChange={(e) => handleClientInfoChange("firstName", e.target.value)}
               required
+              className="mt-1 h-12"
             />
           </div>
           <div>
-            <Label htmlFor="lastName">Last Name *</Label>
+            <Label htmlFor="lastName" className="text-base">
+              Last Name *
+            </Label>
             <Input
               id="lastName"
               value={formData.lastName}
               onChange={(e) => handleClientInfoChange("lastName", e.target.value)}
               required
+              className="mt-1 h-12"
             />
           </div>
         </div>
 
         <div>
-          <Label htmlFor="email">Email *</Label>
+          <Label htmlFor="email" className="text-base">
+            Email *
+          </Label>
           <Input
             id="email"
             type="email"
             value={formData.email}
             onChange={(e) => handleClientInfoChange("email", e.target.value)}
             required
+            className="mt-1 h-12"
           />
         </div>
 
         <div>
-          <Label htmlFor="phone">Phone</Label>
+          <Label htmlFor="phone" className="text-base">
+            Phone
+          </Label>
           <Input
             id="phone"
             type="tel"
             value={formData.phone}
             onChange={(e) => handleClientInfoChange("phone", e.target.value)}
+            className="mt-1 h-12"
           />
         </div>
 
         <div>
-          <Label htmlFor="dateOfBirth">Date of Birth</Label>
+          <Label htmlFor="dateOfBirth" className="text-base">
+            Date of Birth
+          </Label>
           <Input
             id="dateOfBirth"
             type="date"
             value={formData.dateOfBirth}
             onChange={(e) => setFormData((prev) => ({ ...prev, dateOfBirth: e.target.value }))}
+            className="mt-1 h-12"
           />
         </div>
       </CardContent>
@@ -456,48 +475,60 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
   const renderMedicalInfo = () => (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
           <Stethoscope className="w-5 h-5" />
           Medical Information
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="space-y-4">
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-3">
             <Checkbox
               id="pregnant"
               checked={formData.isPregnant}
               onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, isPregnant: !!checked }))}
+              className="w-5 h-5"
             />
-            <Label htmlFor="pregnant">Are you currently pregnant?</Label>
+            <Label htmlFor="pregnant" className="text-base">
+              Are you currently pregnant?
+            </Label>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-3">
             <Checkbox
               id="nursing"
               checked={formData.isNursing}
               onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, isNursing: !!checked }))}
+              className="w-5 h-5"
             />
-            <Label htmlFor="nursing">Are you currently nursing?</Label>
+            <Label htmlFor="nursing" className="text-base">
+              Are you currently nursing?
+            </Label>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-3">
             <Checkbox
               id="allergies"
               checked={formData.hasAllergies}
               onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, hasAllergies: !!checked }))}
+              className="w-5 h-5"
             />
-            <Label htmlFor="allergies">Do you have any known allergies?</Label>
+            <Label htmlFor="allergies" className="text-base">
+              Do you have any known allergies?
+            </Label>
           </div>
 
           {formData.hasAllergies && (
             <div>
-              <Label htmlFor="allergiesDescription">Please describe your allergies</Label>
+              <Label htmlFor="allergiesDescription" className="text-base">
+                Please describe your allergies
+              </Label>
               <Textarea
                 id="allergiesDescription"
                 value={formData.allergiesDescription}
                 onChange={(e) => setFormData((prev) => ({ ...prev, allergiesDescription: e.target.value }))}
                 placeholder="List any allergies to medications, skincare products, or other substances..."
+                className="mt-1 min-h-[100px]"
               />
             </div>
           )}
@@ -507,42 +538,54 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
 
         <div className="space-y-4">
           <div>
-            <Label htmlFor="medications">Current Medications</Label>
+            <Label htmlFor="medications" className="text-base">
+              Current Medications
+            </Label>
             <Textarea
               id="medications"
               value={formData.currentMedications}
               onChange={(e) => setFormData((prev) => ({ ...prev, currentMedications: e.target.value }))}
               placeholder="List any medications you are currently taking..."
+              className="mt-1 min-h-[100px]"
             />
           </div>
 
           <div>
-            <Label htmlFor="skinConditions">Skin Conditions</Label>
+            <Label htmlFor="skinConditions" className="text-base">
+              Skin Conditions
+            </Label>
             <Textarea
               id="skinConditions"
               value={formData.skinConditions}
               onChange={(e) => setFormData((prev) => ({ ...prev, skinConditions: e.target.value }))}
               placeholder="Any current skin conditions, sensitivities, or concerns..."
+              className="mt-1 min-h-[100px]"
             />
           </div>
 
           <div>
-            <Label htmlFor="recentProcedures">Recent Cosmetic Procedures</Label>
+            <Label htmlFor="recentProcedures" className="text-base">
+              Recent Cosmetic Procedures
+            </Label>
             <Textarea
               id="recentProcedures"
               value={formData.recentProcedures}
               onChange={(e) => setFormData((prev) => ({ ...prev, recentProcedures: e.target.value }))}
               placeholder="Any cosmetic procedures in the last 6 months..."
+              className="mt-1 min-h-[100px]"
             />
           </div>
 
           <div>
-            <Label htmlFor="medicalNotes">Additional Medical Notes</Label>
+            <Label htmlFor="medicalNotes" className="text-base">
+              Additional Medical Notes
+            </Label>
             <Textarea
               id="medicalNotes"
               value={formData.medicalNotes}
               onChange={(e) => setFormData((prev) => ({ ...prev, medicalNotes: e.target.value }))}
               placeholder="Any other medical information we should know..."
+              className="mt-1 min-h-[100px]"
             />
           </div>
         </div>
@@ -553,7 +596,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
   const renderTreatmentPreferences = () => (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
           <FileText className="w-5 h-5" />
           Treatment Preferences & Add-ons
         </CardTitle>
@@ -561,32 +604,41 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
       <CardContent className="space-y-6">
         <div className="space-y-4">
           <div>
-            <Label htmlFor="treatmentGoals">Treatment Goals</Label>
+            <Label htmlFor="treatmentGoals" className="text-base">
+              Treatment Goals
+            </Label>
             <Textarea
               id="treatmentGoals"
               value={formData.treatmentGoals}
               onChange={(e) => setFormData((prev) => ({ ...prev, treatmentGoals: e.target.value }))}
               placeholder="What are you hoping to achieve with this treatment?"
+              className="mt-1 min-h-[100px]"
             />
           </div>
 
           <div>
-            <Label htmlFor="skinConcerns">Primary Skin Concerns</Label>
+            <Label htmlFor="skinConcerns" className="text-base">
+              Primary Skin Concerns
+            </Label>
             <Textarea
               id="skinConcerns"
               value={formData.skinConcerns}
               onChange={(e) => setFormData((prev) => ({ ...prev, skinConcerns: e.target.value }))}
               placeholder="What skin concerns would you like to address?"
+              className="mt-1 min-h-[100px]"
             />
           </div>
 
           <div>
-            <Label htmlFor="previousTreatments">Previous Treatments</Label>
+            <Label htmlFor="previousTreatments" className="text-base">
+              Previous Treatments
+            </Label>
             <Textarea
               id="previousTreatments"
               value={formData.previousTreatments}
               onChange={(e) => setFormData((prev) => ({ ...prev, previousTreatments: e.target.value }))}
               placeholder="Have you had similar treatments before? How did they work for you?"
+              className="mt-1 min-h-[100px]"
             />
           </div>
         </div>
@@ -608,16 +660,17 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
                     }`}
                     onClick={() => handleAddonToggle(addon.id)}
                   >
-                    <div className="flex justify-between items-start">
+                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
                       <div className="flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-3">
                           <Checkbox
                             checked={selectedAddons.includes(addon.id)}
                             onChange={() => handleAddonToggle(addon.id)}
+                            className="w-5 h-5"
                           />
-                          <h4 className="font-semibold">{addon.name}</h4>
+                          <h4 className="font-semibold text-base">{addon.name}</h4>
                         </div>
-                        {addon.description && <p className="text-sm text-gray-600 mt-1 ml-6">{addon.description}</p>}
+                        {addon.description && <p className="text-sm text-gray-600 mt-1 ml-8">{addon.description}</p>}
                       </div>
                       <div className="text-right ml-4">
                         <span className="text-lg font-semibold">+${addon.price}</span>
@@ -630,7 +683,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
               {selectedAddons.length > 0 && (
                 <div className="mt-4 p-4 bg-gray-50 rounded-lg">
                   <div className="flex justify-between items-center">
-                    <span className="font-semibold">Total Amount:</span>
+                    <span className="font-semibold text-base">Total Amount:</span>
                     <span className="text-xl font-bold">${calculateTotal()}</span>
                   </div>
                 </div>
@@ -645,7 +698,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
   const renderConsent = () => (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
           <Signature className="w-5 h-5" />
           Consent & Agreement
         </CardTitle>
@@ -673,13 +726,14 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
         )}
 
         <div className="border-t pt-4">
-          <div className="flex items-start space-x-2">
+          <div className="flex items-start space-x-3">
             <Checkbox
               id="consent"
               checked={formData.consentSigned}
               onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, consentSigned: !!checked }))}
+              className="w-5 h-5 mt-1"
             />
-            <Label htmlFor="consent" className="text-sm">
+            <Label htmlFor="consent" className="text-sm leading-relaxed">
               I have read and understand the treatment information and consent forms above. I consent to receive the
               selected treatment and any chosen add-ons. I understand the potential risks and benefits, and I agree to
               follow all pre and post-treatment instructions.
@@ -688,13 +742,16 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
         </div>
 
         <div>
-          <Label htmlFor="signature">Digital Signature</Label>
+          <Label htmlFor="signature" className="text-base">
+            Digital Signature
+          </Label>
           <Input
             id="signature"
             value={formData.consentSignature}
             onChange={(e) => setFormData((prev) => ({ ...prev, consentSignature: e.target.value }))}
             placeholder="Type your full name as your digital signature"
             required
+            className="mt-1 h-12"
           />
         </div>
 
@@ -722,10 +779,10 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
   }
 
   return (
-    <div className="max-w-4xl mx-auto p-6">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-center mb-2">First Visit Form</h1>
-        <p className="text-gray-600 text-center">
+    <div className="max-w-4xl mx-auto p-4 sm:p-6">
+      <div className="mb-6 sm:mb-8">
+        <h1 className="text-2xl sm:text-3xl font-bold text-center mb-2">First Visit Form</h1>
+        <p className="text-gray-600 text-center text-sm sm:text-base">
           {currentStep <= 1 ? "Staff completes this section" : "Client completes on iPad"}
         </p>
       </div>
@@ -739,7 +796,7 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
         </Alert>
       )}
 
-      <div className="mb-8">
+      <div className="mb-6 sm:mb-8">
         {currentStep === 1 && renderTreatmentSelection()}
         {currentStep === 2 && renderClientInfo()}
         {currentStep === 3 && renderMedicalInfo()}
@@ -747,15 +804,21 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
         {currentStep === 5 && renderConsent()}
       </div>
 
-      <div className="flex justify-between">
-        <Button variant="outline" onClick={prevStep} disabled={currentStep === 1}>
+      <div className="flex flex-col sm:flex-row justify-between gap-4">
+        <Button variant="outline" onClick={prevStep} disabled={currentStep === 1} className="h-12 px-6 bg-transparent">
           Previous
         </Button>
 
         {currentStep < 5 ? (
-          <Button onClick={nextStep}>Next</Button>
+          <Button onClick={nextStep} className="h-12 px-6">
+            Next
+          </Button>
         ) : (
-          <Button onClick={handleSubmit} disabled={loading || !formData.consentSigned || !formData.consentSignature}>
+          <Button
+            onClick={handleSubmit}
+            disabled={loading || !formData.consentSigned || !formData.consentSignature}
+            className="h-12 px-6"
+          >
             {loading ? "Submitting..." : "Complete Form"}
           </Button>
         )}
@@ -763,3 +826,6 @@ export default function FirstVisitForm({ locationId, staffMemberId, onComplete }
     </div>
   )
 }
+
+// Default export for backward compatibility
+export default FirstVisitForm
