@@ -1,98 +1,68 @@
--- Fix treatment category column references
--- This script migrates from the old 'category' column to the new 'treatment_categories' column
+-- Fix treatment category references and ensure proper data structure
 
--- First, let's check if we need to migrate data from old category column
-DO $$
-BEGIN
-    -- Check if old category column exists in treatments table
-    IF EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'treatments' AND column_name = 'category'
-    ) THEN
-        -- Create a temporary mapping for existing categories
-        INSERT INTO treatment_categories (name, color, is_active)
-        SELECT DISTINCT 
-            category as name,
-            '#' || LPAD(TO_HEX((RANDOM() * 16777215)::INTEGER), 6, '0') as color,
-            true as is_active
-        FROM treatments 
-        WHERE category IS NOT NULL 
-        AND category != ''
-        AND NOT EXISTS (
-            SELECT 1 FROM treatment_categories tc WHERE tc.name = treatments.category
-        );
+-- First, let's check the current structure of treatment_categories table
+-- and make sure it has all required columns
+ALTER TABLE treatment_categories 
+ADD COLUMN IF NOT EXISTS color VARCHAR(7) DEFAULT '#3B82F6',
+ADD COLUMN IF NOT EXISTS icon VARCHAR(50),
+ADD COLUMN IF NOT EXISTS display_order INTEGER DEFAULT 0;
 
-        -- Update treatments to use treatment_categories foreign key
-        UPDATE treatments 
-        SET treatment_categories = tc.id
-        FROM treatment_categories tc
-        WHERE treatments.category = tc.name
-        AND treatments.treatment_categories IS NULL;
+-- Update existing categories to have proper colors if they don't have them
+UPDATE treatment_categories 
+SET color = '#3B82F6' 
+WHERE color IS NULL OR color = '';
 
-        -- Drop the old category column
-        ALTER TABLE treatments DROP COLUMN IF EXISTS category;
-        
-        RAISE NOTICE 'Migrated treatments category data successfully';
-    END IF;
+-- Update display_order for existing categories if not set
+UPDATE treatment_categories 
+SET display_order = 1 
+WHERE id = '9b447073-870a-488a-bd07-6dccf429592c' AND (display_order IS NULL OR display_order = 0);
 
-    -- Check if old category column exists in treatment_addons table
-    IF EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'treatment_addons' AND column_name = 'category'
-    ) THEN
-        -- Create categories for addons if they don't exist
-        INSERT INTO treatment_categories (name, color, is_active)
-        SELECT DISTINCT 
-            category as name,
-            '#' || LPAD(TO_HEX((RANDOM() * 16777215)::INTEGER), 6, '0') as color,
-            true as is_active
-        FROM treatment_addons 
-        WHERE category IS NOT NULL 
-        AND category != ''
-        AND NOT EXISTS (
-            SELECT 1 FROM treatment_categories tc WHERE tc.name = treatment_addons.category
-        );
+-- Ensure the Body category has a proper color
+UPDATE treatment_categories 
+SET color = '#10B981', display_order = 2
+WHERE id = '9b447073-870a-488a-bd07-6dccf429592c';
 
-        -- Update treatment_addons to use treatment_categories foreign key
-        UPDATE treatment_addons 
-        SET treatment_categories = tc.id
-        FROM treatment_categories tc
-        WHERE treatment_addons.category = tc.name
-        AND treatment_addons.treatment_categories IS NULL;
+-- Add some default categories if they don't exist
+INSERT INTO treatment_categories (id, name, description, color, is_active, display_order, created_at, updated_at)
+VALUES 
+  (gen_random_uuid(), 'Facial', 'Facial treatments and skincare services', '#3B82F6', true, 1, NOW(), NOW()),
+  (gen_random_uuid(), 'Massage', 'Massage therapy and relaxation services', '#8B5CF6', true, 3, NOW(), NOW()),
+  (gen_random_uuid(), 'Wellness', 'General wellness and health services', '#22C55E', true, 4, NOW(), NOW()),
+  (gen_random_uuid(), 'Beauty', 'Beauty and cosmetic treatments', '#EC4899', true, 5, NOW(), NOW())
+ON CONFLICT (name) DO NOTHING;
 
-        -- Drop the old category column
-        ALTER TABLE treatment_addons DROP COLUMN IF EXISTS category;
-        
-        RAISE NOTICE 'Migrated treatment_addons category data successfully';
-    END IF;
-END $$;
+-- Ensure treatments table references are correct
+-- Check if any treatments are referencing non-existent categories
+UPDATE treatments 
+SET treatment_categories = '9b447073-870a-488a-bd07-6dccf429592c'
+WHERE treatment_categories IS NULL 
+   OR treatment_categories NOT IN (SELECT id FROM treatment_categories WHERE is_active = true);
 
--- Create some default categories if none exist
-INSERT INTO treatment_categories (name, description, color, is_active)
-SELECT * FROM (VALUES
-    ('Facial Treatments', 'Professional facial and skincare treatments', '#3B82F6', true),
-    ('Body Treatments', 'Full body wellness and beauty treatments', '#10B981', true),
-    ('Massage Therapy', 'Therapeutic and relaxation massage services', '#8B5CF6', true),
-    ('Aesthetic Services', 'Advanced aesthetic and cosmetic procedures', '#F59E0B', true),
-    ('Wellness', 'Health and wellness focused treatments', '#EF4444', true)
-) AS default_categories(name, description, color, is_active)
-WHERE NOT EXISTS (SELECT 1 FROM treatment_categories WHERE is_active = true);
+-- Same for treatment_addons
+UPDATE treatment_addons 
+SET treatment_categories = '9b447073-870a-488a-bd07-6dccf429592c'
+WHERE treatment_categories IS NULL 
+   OR treatment_categories NOT IN (SELECT id FROM treatment_categories WHERE is_active = true);
 
--- Verify the migration
+-- Create indexes for better performance
+CREATE INDEX IF NOT EXISTS idx_treatment_categories_active ON treatment_categories(is_active);
+CREATE INDEX IF NOT EXISTS idx_treatment_categories_order ON treatment_categories(display_order);
+CREATE INDEX IF NOT EXISTS idx_treatments_category ON treatments(treatment_categories);
+CREATE INDEX IF NOT EXISTS idx_treatment_addons_category ON treatment_addons(treatment_categories);
+
+-- Verify the data
 SELECT 
-    'treatments' as table_name,
-    COUNT(*) as total_records,
-    COUNT(treatment_categories) as records_with_category
-FROM treatments
-UNION ALL
-SELECT 
-    'treatment_addons' as table_name,
-    COUNT(*) as total_records,
-    COUNT(treatment_categories) as records_with_category
-FROM treatment_addons
-UNION ALL
-SELECT 
-    'treatment_categories' as table_name,
-    COUNT(*) as total_records,
-    COUNT(CASE WHEN is_active THEN 1 END) as active_categories
-FROM treatment_categories;
+  tc.id,
+  tc.name,
+  tc.description,
+  tc.color,
+  tc.is_active,
+  tc.display_order,
+  COUNT(t.id) as treatment_count,
+  COUNT(ta.id) as addon_count
+FROM treatment_categories tc
+LEFT JOIN treatments t ON t.treatment_categories = tc.id AND t.is_active = true
+LEFT JOIN treatment_addons ta ON ta.treatment_categories = tc.id AND ta.is_active = true
+WHERE tc.is_active = true
+GROUP BY tc.id, tc.name, tc.description, tc.color, tc.is_active, tc.display_order
+ORDER BY tc.display_order, tc.name;

@@ -4,39 +4,16 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 
 // Client-side Supabase client
-export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: false, // Disable URL detection to prevent conflicts
-    storage: typeof window !== "undefined" ? window.localStorage : undefined,
-    storageKey: "jso-spa-auth",
-    flowType: "pkce",
-  },
-})
+export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey)
 
 // Export createClient function for compatibility
 export function createClient() {
-  return createSupabaseClient(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: false,
-      storage: typeof window !== "undefined" ? window.localStorage : undefined,
-      storageKey: "jso-spa-auth",
-      flowType: "pkce",
-    },
-  })
+  return createSupabaseClient(supabaseUrl, supabaseAnonKey)
 }
 
 // Server-side client for API routes (no cookies dependency)
 export function createServerClient() {
-  return createSupabaseClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  })
+  return createSupabaseClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 }
 
 // Set up auth cookies for middleware with better error handling
@@ -85,3 +62,5 @@ if (typeof window !== "undefined") {
     }
   })
 }
+
+export default supabase

@@ -171,15 +171,37 @@ export default function TreatmentsPage() {
         getTreatmentStats(),
       ])
 
+      console.log("Treatments result:", treatmentsResult)
+      console.log("Categories result:", categoriesResult)
+
       if (treatmentsResult.success) {
         setTreatments(treatmentsResult.treatments || [])
+      } else {
+        console.error("Failed to load treatments:", treatmentsResult.error)
+        toast({
+          title: "Error",
+          description: "Failed to load treatments: " + treatmentsResult.error,
+          variant: "destructive",
+        })
       }
+
       if (addonsResult.success) {
         setAddons(addonsResult.addons || [])
+      } else {
+        console.error("Failed to load addons:", addonsResult.error)
       }
+
       if (categoriesResult.success) {
         setCategories(categoriesResult.categories || [])
+      } else {
+        console.error("Failed to load categories:", categoriesResult.error)
+        toast({
+          title: "Error",
+          description: "Failed to load categories: " + categoriesResult.error,
+          variant: "destructive",
+        })
       }
+
       if (statsResult.success) {
         setStats(statsResult.stats || { totalTreatments: 0, totalAddons: 0, totalItems: 0 })
       }
@@ -442,7 +464,7 @@ export default function TreatmentsPage() {
   }
 
   const submitCategoryForm = async () => {
-    const errors = await validateCategoryData(categoryFormData)
+    const errors = await validateCategoryData(categoryFormData, selectedCategory?.id)
     if (errors.length > 0) {
       setCategoryFormErrors(errors)
       return
@@ -700,8 +722,8 @@ export default function TreatmentsPage() {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <TabsList className={`grid w-full ${canManageCategories ? "grid-cols-3" : "grid-cols-2"} md:w-auto`}>
-            <TabsTrigger value="treatments">Treatments ({treatments.length})</TabsTrigger>
-            <TabsTrigger value="addons">Add-ons ({addons.length})</TabsTrigger>
+            <TabsTrigger value="treatments">Treatments ({filteredTreatments.length})</TabsTrigger>
+            <TabsTrigger value="addons">Add-ons ({filteredAddons.length})</TabsTrigger>
             {canManageCategories && <TabsTrigger value="categories">Categories ({categories.length})</TabsTrigger>}
           </TabsList>
           <div className="text-sm text-gray-600">
