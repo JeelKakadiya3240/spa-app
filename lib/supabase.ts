@@ -4,16 +4,39 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 
 // Client-side Supabase client
-export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey)
+export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: false,
+    storage: typeof window !== "undefined" ? window.localStorage : undefined,
+    storageKey: "jso-spa-auth",
+    flowType: "pkce",
+  },
+})
 
 // Export createClient function for compatibility
 export function createClient() {
-  return createSupabaseClient(supabaseUrl, supabaseAnonKey)
+  return createSupabaseClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+      storage: typeof window !== "undefined" ? window.localStorage : undefined,
+      storageKey: "jso-spa-auth",
+      flowType: "pkce",
+    },
+  })
 }
 
 // Server-side client for API routes (no cookies dependency)
 export function createServerClient() {
-  return createSupabaseClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+  return createSupabaseClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  })
 }
 
 // Set up auth cookies for middleware with better error handling
@@ -64,3 +87,189 @@ if (typeof window !== "undefined") {
 }
 
 export default supabase
+
+// TypeScript types for the database
+export type Database = {
+  public: {
+    Tables: {
+      user_profiles: {
+        Row: {
+          id: string
+          email: string
+          full_name: string | null
+          role: "admin" | "office" | "aesthetician" | "consultant"
+          location_id: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          email: string
+          full_name?: string | null
+          role?: "admin" | "office" | "aesthetician" | "consultant"
+          location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          email?: string
+          full_name?: string | null
+          role?: "admin" | "office" | "aesthetician" | "consultant"
+          location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      locations: {
+        Row: {
+          id: string
+          name: string
+          slug: string
+          address: string | null
+          phone: string | null
+          email: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          slug: string
+          address?: string | null
+          phone?: string | null
+          email?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          slug?: string
+          address?: string | null
+          phone?: string | null
+          email?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      treatment_categories: {
+        Row: {
+          id: string
+          name: string
+          description: string | null
+          color: string
+          icon: string | null
+          is_active: boolean
+          display_order: number | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          description?: string | null
+          color?: string
+          icon?: string | null
+          is_active?: boolean
+          display_order?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          description?: string | null
+          color?: string
+          icon?: string | null
+          is_active?: boolean
+          display_order?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      treatments: {
+        Row: {
+          id: string
+          name: string
+          description: string | null
+          duration: number
+          price: number
+          treatment_categories: string | null
+          location_id: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          description?: string | null
+          duration: number
+          price: number
+          treatment_categories?: string | null
+          location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          description?: string | null
+          duration?: number
+          price?: number
+          treatment_categories?: string | null
+          location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      treatment_addons: {
+        Row: {
+          id: string
+          name: string
+          description: string | null
+          duration: number
+          price: number
+          treatment_categories: string | null
+          location_id: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          description?: string | null
+          duration: number
+          price: number
+          treatment_categories?: string | null
+          location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          description?: string | null
+          duration?: number
+          price?: number
+          treatment_categories?: string | null
+          location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+    }
+  }
+}
