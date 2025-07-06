@@ -11,7 +11,6 @@ import { Switch } from "@/components/ui/switch"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Loader2, User, Mail, MapPin, Shield, AlertCircle, CheckCircle2 } from "lucide-react"
@@ -124,36 +123,35 @@ export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
   const assignedLocations = availableLocations.filter((loc) => formData.location_ids.includes(loc.id))
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100">
-          <User className="h-5 w-5 text-blue-600" />
+    <div className="max-h-[80vh] overflow-y-auto">
+      <div className="space-y-6 p-1">
+        {/* Header */}
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100">
+            <User className="h-5 w-5 text-blue-600" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold">Edit User</h2>
+            <p className="text-sm text-muted-foreground">Update user information and permissions</p>
+          </div>
         </div>
-        <div>
-          <h2 className="text-xl font-semibold">Edit User</h2>
-          <p className="text-sm text-muted-foreground">Update user information and permissions</p>
-        </div>
-      </div>
 
-      {/* Alerts */}
-      {error && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+        {/* Alerts */}
+        {error && (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
 
-      {success && (
-        <Alert className="border-green-200 bg-green-50">
-          <CheckCircle2 className="h-4 w-4 text-green-600" />
-          <AlertDescription className="text-green-800">{success}</AlertDescription>
-        </Alert>
-      )}
+        {success && (
+          <Alert className="border-green-200 bg-green-50">
+            <CheckCircle2 className="h-4 w-4 text-green-600" />
+            <AlertDescription className="text-green-800">{success}</AlertDescription>
+          </Alert>
+        )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Scrollable Content Area */}
-        <div className="pb-32 space-y-6">
+        <form onSubmit={handleSubmit} className="space-y-6">
           {/* Basic Information */}
           <Card>
             <CardHeader>
@@ -287,7 +285,7 @@ export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
                     {/* Location Selection */}
                     <div className="space-y-3">
                       <Label>Available Locations</Label>
-                      <ScrollArea className="h-32 border rounded-md p-3">
+                      <div className="max-h-32 overflow-y-auto border rounded-md p-3">
                         <div className="space-y-2">
                           {availableLocations.map((location) => (
                             <div key={location.id} className="flex items-center space-x-2">
@@ -302,7 +300,7 @@ export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
                             </div>
                           ))}
                         </div>
-                      </ScrollArea>
+                      </div>
                     </div>
 
                     {/* Current Location */}
@@ -349,25 +347,25 @@ export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
               </CardContent>
             </Card>
           )}
-        </div>
 
-        {/* Sticky Footer with Action Buttons */}
-        <div className="sticky bottom-0 left-0 right-0 z-10 bg-background border-t p-4 flex flex-col sm:flex-row gap-3 sm:justify-end">
-          <Button type="button" variant="outline" onClick={onCancel} className="w-full sm:w-auto bg-transparent">
-            Cancel
-          </Button>
-          <Button type="submit" disabled={isLoading} className="w-full sm:w-auto">
-            {isLoading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Updating...
-              </>
-            ) : (
-              "Update User"
-            )}
-          </Button>
-        </div>
-      </form>
+          {/* Action Buttons */}
+          <div className="flex flex-col sm:flex-row gap-3 sm:justify-end pt-4">
+            <Button type="button" variant="outline" onClick={onCancel} className="w-full sm:w-auto bg-transparent">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isLoading} className="w-full sm:w-auto">
+              {isLoading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Updating...
+                </>
+              ) : (
+                "Update User"
+              )}
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   )
 }
