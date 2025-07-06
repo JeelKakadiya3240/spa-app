@@ -65,7 +65,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
   const handleRoleChange = (newRole: UserRole) => {
     const updates: Partial<UserFormData> = { role: newRole }
 
-    // If changing to admin, clear location assignments
+    // If changing to admin, clear specific location assignments
     if (newRole === "admin") {
       updates.location_ids = []
       updates.current_location_id = null
@@ -112,7 +112,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
 
     try {
       setSaving(true)
-      console.log("👤 Creating user with data:", formData)
+      console.log("👤 Creating user:", formData)
 
       const result = await createUser(formData)
 
@@ -171,10 +171,8 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
     if (formData.location_ids.length === 0) {
       return "No locations assigned"
     }
-    return locations
-      .filter((loc) => formData.location_ids.includes(loc.id))
-      .map((loc) => loc.name)
-      .join(", ")
+    const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id)).map((loc) => loc.name)
+    return assignedLocations.length > 0 ? assignedLocations.join(", ") : "No matching locations found"
   }
 
   return (
@@ -235,7 +233,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                       required
                       className="w-full"
                     />
-                    <p className="text-xs text-muted-foreground">This will be used for login</p>
+                    <p className="text-xs text-muted-foreground">This will be used for login and notifications</p>
                   </div>
 
                   <div className="space-y-2">
@@ -245,7 +243,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                       type="password"
                       value={formData.password}
                       onChange={(e) => updateFormData({ password: e.target.value })}
-                      placeholder="Minimum 6 characters"
+                      placeholder="Enter a secure password"
                       required
                       className="w-full"
                     />
@@ -315,29 +313,30 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-3">
-                      {locations.map((location) => (
-                        <div
-                          key={location.id}
-                          className="flex items-center space-x-2 p-3 rounded-lg border hover:bg-gray-50"
-                        >
-                          <Switch
-                            id={`location-${location.id}`}
-                            checked={formData.location_ids.includes(location.id)}
-                            onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
-                          />
-                          <Label htmlFor={`location-${location.id}`} className="text-sm flex-1 cursor-pointer">
-                            <div>
-                              <div className="font-medium">{location.name}</div>
-                              {location.address && (
-                                <div className="text-xs text-muted-foreground">{location.address}</div>
-                              )}
-                            </div>
-                          </Label>
-                          {formData.location_ids.includes(location.id) && (
-                            <CheckCircle className="h-4 w-4 text-green-600" />
-                          )}
-                        </div>
-                      ))}
+                      {locations.map((location) => {
+                        const isChecked = formData.location_ids.includes(location.id)
+                        return (
+                          <div
+                            key={location.id}
+                            className="flex items-center space-x-3 p-3 rounded-lg border hover:bg-gray-50 transition-colors"
+                          >
+                            <Switch
+                              id={`location-${location.id}`}
+                              checked={isChecked}
+                              onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
+                            />
+                            <Label htmlFor={`location-${location.id}`} className="text-sm flex-1 cursor-pointer">
+                              <div>
+                                <div className="font-medium">{location.name}</div>
+                                {location.address && (
+                                  <div className="text-xs text-muted-foreground">{location.address}</div>
+                                )}
+                              </div>
+                            </Label>
+                            {isChecked && <CheckCircle className="h-4 w-4 text-green-600" />}
+                          </div>
+                        )
+                      })}
                     </div>
 
                     {formData.location_ids.length === 0 && (
@@ -402,7 +401,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                 </>
               ) : (
                 <>
-                  <UserPlus className="h-4 w-4 mr-2" />
+                  <CheckCircle className="h-4 w-4 mr-2" />
                   Create User
                 </>
               )}
