@@ -42,15 +42,10 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
   const [saving, setSaving] = useState(false)
 
   const updateFormData = (updates: Partial<UserFormData>) => {
-    setFormData((prev) => {
-      const newData = { ...prev, ...updates }
-      console.log("📝 Form data updated:", newData)
-      return newData
-    })
+    setFormData((prev) => ({ ...prev, ...updates }))
   }
 
   const handleLocationToggle = (locationId: string, checked: boolean) => {
-    console.log("🏢 Location toggle:", locationId, checked)
     if (checked) {
       const newLocationIds = [...formData.location_ids, locationId]
       updateFormData({
@@ -68,10 +63,9 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
   }
 
   const handleRoleChange = (newRole: UserRole) => {
-    console.log("👤 Role changed:", newRole)
     const updates: Partial<UserFormData> = { role: newRole }
 
-    // If changing to admin, clear specific location assignments
+    // If changing to admin, clear location assignments
     if (newRole === "admin") {
       updates.location_ids = []
       updates.current_location_id = null
@@ -118,15 +112,13 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
 
     try {
       setSaving(true)
-      console.log("💾 Creating user with data:", formData)
+      console.log("👤 Creating user with data:", formData)
 
       const result = await createUser(formData)
 
       if (!result.success) {
         throw new Error(result.error || "Failed to create user")
       }
-
-      console.log("✅ User created successfully:", result.profile)
 
       toast({
         title: "User Created",
@@ -144,7 +136,6 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
         current_location_id: null,
       })
 
-      // Call onSuccess to trigger parent refresh
       onSuccess?.()
     } catch (error) {
       console.error("❌ Error creating user:", error)
@@ -194,7 +185,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
           <UserPlus className="h-5 w-5" />
           <h2 className="text-lg sm:text-xl font-semibold">Create New User</h2>
         </div>
-        <p className="text-sm text-muted-foreground mt-1">Add a new user to the JSO Spa system</p>
+        <p className="text-sm text-muted-foreground mt-1">Add a new user to the system with appropriate permissions</p>
       </div>
 
       {/* Scrollable Content */}
@@ -208,34 +199,6 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                   <CardDescription className="text-sm">Enter the basic details for the new user</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="email">Email Address *</Label>
-                    <Input
-                      id="email"
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) => updateFormData({ email: e.target.value })}
-                      placeholder="john.doe@example.com"
-                      required
-                      className="w-full"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="password">Password *</Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      value={formData.password}
-                      onChange={(e) => updateFormData({ password: e.target.value })}
-                      placeholder="Minimum 6 characters"
-                      required
-                      minLength={6}
-                      className="w-full"
-                    />
-                    <p className="text-xs text-muted-foreground">Password must be at least 6 characters long</p>
-                  </div>
-
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="first_name">First Name *</Label>
@@ -259,6 +222,34 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                         className="w-full"
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email Address *</Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => updateFormData({ email: e.target.value })}
+                      placeholder="john.doe@example.com"
+                      required
+                      className="w-full"
+                    />
+                    <p className="text-xs text-muted-foreground">This will be used for login</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="password">Password *</Label>
+                    <Input
+                      id="password"
+                      type="password"
+                      value={formData.password}
+                      onChange={(e) => updateFormData({ password: e.target.value })}
+                      placeholder="Minimum 6 characters"
+                      required
+                      className="w-full"
+                    />
+                    <p className="text-xs text-muted-foreground">Must be at least 6 characters long</p>
                   </div>
                 </CardContent>
               </Card>
@@ -324,26 +315,29 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-3">
-                      {locations.map((location) => {
-                        const isChecked = formData.location_ids.includes(location.id)
-                        return (
-                          <div key={location.id} className="flex items-center space-x-2 p-2 rounded-lg border">
-                            <Switch
-                              id={`location-${location.id}`}
-                              checked={isChecked}
-                              onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
-                            />
-                            <Label htmlFor={`location-${location.id}`} className="text-sm flex-1 cursor-pointer">
-                              <div>
-                                <div className="font-medium">{location.name}</div>
-                                {location.address && (
-                                  <div className="text-xs text-muted-foreground">{location.address}</div>
-                                )}
-                              </div>
-                            </Label>
-                          </div>
-                        )
-                      })}
+                      {locations.map((location) => (
+                        <div
+                          key={location.id}
+                          className="flex items-center space-x-2 p-3 rounded-lg border hover:bg-gray-50"
+                        >
+                          <Switch
+                            id={`location-${location.id}`}
+                            checked={formData.location_ids.includes(location.id)}
+                            onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
+                          />
+                          <Label htmlFor={`location-${location.id}`} className="text-sm flex-1 cursor-pointer">
+                            <div>
+                              <div className="font-medium">{location.name}</div>
+                              {location.address && (
+                                <div className="text-xs text-muted-foreground">{location.address}</div>
+                              )}
+                            </div>
+                          </Label>
+                          {formData.location_ids.includes(location.id) && (
+                            <CheckCircle className="h-4 w-4 text-green-600" />
+                          )}
+                        </div>
+                      ))}
                     </div>
 
                     {formData.location_ids.length === 0 && (
@@ -408,7 +402,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                 </>
               ) : (
                 <>
-                  <CheckCircle className="h-4 w-4 mr-2" />
+                  <UserPlus className="h-4 w-4 mr-2" />
                   Create User
                 </>
               )}

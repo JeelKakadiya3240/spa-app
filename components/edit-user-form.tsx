@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { UserCog, Loader2, CheckCircle, MapPin } from "lucide-react"
+import { UserCog, Loader2, CheckCircle, MapPin, AlertCircle } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { updateUser, type UserProfile, type UserRole } from "@/lib/user"
 
@@ -45,18 +45,42 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
   // Initialize form data when user changes
   useEffect(() => {
     if (user) {
-      console.log("🔍 Initializing form with user data:", user)
-      setFormData({
+      console.log("🔍 Raw user data:", user)
+      console.log("🏢 Available locations:", locations)
+
+      // Handle different possible formats for location_ids
+      let locationIds: string[] = []
+
+      if (Array.isArray(user.location_ids)) {
+        locationIds = user.location_ids
+      } else if (typeof user.location_ids === "string") {
+        // Handle case where location_ids might be a JSON string
+        try {
+          locationIds = JSON.parse(user.location_ids)
+        } catch {
+          locationIds = [user.location_ids] // Single location ID as string
+        }
+      } else if (user.current_location_id) {
+        // Fallback: use current_location_id if location_ids is not available
+        locationIds = [user.current_location_id]
+      }
+
+      console.log("📍 Processed location IDs:", locationIds)
+
+      const newFormData = {
         first_name: user.first_name || "",
         last_name: user.last_name || "",
         role: user.role || "consultant",
         is_active: user.is_active !== false,
-        location_ids: Array.isArray(user.location_ids) ? user.location_ids : [],
+        location_ids: locationIds,
         current_location_id: user.current_location_id || null,
         view_all_locations: user.view_all_locations || false,
-      })
+      }
+
+      console.log("📝 Setting form data:", newFormData)
+      setFormData(newFormData)
     }
-  }, [user])
+  }, [user, locations])
 
   const updateFormData = (updates: Partial<UserFormData>) => {
     setFormData((prev) => {
@@ -174,10 +198,18 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
     if (formData.location_ids.length === 0) {
       return "No locations assigned"
     }
-    return locations
-      .filter((loc) => formData.location_ids.includes(loc.id))
-      .map((loc) => loc.name)
-      .join(", ")
+    const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id)).map((loc) => loc.name)
+
+    console.log("🏷️ Assigned location names:", assignedLocations)
+    return assignedLocations.length > 0 ? assignedLocations.join(", ") : "No matching locations found"
+  }
+
+  // Debug information
+  const debugInfo = {
+    userLocationIds: user.location_ids,
+    formLocationIds: formData.location_ids,
+    availableLocationIds: locations.map((l) => l.id),
+    currentLocationId: user.current_location_id,
   }
 
   return (
@@ -198,6 +230,24 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
         <ScrollArea className="h-full">
           <div className="p-4 sm:p-6 pb-24 sm:pb-6">
             <div className="space-y-4 sm:space-y-6">
+              {/* Debug Information Card - Remove in production */}
+              <Card className="border-orange-200 bg-orange-50">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base text-orange-800 flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4" />
+                    Debug Information
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-xs space-y-1 text-orange-700">
+                    <div>User Location IDs: {JSON.stringify(debugInfo.userLocationIds)}</div>
+                    <div>Form Location IDs: {JSON.stringify(debugInfo.formLocationIds)}</div>
+                    <div>Available Location IDs: {JSON.stringify(debugInfo.availableLocationIds)}</div>
+                    <div>Current Location ID: {debugInfo.currentLocationId}</div>
+                  </div>
+                </CardContent>
+              </Card>
+
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base sm:text-lg">User Information</CardTitle>
@@ -325,9 +375,14 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                     <div className="space-y-3">
                       {locations.map((location) => {
                         const isChecked = formData.location_ids.includes(location.id)
-                        console.log(`Location ${location.name} (${location.id}): checked=${isChecked}`)
+                        console.log(
+                          `🏢 Location ${location.name} (${location.id}): checked=${isChecked}, formLocationIds=${JSON.stringify(formData.location_ids)}`,
+                        )
                         return (
-                          <div key={location.id} className="flex items-center space-x-2 p-2 rounded-lg border">
+                          <div
+                            key={location.id}
+                            className="flex items-center space-x-2 p-3 rounded-lg border hover:bg-gray-50"
+                          >
                             <Switch
                               id={`location-${location.id}`}
                               checked={isChecked}
@@ -339,8 +394,10 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                                 {location.address && (
                                   <div className="text-xs text-muted-foreground">{location.address}</div>
                                 )}
+                                <div className="text-xs text-gray-400 font-mono">ID: {location.id}</div>
                               </div>
                             </Label>
+                            {isChecked && <CheckCircle className="h-4 w-4 text-green-600" />}
                           </div>
                         )
                       })}
