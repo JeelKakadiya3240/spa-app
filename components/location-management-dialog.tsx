@@ -2,137 +2,129 @@
 
 import { useState, useEffect } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { toast } from "@/hooks/use-toast"
-import { MapPin, Phone, Mail, Users, Scissors, Edit2, Save, X, Plus, DollarSign, Clock, Star } from "lucide-react"
+import { MapPin, Phone, Mail, Users, Activity, DollarSign, Clock, Plus, Minus, Save, Edit2, X } from "lucide-react"
 import {
-  getLocationById,
+  type Location,
+  type LocationTreatment,
+  type Treatment,
+  type UserProfile,
   updateLocation,
-  getLocationStaff,
   getLocationTreatments,
-  updateLocationTreatment,
+  getAvailableTreatments,
+  updateLocationTreatments,
+  getLocationStats,
+  getLocationStaff,
+  getUnassignedUsers,
+  assignUserToLocation,
+  removeUserFromLocation,
 } from "@/lib/locations"
-import { createUser, updateUser, type UserProfile, type UserRole } from "@/lib/user"
-import { getAllTreatments } from "@/lib/treatments"
 
 interface LocationManagementDialogProps {
-  locationId: string | null
-  isOpen: boolean
-  onClose: () => void
-  onLocationUpdated: () => void
-}
-
-interface Location {
-  id: string
-  name: string
-  address: string
-  city: string
-  state: string
-  zip_code: string
-  phone: string
-  email: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
-interface Treatment {
-  id: string
-  name: string
-  description: string
-  duration: number
-  base_price: number
-  category: string
-  is_active: boolean
-}
-
-interface LocationTreatment {
-  id: string
-  location_id: string
-  treatment_id: string
-  is_enabled: boolean
-  custom_price?: number
-  custom_duration?: number
-  treatment: Treatment
-}
-
-interface StaffMember extends UserProfile {
-  location?: {
-    id: string
-    name: string
-    city: string
-    state: string
-  }
+  location: Location | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onLocationUpdated?: () => void
 }
 
 export function LocationManagementDialog({
-  locationId,
-  isOpen,
-  onClose,
+  location,
+  open,
+  onOpenChange,
   onLocationUpdated,
 }: LocationManagementDialogProps) {
-  const [location, setLocation] = useState<Location | null>(null)
-  const [staff, setStaff] = useState<StaffMember[]>([])
-  const [locationTreatments, setLocationTreatments] = useState<LocationTreatment[]>([])
-  const [allTreatments, setAllTreatments] = useState<Treatment[]>([])
   const [loading, setLoading] = useState(false)
-  const [isEditing, setIsEditing] = useState(false)
-  const [editedLocation, setEditedLocation] = useState<Partial<Location>>({})
-  const [activeTab, setActiveTab] = useState("overview")
+  const [editingOverview, setEditingOverview] = useState(false)
+  const [locationData, setLocationData] = useState<Location | null>(null)
+  const [locationTreatments, setLocationTreatments] = useState<LocationTreatment[]>([])
+  const [availableTreatments, setAvailableTreatments] = useState<Treatment[]>([])
+  const [locationStats, setLocationStats] = useState({
+    totalTreatments: 0,
+    activeTreatments: 0,
+    inactiveTreatments: 0,
+  })
+  const [locationStaff, setLocationStaff] = useState<UserProfile[]>([])
+  const [unassignedUsers, setUnassignedUsers] = useState<UserProfile[]>([])
 
-  // New user form state
-  const [showNewUserForm, setShowNewUserForm] = useState(false)
-  const [newUserData, setNewUserData] = useState({
+  // Form states
+  const [formData, setFormData] = useState({
+    name: "",
+    address: "",
+    city: "",
+    state: "",
+    zip_code: "",
+    phone: "",
     email: "",
-    first_name: "",
-    last_name: "",
-    role: "aesthetician" as UserRole,
-    password: "",
+    timezone: "",
   })
 
+  // Treatment states
+  const [treatmentUpdates, setTreatmentUpdates] = useState<
+    Record<
+      string,
+      {
+        is_active: boolean
+        price: number | null
+        duration_minutes: number | null
+      }
+    >
+  >({})
+
   useEffect(() => {
-    if (isOpen && locationId) {
+    if (location && open) {
+      setLocationData(location)
+      setFormData({
+        name: location.name || "",
+        address: location.address || "",
+        city: location.city || "",
+        state: location.state || "",
+        zip_code: location.zip_code || "",
+        phone: location.phone || "",
+        email: location.email || "",
+        timezone: location.timezone || "",
+      })
       loadLocationData()
     }
-  }, [isOpen, locationId])
+  }, [location, open])
 
   const loadLocationData = async () => {
-    if (!locationId) return
+    if (!location) return
 
     setLoading(true)
     try {
-      // Load location details
-      const locationResult = await getLocationById(locationId)
-      if (locationResult.success && locationResult.location) {
-        setLocation(locationResult.location)
-        setEditedLocation(locationResult.location)
-      }
+      // Load all data in parallel
+      const [treatments, available, stats, staff, unassigned] = await Promise.all([
+        getLocationTreatments(location.id),
+        getAvailableTreatments(),
+        getLocationStats(location.id),
+        getLocationStaff(location.id),
+        getUnassignedUsers(),
+      ])
 
-      // Load staff
-      const staffResult = await getLocationStaff(locationId)
-      if (staffResult.success) {
-        setStaff(staffResult.staff || [])
-      }
+      setLocationTreatments(treatments)
+      setAvailableTreatments(available)
+      setLocationStats(stats)
+      setLocationStaff(staff)
+      setUnassignedUsers(unassigned)
 
-      // Load location treatments
-      const treatmentsResult = await getLocationTreatments(locationId)
-      if (treatmentsResult.success) {
-        setLocationTreatments(treatmentsResult.treatments || [])
-      }
-
-      // Load all treatments for assignment
-      const allTreatmentsResult = await getAllTreatments()
-      if (allTreatmentsResult.success) {
-        setAllTreatments(allTreatmentsResult.treatments || [])
-      }
+      // Initialize treatment updates
+      const updates: Record<string, any> = {}
+      treatments.forEach((lt) => {
+        updates[lt.treatment_id] = {
+          is_active: lt.is_active,
+          price: lt.price,
+          duration_minutes: lt.duration_minutes,
+        }
+      })
+      setTreatmentUpdates(updates)
     } catch (error) {
       console.error("Error loading location data:", error)
       toast({
@@ -145,31 +137,28 @@ export function LocationManagementDialog({
     }
   }
 
-  const handleSaveLocation = async () => {
-    if (!locationId || !editedLocation) return
+  const handleSaveOverview = async () => {
+    if (!location) return
 
     setLoading(true)
     try {
-      const result = await updateLocation(locationId, editedLocation)
+      const result = await updateLocation(location.id, formData)
       if (result.success) {
-        setLocation({ ...location!, ...editedLocation })
-        setIsEditing(false)
-        onLocationUpdated()
+        setLocationData(result.location)
+        setEditingOverview(false)
+        onLocationUpdated?.()
         toast({
           title: "Success",
           description: "Location updated successfully",
         })
       } else {
-        toast({
-          title: "Error",
-          description: result.error || "Failed to update location",
-          variant: "destructive",
-        })
+        throw new Error(result.error)
       }
     } catch (error) {
+      console.error("Error updating location:", error)
       toast({
         title: "Error",
-        description: "Failed to update location",
+        description: error instanceof Error ? error.message : "Failed to update location",
         variant: "destructive",
       })
     } finally {
@@ -177,41 +166,65 @@ export function LocationManagementDialog({
     }
   }
 
-  const handleCreateUser = async () => {
-    if (!locationId) return
+  const handleTreatmentToggle = (treatmentId: string, isActive: boolean) => {
+    setTreatmentUpdates((prev) => ({
+      ...prev,
+      [treatmentId]: {
+        ...prev[treatmentId],
+        is_active: isActive,
+      },
+    }))
+  }
+
+  const handleTreatmentPriceChange = (treatmentId: string, price: string) => {
+    const numPrice = price === "" ? null : Number.parseFloat(price)
+    setTreatmentUpdates((prev) => ({
+      ...prev,
+      [treatmentId]: {
+        ...prev[treatmentId],
+        price: numPrice,
+      },
+    }))
+  }
+
+  const handleTreatmentDurationChange = (treatmentId: string, duration: string) => {
+    const numDuration = duration === "" ? null : Number.parseInt(duration)
+    setTreatmentUpdates((prev) => ({
+      ...prev,
+      [treatmentId]: {
+        ...prev[treatmentId],
+        duration_minutes: numDuration,
+      },
+    }))
+  }
+
+  const handleSaveTreatments = async () => {
+    if (!location) return
 
     setLoading(true)
     try {
-      const result = await createUser({
-        ...newUserData,
-        location_id: locationId,
-      })
+      const updates = Object.entries(treatmentUpdates).map(([treatmentId, data]) => ({
+        treatment_id: treatmentId,
+        is_active: data.is_active,
+        price: data.price,
+        duration_minutes: data.duration_minutes,
+      }))
 
+      const result = await updateLocationTreatments(location.id, updates)
       if (result.success) {
-        setShowNewUserForm(false)
-        setNewUserData({
-          email: "",
-          first_name: "",
-          last_name: "",
-          role: "aesthetician",
-          password: "",
-        })
-        await loadLocationData() // Reload staff
+        await loadLocationData() // Reload data
         toast({
           title: "Success",
-          description: "User created successfully",
+          description: "Treatments updated successfully",
         })
       } else {
-        toast({
-          title: "Error",
-          description: result.error || "Failed to create user",
-          variant: "destructive",
-        })
+        throw new Error(result.error)
       }
     } catch (error) {
+      console.error("Error updating treatments:", error)
       toast({
         title: "Error",
-        description: "Failed to create user",
+        description: error instanceof Error ? error.message : "Failed to update treatments",
         variant: "destructive",
       })
     } finally {
@@ -219,60 +232,26 @@ export function LocationManagementDialog({
     }
   }
 
-  const handleUpdateStaffMember = async (userId: string, updates: Partial<UserProfile>) => {
-    setLoading(true)
-    try {
-      const result = await updateUser(userId, updates)
-      if (result.success) {
-        await loadLocationData() // Reload staff
-        toast({
-          title: "Success",
-          description: "Staff member updated successfully",
-        })
-      } else {
-        toast({
-          title: "Error",
-          description: result.error || "Failed to update staff member",
-          variant: "destructive",
-        })
-      }
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to update staff member",
-        variant: "destructive",
-      })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleToggleTreatment = async (treatmentId: string, enabled: boolean) => {
-    if (!locationId) return
+  const handleAssignUser = async (userId: string) => {
+    if (!location) return
 
     setLoading(true)
     try {
-      const result = await updateLocationTreatment(locationId, treatmentId, {
-        is_enabled: enabled,
-      })
-
+      const result = await assignUserToLocation(userId, location.id)
       if (result.success) {
-        await loadLocationData() // Reload treatments
+        await loadLocationData() // Reload data
         toast({
           title: "Success",
-          description: `Treatment ${enabled ? "enabled" : "disabled"} successfully`,
+          description: "User assigned successfully",
         })
       } else {
-        toast({
-          title: "Error",
-          description: result.error || "Failed to update treatment",
-          variant: "destructive",
-        })
+        throw new Error(result.error)
       }
     } catch (error) {
+      console.error("Error assigning user:", error)
       toast({
         title: "Error",
-        description: "Failed to update treatment",
+        description: error instanceof Error ? error.message : "Failed to assign user",
         variant: "destructive",
       })
     } finally {
@@ -280,32 +259,26 @@ export function LocationManagementDialog({
     }
   }
 
-  const handleUpdateTreatmentPrice = async (treatmentId: string, customPrice: number) => {
-    if (!locationId) return
+  const handleRemoveUser = async (userId: string) => {
+    if (!location) return
 
     setLoading(true)
     try {
-      const result = await updateLocationTreatment(locationId, treatmentId, {
-        custom_price: customPrice,
-      })
-
+      const result = await removeUserFromLocation(userId, location.id)
       if (result.success) {
-        await loadLocationData() // Reload treatments
+        await loadLocationData() // Reload data
         toast({
           title: "Success",
-          description: "Treatment price updated successfully",
+          description: "User removed successfully",
         })
       } else {
-        toast({
-          title: "Error",
-          description: result.error || "Failed to update treatment price",
-          variant: "destructive",
-        })
+        throw new Error(result.error)
       }
     } catch (error) {
+      console.error("Error removing user:", error)
       toast({
         title: "Error",
-        description: "Failed to update treatment price",
+        description: error instanceof Error ? error.message : "Failed to remove user",
         variant: "destructive",
       })
     } finally {
@@ -313,425 +286,348 @@ export function LocationManagementDialog({
     }
   }
 
-  if (!location) {
-    return null
-  }
+  if (!location) return null
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
-        <DialogHeader className="flex-shrink-0">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
+        <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MapPin className="h-5 w-5" />
-            {location.name}
-            <Badge variant={location.is_active ? "default" : "secondary"}>
-              {location.is_active ? "Active" : "Inactive"}
-            </Badge>
+            Manage {locationData?.name || location.name}
           </DialogTitle>
         </DialogHeader>
 
-        <div className="flex-1 overflow-hidden">
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="h-full flex flex-col">
-            <TabsList className="grid w-full grid-cols-3 flex-shrink-0">
-              <TabsTrigger value="overview">Overview</TabsTrigger>
-              <TabsTrigger value="staff">Staff ({staff.length})</TabsTrigger>
-              <TabsTrigger value="treatments">Treatments ({locationTreatments.length})</TabsTrigger>
-            </TabsList>
+        <Tabs defaultValue="overview" className="flex-1 overflow-hidden">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="staff">Staff ({locationStaff.length})</TabsTrigger>
+            <TabsTrigger value="treatments">
+              Treatments ({locationStats.activeTreatments}/{locationStats.totalTreatments})
+            </TabsTrigger>
+          </TabsList>
 
-            <div className="flex-1 overflow-hidden">
-              <TabsContent value="overview" className="h-full">
-                <ScrollArea className="h-full pr-4">
-                  <div className="space-y-6">
-                    {/* Location Details Card */}
+          <div className="mt-4 overflow-hidden flex-1">
+            <TabsContent value="overview" className="mt-0 h-full">
+              <ScrollArea className="h-[500px] pr-4">
+                <div className="space-y-6">
+                  {/* Stats Cards */}
+                  <div className="grid grid-cols-3 gap-4">
                     <Card>
-                      <CardHeader className="flex flex-row items-center justify-between">
-                        <div>
-                          <CardTitle>Location Details</CardTitle>
-                          <CardDescription>Manage location information and settings</CardDescription>
-                        </div>
-                        {!isEditing ? (
-                          <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
-                            <Edit2 className="h-4 w-4 mr-2" />
-                            Edit
-                          </Button>
-                        ) : (
-                          <div className="flex gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setIsEditing(false)
-                                setEditedLocation(location)
-                              }}
-                            >
-                              <X className="h-4 w-4 mr-2" />
-                              Cancel
-                            </Button>
-                            <Button size="sm" onClick={handleSaveLocation} disabled={loading}>
-                              <Save className="h-4 w-4 mr-2" />
-                              Save
-                            </Button>
-                          </div>
-                        )}
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        <div className="grid grid-cols-2 gap-4">
+                      <CardContent className="p-4">
+                        <div className="flex items-center gap-2">
+                          <Users className="h-4 w-4 text-blue-500" />
                           <div>
-                            <Label htmlFor="name">Location Name</Label>
-                            {isEditing ? (
-                              <Input
-                                id="name"
-                                value={editedLocation.name || ""}
-                                onChange={(e) => setEditedLocation({ ...editedLocation, name: e.target.value })}
-                              />
-                            ) : (
-                              <p className="text-sm font-medium">{location.name}</p>
-                            )}
-                          </div>
-                          <div>
-                            <Label htmlFor="phone">Phone</Label>
-                            {isEditing ? (
-                              <Input
-                                id="phone"
-                                value={editedLocation.phone || ""}
-                                onChange={(e) => setEditedLocation({ ...editedLocation, phone: e.target.value })}
-                              />
-                            ) : (
-                              <p className="text-sm font-medium flex items-center gap-2">
-                                <Phone className="h-4 w-4" />
-                                {location.phone}
-                              </p>
-                            )}
+                            <p className="text-sm font-medium">Staff</p>
+                            <p className="text-2xl font-bold">{locationStaff.length}</p>
                           </div>
                         </div>
-
-                        <div>
-                          <Label htmlFor="address">Address</Label>
-                          {isEditing ? (
-                            <Input
-                              id="address"
-                              value={editedLocation.address || ""}
-                              onChange={(e) => setEditedLocation({ ...editedLocation, address: e.target.value })}
-                            />
-                          ) : (
-                            <p className="text-sm font-medium">{location.address}</p>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-4">
-                          <div>
-                            <Label htmlFor="city">City</Label>
-                            {isEditing ? (
-                              <Input
-                                id="city"
-                                value={editedLocation.city || ""}
-                                onChange={(e) => setEditedLocation({ ...editedLocation, city: e.target.value })}
-                              />
-                            ) : (
-                              <p className="text-sm font-medium">{location.city}</p>
-                            )}
-                          </div>
-                          <div>
-                            <Label htmlFor="state">State</Label>
-                            {isEditing ? (
-                              <Input
-                                id="state"
-                                value={editedLocation.state || ""}
-                                onChange={(e) => setEditedLocation({ ...editedLocation, state: e.target.value })}
-                              />
-                            ) : (
-                              <p className="text-sm font-medium">{location.state}</p>
-                            )}
-                          </div>
-                          <div>
-                            <Label htmlFor="zip">ZIP Code</Label>
-                            {isEditing ? (
-                              <Input
-                                id="zip"
-                                value={editedLocation.zip_code || ""}
-                                onChange={(e) => setEditedLocation({ ...editedLocation, zip_code: e.target.value })}
-                              />
-                            ) : (
-                              <p className="text-sm font-medium">{location.zip_code}</p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div>
-                          <Label htmlFor="email">Email</Label>
-                          {isEditing ? (
-                            <Input
-                              id="email"
-                              type="email"
-                              value={editedLocation.email || ""}
-                              onChange={(e) => setEditedLocation({ ...editedLocation, email: e.target.value })}
-                            />
-                          ) : (
-                            <p className="text-sm font-medium flex items-center gap-2">
-                              <Mail className="h-4 w-4" />
-                              {location.email}
-                            </p>
-                          )}
-                        </div>
-
-                        {isEditing && (
-                          <div className="flex items-center space-x-2">
-                            <Switch
-                              id="is_active"
-                              checked={editedLocation.is_active ?? location.is_active}
-                              onCheckedChange={(checked) =>
-                                setEditedLocation({ ...editedLocation, is_active: checked })
-                              }
-                            />
-                            <Label htmlFor="is_active">Location Active</Label>
-                          </div>
-                        )}
                       </CardContent>
                     </Card>
-
-                    {/* Quick Stats */}
-                    <div className="grid grid-cols-3 gap-4">
-                      <Card>
-                        <CardContent className="p-4">
-                          <div className="flex items-center gap-2">
-                            <Users className="h-5 w-5 text-blue-500" />
-                            <div>
-                              <p className="text-2xl font-bold">{staff.length}</p>
-                              <p className="text-sm text-muted-foreground">Staff Members</p>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                      <Card>
-                        <CardContent className="p-4">
-                          <div className="flex items-center gap-2">
-                            <Scissors className="h-5 w-5 text-green-500" />
-                            <div>
-                              <p className="text-2xl font-bold">
-                                {locationTreatments.filter((t) => t.is_enabled).length}
-                              </p>
-                              <p className="text-sm text-muted-foreground">Active Treatments</p>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                      <Card>
-                        <CardContent className="p-4">
-                          <div className="flex items-center gap-2">
-                            <Star className="h-5 w-5 text-yellow-500" />
-                            <div>
-                              <p className="text-2xl font-bold">4.8</p>
-                              <p className="text-sm text-muted-foreground">Average Rating</p>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </div>
-                  </div>
-                </ScrollArea>
-              </TabsContent>
-
-              <TabsContent value="staff" className="h-full">
-                <ScrollArea className="h-full pr-4">
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-center">
-                      <div>
-                        <h3 className="text-lg font-semibold">Staff Management</h3>
-                        <p className="text-sm text-muted-foreground">Manage staff assignments for this location</p>
-                      </div>
-                      <Button onClick={() => setShowNewUserForm(true)}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        Add Staff
-                      </Button>
-                    </div>
-
-                    {showNewUserForm && (
-                      <Card>
-                        <CardHeader>
-                          <CardTitle>Add New Staff Member</CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                          <div className="grid grid-cols-2 gap-4">
-                            <div>
-                              <Label htmlFor="first_name">First Name</Label>
-                              <Input
-                                id="first_name"
-                                value={newUserData.first_name}
-                                onChange={(e) => setNewUserData({ ...newUserData, first_name: e.target.value })}
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="last_name">Last Name</Label>
-                              <Input
-                                id="last_name"
-                                value={newUserData.last_name}
-                                onChange={(e) => setNewUserData({ ...newUserData, last_name: e.target.value })}
-                              />
-                            </div>
-                          </div>
+                    <Card>
+                      <CardContent className="p-4">
+                        <div className="flex items-center gap-2">
+                          <Activity className="h-4 w-4 text-green-500" />
                           <div>
+                            <p className="text-sm font-medium">Active Treatments</p>
+                            <p className="text-2xl font-bold">{locationStats.activeTreatments}</p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-4">
+                        <div className="flex items-center gap-2">
+                          <DollarSign className="h-4 w-4 text-yellow-500" />
+                          <div>
+                            <p className="text-sm font-medium">Total Treatments</p>
+                            <p className="text-2xl font-bold">{locationStats.totalTreatments}</p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {/* Location Details */}
+                  <Card>
+                    <CardHeader className="flex flex-row items-center justify-between">
+                      <div>
+                        <CardTitle>Location Details</CardTitle>
+                        <CardDescription>Basic information about this location</CardDescription>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEditingOverview(!editingOverview)}
+                        disabled={loading}
+                      >
+                        {editingOverview ? <X className="h-4 w-4" /> : <Edit2 className="h-4 w-4" />}
+                        {editingOverview ? "Cancel" : "Edit"}
+                      </Button>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      {editingOverview ? (
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="name">Name</Label>
+                            <Input
+                              id="name"
+                              value={formData.name}
+                              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="phone">Phone</Label>
+                            <Input
+                              id="phone"
+                              value={formData.phone}
+                              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-2 col-span-2">
+                            <Label htmlFor="address">Address</Label>
+                            <Input
+                              id="address"
+                              value={formData.address}
+                              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="city">City</Label>
+                            <Input
+                              id="city"
+                              value={formData.city}
+                              onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="state">State</Label>
+                            <Input
+                              id="state"
+                              value={formData.state}
+                              onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="zip">ZIP Code</Label>
+                            <Input
+                              id="zip"
+                              value={formData.zip_code}
+                              onChange={(e) => setFormData({ ...formData, zip_code: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-2">
                             <Label htmlFor="email">Email</Label>
                             <Input
                               id="email"
                               type="email"
-                              value={newUserData.email}
-                              onChange={(e) => setNewUserData({ ...newUserData, email: e.target.value })}
+                              value={formData.email}
+                              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                             />
                           </div>
-                          <div className="grid grid-cols-2 gap-4">
-                            <div>
-                              <Label htmlFor="role">Role</Label>
-                              <Select
-                                value={newUserData.role}
-                                onValueChange={(value: UserRole) => setNewUserData({ ...newUserData, role: value })}
-                              >
-                                <SelectTrigger>
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="aesthetician">Aesthetician</SelectItem>
-                                  <SelectItem value="consultant">Consultant</SelectItem>
-                                  <SelectItem value="office">Office Staff</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <div>
-                              <Label htmlFor="password">Temporary Password</Label>
-                              <Input
-                                id="password"
-                                type="password"
-                                value={newUserData.password}
-                                onChange={(e) => setNewUserData({ ...newUserData, password: e.target.value })}
-                              />
-                            </div>
-                          </div>
-                          <div className="flex gap-2">
-                            <Button onClick={handleCreateUser} disabled={loading}>
-                              Create User
-                            </Button>
-                            <Button variant="outline" onClick={() => setShowNewUserForm(false)}>
+                          <div className="col-span-2 flex justify-end gap-2">
+                            <Button variant="outline" onClick={() => setEditingOverview(false)}>
                               Cancel
                             </Button>
+                            <Button onClick={handleSaveOverview} disabled={loading}>
+                              <Save className="h-4 w-4 mr-2" />
+                              Save Changes
+                            </Button>
                           </div>
-                        </CardContent>
-                      </Card>
-                    )}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="flex items-center gap-2">
+                            <MapPin className="h-4 w-4 text-muted-foreground" />
+                            <div>
+                              <p className="font-medium">{locationData?.address}</p>
+                              <p className="text-sm text-muted-foreground">
+                                {locationData?.city}, {locationData?.state} {locationData?.zip_code}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Phone className="h-4 w-4 text-muted-foreground" />
+                            <p>{locationData?.phone || "No phone"}</p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Mail className="h-4 w-4 text-muted-foreground" />
+                            <p>{locationData?.email || "No email"}</p>
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+              </ScrollArea>
+            </TabsContent>
 
-                    <div className="space-y-3">
-                      {staff.map((member) => (
-                        <Card key={member.id}>
+            <TabsContent value="staff" className="mt-0 h-full">
+              <ScrollArea className="h-[500px] pr-4">
+                <div className="space-y-4">
+                  {/* Current Staff */}
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Current Staff ({locationStaff.length})</CardTitle>
+                      <CardDescription>Staff members assigned to this location</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {locationStaff.length === 0 ? (
+                        <p className="text-muted-foreground text-center py-4">No staff assigned to this location</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {locationStaff.map((staff) => (
+                            <div key={staff.id} className="flex items-center justify-between p-3 border rounded-lg">
+                              <div className="flex items-center gap-3">
+                                <div>
+                                  <p className="font-medium">{staff.full_name}</p>
+                                  <p className="text-sm text-muted-foreground">{staff.email}</p>
+                                </div>
+                                <Badge variant="secondary">{staff.role}</Badge>
+                                {!staff.is_active && <Badge variant="destructive">Inactive</Badge>}
+                              </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleRemoveUser(staff.id)}
+                                disabled={loading}
+                              >
+                                <Minus className="h-4 w-4" />
+                                Remove
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {/* Available Staff */}
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Available Staff ({unassignedUsers.length})</CardTitle>
+                      <CardDescription>Staff members not assigned to any location</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {unassignedUsers.length === 0 ? (
+                        <p className="text-muted-foreground text-center py-4">No unassigned staff available</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {unassignedUsers.map((user) => (
+                            <div key={user.id} className="flex items-center justify-between p-3 border rounded-lg">
+                              <div className="flex items-center gap-3">
+                                <div>
+                                  <p className="font-medium">{user.full_name}</p>
+                                  <p className="text-sm text-muted-foreground">{user.email}</p>
+                                </div>
+                                <Badge variant="secondary">{user.role}</Badge>
+                              </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleAssignUser(user.id)}
+                                disabled={loading}
+                              >
+                                <Plus className="h-4 w-4" />
+                                Assign
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+              </ScrollArea>
+            </TabsContent>
+
+            <TabsContent value="treatments" className="mt-0 h-full">
+              <ScrollArea className="h-[500px] pr-4">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-lg font-semibold">Treatment Configuration</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Enable/disable treatments and set custom pricing for this location
+                      </p>
+                    </div>
+                    <Button onClick={handleSaveTreatments} disabled={loading}>
+                      <Save className="h-4 w-4 mr-2" />
+                      Save Changes
+                    </Button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {availableTreatments.map((treatment) => {
+                      const locationTreatment = locationTreatments.find((lt) => lt.treatment_id === treatment.id)
+                      const updates = treatmentUpdates[treatment.id] || {
+                        is_active: locationTreatment?.is_active || false,
+                        price: locationTreatment?.price || treatment.base_price,
+                        duration_minutes: locationTreatment?.duration_minutes || treatment.duration,
+                      }
+
+                      return (
+                        <Card key={treatment.id}>
                           <CardContent className="p-4">
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-3">
-                                <div className="h-10 w-10 rounded-full bg-gradient-to-r from-blue-500 to-purple-500 flex items-center justify-center text-white font-semibold">
-                                  {member.first_name[0]}
-                                  {member.last_name[0]}
-                                </div>
+                                <Switch
+                                  checked={updates.is_active}
+                                  onCheckedChange={(checked) => handleTreatmentToggle(treatment.id, checked)}
+                                />
                                 <div>
-                                  <p className="font-medium">
-                                    {member.first_name} {member.last_name}
-                                  </p>
-                                  <p className="text-sm text-muted-foreground">{member.email}</p>
+                                  <div className="flex items-center gap-2">
+                                    <p className="font-medium">{treatment.name}</p>
+                                    {treatment.category && (
+                                      <Badge
+                                        variant="secondary"
+                                        style={{ backgroundColor: treatment.category.color + "20" }}
+                                      >
+                                        {treatment.category.name}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  {treatment.description && (
+                                    <p className="text-sm text-muted-foreground">{treatment.description}</p>
+                                  )}
                                 </div>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <Badge variant={member.role === "admin" ? "default" : "secondary"}>{member.role}</Badge>
-                                <Badge variant={member.is_active ? "default" : "destructive"}>
-                                  {member.is_active ? "Active" : "Inactive"}
-                                </Badge>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleUpdateStaffMember(member.id, { is_active: !member.is_active })}
-                                >
-                                  {member.is_active ? "Deactivate" : "Activate"}
-                                </Button>
+                              <div className="flex items-center gap-4">
+                                <div className="flex items-center gap-2">
+                                  <DollarSign className="h-4 w-4 text-muted-foreground" />
+                                  <Input
+                                    type="number"
+                                    placeholder={treatment.base_price.toString()}
+                                    value={updates.price || ""}
+                                    onChange={(e) => handleTreatmentPriceChange(treatment.id, e.target.value)}
+                                    className="w-20"
+                                    disabled={!updates.is_active}
+                                  />
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <Clock className="h-4 w-4 text-muted-foreground" />
+                                  <Input
+                                    type="number"
+                                    placeholder={treatment.duration.toString()}
+                                    value={updates.duration_minutes || ""}
+                                    onChange={(e) => handleTreatmentDurationChange(treatment.id, e.target.value)}
+                                    className="w-20"
+                                    disabled={!updates.is_active}
+                                  />
+                                  <span className="text-sm text-muted-foreground">min</span>
+                                </div>
                               </div>
                             </div>
                           </CardContent>
                         </Card>
-                      ))}
-                    </div>
+                      )
+                    })}
                   </div>
-                </ScrollArea>
-              </TabsContent>
-
-              <TabsContent value="treatments" className="h-full">
-                <ScrollArea className="h-full pr-4">
-                  <div className="space-y-4">
-                    <div>
-                      <h3 className="text-lg font-semibold">Treatment Management</h3>
-                      <p className="text-sm text-muted-foreground">
-                        Configure which treatments are available at this location
-                      </p>
-                    </div>
-
-                    <div className="space-y-3">
-                      {allTreatments.map((treatment) => {
-                        const locationTreatment = locationTreatments.find((lt) => lt.treatment_id === treatment.id)
-                        const isEnabled = locationTreatment?.is_enabled || false
-                        const customPrice = locationTreatment?.custom_price
-
-                        return (
-                          <Card key={treatment.id}>
-                            <CardContent className="p-4">
-                              <div className="flex items-center justify-between">
-                                <div className="flex-1">
-                                  <div className="flex items-center gap-3">
-                                    <Switch
-                                      checked={isEnabled}
-                                      onCheckedChange={(checked) => handleToggleTreatment(treatment.id, checked)}
-                                    />
-                                    <div>
-                                      <p className="font-medium">{treatment.name}</p>
-                                      <p className="text-sm text-muted-foreground">{treatment.description}</p>
-                                    </div>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-4">
-                                  <div className="text-right">
-                                    <div className="flex items-center gap-2">
-                                      <Clock className="h-4 w-4" />
-                                      <span className="text-sm">{treatment.duration} min</span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                      <DollarSign className="h-4 w-4" />
-                                      {isEnabled && customPrice ? (
-                                        <div className="flex items-center gap-2">
-                                          <Input
-                                            type="number"
-                                            value={customPrice}
-                                            onChange={(e) =>
-                                              handleUpdateTreatmentPrice(
-                                                treatment.id,
-                                                Number.parseFloat(e.target.value),
-                                              )
-                                            }
-                                            className="w-20 h-8"
-                                            step="0.01"
-                                          />
-                                        </div>
-                                      ) : (
-                                        <span className="text-sm">${treatment.base_price}</span>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <Badge variant={treatment.category === "facial" ? "default" : "secondary"}>
-                                    {treatment.category}
-                                  </Badge>
-                                </div>
-                              </div>
-                            </CardContent>
-                          </Card>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </ScrollArea>
-              </TabsContent>
-            </div>
-          </Tabs>
-        </div>
+                </div>
+              </ScrollArea>
+            </TabsContent>
+          </div>
+        </Tabs>
       </DialogContent>
     </Dialog>
   )

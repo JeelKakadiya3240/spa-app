@@ -10,7 +10,8 @@ export interface UserProfile {
   email: string
   first_name: string
   last_name: string
-  role: "admin" | "office" | "aesthetician" | "consultant"
+  full_name: string
+  role: UserRole
   location_id?: string
   is_active: boolean
   created_at: string
@@ -41,6 +42,23 @@ export interface UserWithLocationContext {
     state: string
   }>
   needsLocationSelection: boolean
+}
+
+export interface CreateUserData {
+  email: string
+  first_name: string
+  last_name: string
+  role: UserRole
+  password: string
+  location_id?: string
+}
+
+export interface UpdateUserData {
+  first_name?: string
+  last_name?: string
+  role?: UserRole
+  is_active?: boolean
+  location_id?: string
 }
 
 export async function getCurrentUser() {
@@ -264,90 +282,166 @@ export async function createUserProfile(userData: {
   }
 }
 
-// New createUser function for the missing export
-export async function createUser(userData: {
-  email: string
-  first_name: string
-  last_name: string
-  role: UserRole
-  location_id?: string
-  password?: string
-}): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+export async function createUser(userData: CreateUserData) {
   try {
-    // First create the auth user if password is provided
-    if (userData.password) {
-      const { data: authUser, error: authError } = await supabase.auth.signUp({
-        email: userData.email,
-        password: userData.password,
-      })
+    console.log("🔄 Creating user:", userData.email)
 
-      if (authError) {
-        console.error("Error creating auth user:", authError)
-        return { success: false, error: authError.message }
-      }
+    // Create auth user
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email: userData.email,
+      password: userData.password,
+      email_confirm: true,
+    })
 
-      if (!authUser.user) {
-        return { success: false, error: "Failed to create auth user" }
-      }
+    if (authError) {
+      console.error("❌ Auth creation error:", authError)
+      return { success: false, error: authError.message }
+    }
 
-      // Create the user profile with the auth user ID
-      const profileData = {
-        id: authUser.user.id,
+    if (!authData.user) {
+      return { success: false, error: "Failed to create auth user" }
+    }
+
+    // Create user profile
+    const { data: profileData, error: profileError } = await supabase
+      .from("user_profiles")
+      .insert({
+        id: authData.user.id,
         email: userData.email,
         first_name: userData.first_name,
         last_name: userData.last_name,
+        full_name: `${userData.first_name} ${userData.last_name}`,
         role: userData.role,
-        location_id: userData.location_id,
         is_active: true,
-      }
+        location_id: userData.location_id,
+      })
+      .select()
+      .single()
 
-      const { data: profile, error: profileError } = await supabase
-        .from("user_profiles")
-        .insert([profileData])
-        .select()
-        .single()
-
-      if (profileError) {
-        console.error("Error creating user profile:", profileError)
-        return { success: false, error: profileError.message }
-      }
-
-      return { success: true, user: profile }
-    } else {
-      // Just create the profile without auth user (for invitations)
-      return await createUserProfile(userData)
+    if (profileError) {
+      console.error("❌ Profile creation error:", profileError)
+      // Clean up auth user if profile creation fails
+      await supabase.auth.admin.deleteUser(authData.user.id)
+      return { success: false, error: profileError.message }
     }
+
+    console.log("✅ User created successfully:", profileData)
+    return { success: true, user: profileData }
   } catch (error) {
-    console.error("Error in createUser:", error)
-    return { success: false, error: "Failed to create user" }
+    console.error("❌ Unexpected error creating user:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unexpected error occurred",
+    }
   }
 }
 
-// New updateUser function for the missing export
-export async function updateUser(
-  userId: string,
-  updates: Partial<UserProfile>,
-): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+export async function updateUser(userId: string, updates: UpdateUserData) {
   try {
-    const { data: profile, error } = await supabase
-      .from("user_profiles")
-      .update(updates)
-      .eq("id", userId)
-      .select(`
-        *,
-        location:locations(*)
-      `)
-      .single()
+    console.log("🔄 Updating user:", userId, updates)
+
+    const updateData: any = { ...updates }
+
+    // Update full_name if first_name or last_name changed
+    if (updates.first_name || updates.last_name) {
+      const { data: currentUser } = await supabase
+        .from("user_profiles")
+        .select("first_name, last_name")
+        .eq("id", userId)
+        .single()
+
+      if (currentUser) {
+        const firstName = updates.first_name || currentUser.first_name
+        const lastName = updates.last_name || currentUser.last_name
+        updateData.full_name = `${firstName} ${lastName}`
+      }
+    }
+
+    const { data, error } = await supabase.from("user_profiles").update(updateData).eq("id", userId).select().single()
 
     if (error) {
-      console.error("Error updating user:", error)
+      console.error("❌ User update error:", error)
       return { success: false, error: error.message }
     }
 
-    return { success: true, user: profile }
+    console.log("✅ User updated successfully:", data)
+    return { success: true, user: data }
   } catch (error) {
-    console.error("Error in updateUser:", error)
-    return { success: false, error: "Failed to update user" }
+    console.error("❌ Unexpected error updating user:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unexpected error occurred",
+    }
+  }
+}
+
+export async function getUserById(userId: string) {
+  try {
+    const { data, error } = await supabase.from("user_profiles").select("*").eq("id", userId).single()
+
+    if (error) {
+      console.error("❌ Error fetching user:", error)
+      return { success: false, error: error.message }
+    }
+
+    return { success: true, user: data }
+  } catch (error) {
+    console.error("❌ Unexpected error fetching user:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unexpected error occurred",
+    }
+  }
+}
+
+export async function getAllUsers() {
+  try {
+    const { data, error } = await supabase.from("user_profiles").select("*").order("created_at", { ascending: false })
+
+    if (error) {
+      console.error("❌ Error fetching users:", error)
+      return { success: false, error: error.message, users: [] }
+    }
+
+    return { success: true, users: data || [] }
+  } catch (error) {
+    console.error("❌ Unexpected error fetching users:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unexpected error occurred",
+      users: [],
+    }
+  }
+}
+
+export async function deleteUser(userId: string) {
+  try {
+    console.log("🔄 Deleting user:", userId)
+
+    // Delete user profile first
+    const { error: profileError } = await supabase.from("user_profiles").delete().eq("id", userId)
+
+    if (profileError) {
+      console.error("❌ Profile deletion error:", profileError)
+      return { success: false, error: profileError.message }
+    }
+
+    // Delete auth user
+    const { error: authError } = await supabase.auth.admin.deleteUser(userId)
+
+    if (authError) {
+      console.error("❌ Auth deletion error:", authError)
+      return { success: false, error: authError.message }
+    }
+
+    console.log("✅ User deleted successfully")
+    return { success: true }
+  } catch (error) {
+    console.error("❌ Unexpected error deleting user:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unexpected error occurred",
+    }
   }
 }
 

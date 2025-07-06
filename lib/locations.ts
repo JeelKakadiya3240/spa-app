@@ -4,8 +4,12 @@ export interface Location {
   id: string
   name: string
   address: string
-  phone: string
-  email: string
+  city: string
+  state: string
+  zip_code: string | null
+  phone: string | null
+  email: string | null
+  timezone: string
   slug: string
   is_active: boolean
   created_at: string
@@ -85,6 +89,10 @@ export interface CreateLocationData {
   phone: string
   email: string
   slug: string
+  city: string
+  state: string
+  zip_code?: string
+  timezone?: string
 }
 
 export interface UpdateLocationData {
@@ -93,6 +101,10 @@ export interface UpdateLocationData {
   phone?: string
   email?: string
   slug?: string
+  city?: string
+  state?: string
+  zip_code?: string
+  timezone?: string
   is_active?: boolean
 }
 
@@ -108,8 +120,11 @@ export interface UserProfile {
   email: string
   first_name: string
   last_name: string
+  full_name: string
   role: string
   is_active: boolean
+  created_at: string
+  updated_at: string
 }
 
 export interface StaffMember {
@@ -134,9 +149,9 @@ export interface UserLocationAssignment {
 }
 
 // Get all locations
-export async function getLocations(): Promise<Location[]> {
+export async function getAllLocations() {
   try {
-    console.log("🏢 Fetching locations...")
+    console.log("🔍 [LIB] getAllLocations called")
 
     const { data, error } = await supabase
       .from("locations")
@@ -145,15 +160,26 @@ export async function getLocations(): Promise<Location[]> {
       .order("name", { ascending: true })
 
     if (error) {
-      console.error("❌ Error fetching locations:", error)
-      throw new Error(`Failed to fetch locations: ${error.message}`)
+      console.error("❌ [LIB] Supabase error:", error)
+      return {
+        success: false,
+        error: error.message,
+        locations: [],
+      }
     }
 
-    console.log("✅ Locations fetched successfully:", data?.length || 0)
-    return data || []
+    console.log("✅ [LIB] Locations fetched:", data?.length || 0)
+    return {
+      success: true,
+      locations: data || [],
+    }
   } catch (error) {
-    console.error("❌ Error in getLocations:", error)
-    throw error
+    console.error("❌ [LIB] Unexpected error:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unexpected error occurred",
+      locations: [],
+    }
   }
 }
 
@@ -223,6 +249,10 @@ export async function createLocation(locationData: CreateLocationData): Promise<
         phone: locationData.phone.trim(),
         email: locationData.email.trim(),
         slug: locationData.slug.trim(),
+        city: locationData.city.trim(),
+        state: locationData.state.trim(),
+        zip_code: locationData.zip_code?.trim() || null,
+        timezone: locationData.timezone || "America/New_York",
         is_active: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -277,6 +307,10 @@ export async function updateLocation(id: string, updates: UpdateLocationData): P
     if (updates.phone !== undefined) updateData.phone = updates.phone.trim()
     if (updates.email !== undefined) updateData.email = updates.email.trim()
     if (updates.slug !== undefined) updateData.slug = updates.slug.trim()
+    if (updates.city !== undefined) updateData.city = updates.city.trim()
+    if (updates.state !== undefined) updateData.state = updates.state.trim()
+    if (updates.zip_code !== undefined) updateData.zip_code = updates.zip_code?.trim() || null
+    if (updates.timezone !== undefined) updateData.timezone = updates.timezone
     if (updates.is_active !== undefined) updateData.is_active = updates.is_active
 
     const { data, error } = await supabase.from("locations").update(updateData).eq("id", id).select().single()
@@ -721,6 +755,7 @@ export async function getAllUsersWithAssignments(): Promise<
         email,
         first_name,
         last_name,
+        full_name,
         role,
         is_active,
         user_location_assignments(
@@ -739,7 +774,7 @@ export async function getAllUsersWithAssignments(): Promise<
     const users = (data || []).map((user) => ({
       id: user.id,
       email: user.email,
-      full_name: `${user.first_name} ${user.last_name}`,
+      full_name: user.full_name || `${user.first_name} ${user.last_name}`,
       role: user.role,
       is_active: user.is_active,
       locations: (user.user_location_assignments || []).map((assignment: any) => ({
@@ -813,8 +848,11 @@ export async function getUnassignedUsers(): Promise<UserProfile[]> {
         email,
         first_name,
         last_name,
+        full_name,
         role,
-        is_active
+        is_active,
+        created_at,
+        updated_at
       `)
       .in("role", ["aesthetician", "consultant"])
       .eq("is_active", true)
@@ -970,20 +1008,7 @@ export async function debugLocationStaff(locationId: string): Promise<{
   }
 }
 
-// Legacy compatibility functions
-export async function getAllLocations(): Promise<{
-  success: boolean
-  locations?: Location[]
-  error?: string
-}> {
-  try {
-    const locations = await getLocations()
-    return { success: true, locations }
-  } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : "Failed to fetch locations" }
-  }
-}
-
+// Legacy compatibility function
 export async function getLocationTreatmentData(locationId: string): Promise<{
   success: boolean
   treatments?: LocationTreatment[]
