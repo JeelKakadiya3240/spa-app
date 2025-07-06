@@ -1,19 +1,19 @@
 "use client"
 
 import type React from "react"
+import type { CreateUserData } from "@/lib/user"
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
-import { UserPlus, Loader2, CheckCircle } from "lucide-react"
+import { UserPlus, Eye, EyeOff, RefreshCw } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { createUser, type UserRole } from "@/lib/user"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Checkbox } from "@/components/ui/checkbox"
 
 interface CreateUserFormProps {
   locations?: any[]
@@ -40,7 +40,8 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
     location_ids: [],
     current_location_id: null,
   })
-  const [saving, setSaving] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
 
   const updateFormData = (updates: Partial<UserFormData>) => {
     setFormData((prev) => ({ ...prev, ...updates }))
@@ -75,6 +76,15 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
     updateFormData(updates)
   }
 
+  const generatePassword = () => {
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*"
+    let password = ""
+    for (let i = 0; i < 12; i++) {
+      password += chars.charAt(Math.floor(Math.random() * chars.length))
+    }
+    updateFormData({ password })
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
@@ -92,6 +102,15 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
       return
     }
 
+    if (formData.password.length < 6) {
+      toast({
+        title: "Validation Error",
+        description: "Password must be at least 6 characters long",
+        variant: "destructive",
+      })
+      return
+    }
+
     // Validate location assignments for non-admin users
     if (formData.role !== "admin" && formData.location_ids.length === 0) {
       toast({
@@ -103,10 +122,19 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
     }
 
     try {
-      setSaving(true)
-      console.log("👤 Creating user:", formData)
+      setCreating(true)
 
-      const result = await createUser(formData)
+      const userData: CreateUserData = {
+        email: formData.email,
+        password: formData.password,
+        first_name: formData.first_name,
+        last_name: formData.last_name,
+        role: formData.role,
+        location_ids: formData.location_ids,
+        current_location_id: formData.current_location_id,
+      }
+
+      const result = await createUser(userData)
 
       if (!result.success) {
         throw new Error(result.error || "Failed to create user")
@@ -130,14 +158,14 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
 
       onSuccess?.()
     } catch (error) {
-      console.error("❌ Error creating user:", error)
+      console.error("Error creating user:", error)
       toast({
         title: "Error Creating User",
         description: error instanceof Error ? error.message : "Failed to create user",
         variant: "destructive",
       })
     } finally {
-      setSaving(false)
+      setCreating(false)
     }
   }
 
@@ -163,10 +191,9 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
     if (formData.location_ids.length === 0) {
       return "No locations assigned"
     }
-    return locations
-      .filter((loc) => formData.location_ids.includes(loc.id))
-      .map((loc) => loc.name)
-      .join(", ")
+    const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id)).map((loc) => loc.name)
+
+    return assignedLocations.length > 0 ? assignedLocations.join(", ") : "No matching locations found"
   }
 
   return (
@@ -177,14 +204,16 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
           <UserPlus className="h-5 w-5" />
           <h2 className="text-lg sm:text-xl font-semibold">Create New User</h2>
         </div>
-        <p className="text-sm text-muted-foreground mt-1">Add a new user to the system with appropriate permissions</p>
+        <p className="text-sm text-muted-foreground mt-1">
+          Add a new user to the system with appropriate access levels
+        </p>
       </div>
 
       {/* Scrollable Content */}
       <div className="flex-1 overflow-hidden">
         <ScrollArea className="h-full">
           <div className="p-4 sm:p-6 pb-24 sm:pb-6">
-            <div className="space-y-4 sm:space-y-6">
+            <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base sm:text-lg">User Information</CardTitle>
@@ -227,20 +256,39 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                       required
                       className="w-full"
                     />
+                    <p className="text-xs text-muted-foreground">This will be used for login and notifications</p>
                   </div>
 
                   <div className="space-y-2">
                     <Label htmlFor="password">Password *</Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      value={formData.password}
-                      onChange={(e) => updateFormData({ password: e.target.value })}
-                      placeholder="Enter a secure password"
-                      required
-                      className="w-full"
-                    />
-                    <p className="text-xs text-muted-foreground">Password should be at least 8 characters long</p>
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <Input
+                          id="password"
+                          type={showPassword ? "text" : "password"}
+                          value={formData.password}
+                          onChange={(e) => updateFormData({ password: e.target.value })}
+                          placeholder="Enter password"
+                          required
+                          className="w-full pr-10"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                          onClick={() => setShowPassword(!showPassword)}
+                        >
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </Button>
+                      </div>
+                      <Button type="button" variant="outline" onClick={generatePassword}>
+                        <RefreshCw className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Minimum 6 characters. Click refresh to generate a secure password.
+                    </p>
                   </div>
                 </CardContent>
               </Card>
@@ -252,155 +300,71 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="role">Role *</Label>
+                    <Label htmlFor="role">User Role *</Label>
                     <Select value={formData.role} onValueChange={handleRoleChange}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a role" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="admin">
-                          <div className="flex flex-col items-start">
-                            <span className="font-medium">Admin</span>
-                            <span className="text-xs text-muted-foreground">Full system access</span>
-                          </div>
-                        </SelectItem>
-                        <SelectItem value="office">
-                          <div className="flex flex-col items-start">
-                            <span className="font-medium">Office Staff</span>
-                            <span className="text-xs text-muted-foreground">Administrative access</span>
-                          </div>
-                        </SelectItem>
-                        <SelectItem value="aesthetician">
-                          <div className="flex flex-col items-start">
-                            <span className="font-medium">Aesthetician</span>
-                            <span className="text-xs text-muted-foreground">Treatment provider</span>
-                          </div>
-                        </SelectItem>
-                        <SelectItem value="consultant">
-                          <div className="flex flex-col items-start">
-                            <span className="font-medium">Consultant</span>
-                            <span className="text-xs text-muted-foreground">Sales and booking</span>
-                          </div>
-                        </SelectItem>
+                        <SelectItem value="admin">Administrator</SelectItem>
+                        <SelectItem value="office">Office Staff</SelectItem>
+                        <SelectItem value="aesthetician">Aesthetician</SelectItem>
+                        <SelectItem value="consultant">Consultant</SelectItem>
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">{getRoleDescription(formData.role)}</p>
                   </div>
 
-                  {/* Current Location Access Summary */}
-                  <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-sm font-medium text-blue-900">Location Access</span>
+                  {formData.role !== "admin" && (
+                    <div className="space-y-3">
+                      <Label>Location Access *</Label>
+                      <div className="space-y-2 max-h-40 overflow-y-auto border rounded-md p-3">
+                        {locations.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">No locations available</p>
+                        ) : (
+                          locations.map((location) => (
+                            <div key={location.id} className="flex items-center space-x-2">
+                              <Checkbox
+                                id={`location-${location.id}`}
+                                checked={formData.location_ids.includes(location.id)}
+                                onCheckedChange={(checked) => handleLocationToggle(location.id, checked as boolean)}
+                              />
+                              <Label htmlFor={`location-${location.id}`} className="text-sm font-normal">
+                                {location.name}
+                              </Label>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground">Select the locations this user can access</p>
                     </div>
-                    <p className="text-sm text-blue-700">{getAssignedLocationNames()}</p>
+                  )}
+
+                  <div className="p-3 bg-muted rounded-md">
+                    <p className="text-sm font-medium">Access Summary:</p>
+                    <p className="text-sm text-muted-foreground">{getAssignedLocationNames()}</p>
                   </div>
                 </CardContent>
               </Card>
 
-              {formData.role !== "admin" && locations.length > 0 && (
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-base sm:text-lg">Location Access</CardTitle>
-                    <CardDescription className="text-sm">Select which locations this user can access</CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="space-y-3">
-                      {locations.map((location) => {
-                        const isChecked = formData.location_ids.includes(location.id)
-                        return (
-                          <div
-                            key={location.id}
-                            className={`flex items-center space-x-3 p-3 rounded-lg border transition-colors ${
-                              isChecked ? "bg-green-50 border-green-200" : "hover:bg-gray-50"
-                            }`}
-                          >
-                            <Switch
-                              id={`location-${location.id}`}
-                              checked={isChecked}
-                              onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
-                            />
-                            <Label htmlFor={`location-${location.id}`} className="text-sm flex-1 cursor-pointer">
-                              <div>
-                                <div className="font-medium">{location.name}</div>
-                                {location.address && (
-                                  <div className="text-xs text-muted-foreground">{location.address}</div>
-                                )}
-                              </div>
-                            </Label>
-                            {isChecked && <CheckCircle className="h-4 w-4 text-green-600" />}
-                          </div>
-                        )
-                      })}
-                    </div>
-
-                    {formData.location_ids.length === 0 && (
-                      <div className="p-3 bg-yellow-50 rounded-lg border border-yellow-200">
-                        <p className="text-sm text-yellow-800">
-                          ⚠️ This user needs at least one location assignment to access the system.
-                        </p>
-                      </div>
-                    )}
-
-                    {formData.location_ids.length > 1 && (
-                      <div className="space-y-2">
-                        <Label htmlFor="current_location">Default Location</Label>
-                        <Select
-                          value={formData.current_location_id || ""}
-                          onValueChange={(value) => updateFormData({ current_location_id: value || null })}
-                        >
-                          <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Select default location" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {locations
-                              .filter((loc) => formData.location_ids.includes(loc.id))
-                              .map((location) => (
-                                <SelectItem key={location.id} value={location.id}>
-                                  {location.name}
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
-                        <p className="text-xs text-muted-foreground">
-                          The location the user will see by default when they log in
-                        </p>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
-            </div>
+              <div className="flex justify-end gap-3 pt-4">
+                <Button type="submit" disabled={creating} className="min-w-[120px]">
+                  {creating ? (
+                    <>
+                      <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                      Creating...
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus className="mr-2 h-4 w-4" />
+                      Create User
+                    </>
+                  )}
+                </Button>
+              </div>
+            </form>
           </div>
         </ScrollArea>
-      </div>
-
-      {/* Fixed Footer with Buttons */}
-      <Separator />
-      <div className="flex-shrink-0 p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row justify-end gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onSuccess?.()}
-            disabled={saving}
-            className="w-full sm:w-auto order-2 sm:order-1"
-          >
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto order-1 sm:order-2">
-            {saving ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Creating...
-              </>
-            ) : (
-              <>
-                <CheckCircle className="h-4 w-4 mr-2" />
-                Create User
-              </>
-            )}
-          </Button>
-        </div>
       </div>
     </div>
   )
