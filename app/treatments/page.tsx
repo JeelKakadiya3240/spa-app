@@ -18,12 +18,26 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Search, Edit, Trash2, Clock, DollarSign, AlertCircle, X, Link } from "lucide-react"
+import {
+  Plus,
+  Search,
+  Edit,
+  Trash2,
+  Clock,
+  DollarSign,
+  AlertCircle,
+  X,
+  Link,
+  Shield,
+  RefreshCw,
+  CheckCircle,
+} from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useToast } from "@/hooks/use-toast"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { CategoryManagement } from "@/components/category-management"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
+import { getCurrentUserWithProfile } from "@/lib/user"
 import {
   getTreatments,
   getTreatmentAddons,
@@ -55,6 +69,7 @@ interface LoadingState {
   treatments: boolean
   addons: boolean
   categories: boolean
+  auth: boolean
 }
 
 interface ErrorState {
@@ -62,6 +77,7 @@ interface ErrorState {
   addons: string | null
   categories: string | null
   general: string | null
+  auth: string | null
 }
 
 export default function TreatmentsPage() {
@@ -69,11 +85,14 @@ export default function TreatmentsPage() {
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
   const [categories, setCategories] = useState<TreatmentCategory[]>([])
   const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
+  const [userProfile, setUserProfile] = useState<any>(null)
+  const [hasAccess, setHasAccess] = useState(false)
 
   const [loading, setLoading] = useState<LoadingState>({
     treatments: true,
     addons: true,
     categories: true,
+    auth: true,
   })
 
   const [errors, setErrors] = useState<ErrorState>({
@@ -81,6 +100,7 @@ export default function TreatmentsPage() {
     addons: null,
     categories: null,
     general: null,
+    auth: null,
   })
 
   const [searchQuery, setSearchQuery] = useState("")
@@ -104,19 +124,69 @@ export default function TreatmentsPage() {
   })
 
   useEffect(() => {
-    loadData()
+    checkAccess()
   }, [])
+
+  const checkAccess = async () => {
+    try {
+      console.log("🔐 Checking user access for treatments management...")
+      setLoading((prev) => ({ ...prev, auth: true }))
+
+      const result = await getCurrentUserWithProfile()
+
+      if (!result || !result.profile) {
+        console.log("❌ No user profile found")
+        setErrors((prev) => ({ ...prev, auth: "Authentication required" }))
+        setHasAccess(false)
+        return
+      }
+
+      const { profile } = result
+      setUserProfile(profile)
+
+      // Check if user has admin or office role
+      const allowedRoles = ["admin", "office"]
+      const userHasAccess = allowedRoles.includes(profile.role)
+
+      console.log("🔐 User role:", profile.role, "Has access:", userHasAccess)
+
+      if (!userHasAccess) {
+        console.log("❌ Access denied - insufficient permissions")
+        setErrors((prev) => ({
+          ...prev,
+          auth: `Access denied. Treatments management requires admin or office role. Your role: ${profile.role}`,
+        }))
+        setHasAccess(false)
+        return
+      }
+
+      console.log("✅ Access granted - loading treatments data")
+      setHasAccess(true)
+      setErrors((prev) => ({ ...prev, auth: null }))
+
+      // Load data after access is confirmed
+      await loadData()
+    } catch (error) {
+      console.error("❌ Error checking access:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to verify access"
+      setErrors((prev) => ({ ...prev, auth: errorMessage }))
+      setHasAccess(false)
+    } finally {
+      setLoading((prev) => ({ ...prev, auth: false }))
+    }
+  }
 
   const loadData = async () => {
     console.log("🔄 Starting data load...")
 
     // Reset errors
-    setErrors({
+    setErrors((prev) => ({
+      ...prev,
       treatments: null,
       addons: null,
       categories: null,
       general: null,
-    })
+    }))
 
     // Load all data concurrently
     await Promise.all([loadCategories(), loadTreatments(), loadAddons()])
@@ -180,24 +250,46 @@ export default function TreatmentsPage() {
     try {
       console.log("➕ Loading add-ons...")
       setLoading((prev) => ({ ...prev, addons: true }))
+      setErrors((prev) => ({ ...prev, addons: null }))
 
       const addonsData = await getTreatmentAddons({ isActive: true })
-      console.log("➕ Add-ons loaded:", addonsData.length, "items")
+      console.log("➕ Add-ons loaded successfully:", addonsData.length, "items")
+      console.log("➕ Sample addon data:", addonsData.slice(0, 2))
 
       setAddons(addonsData)
-      setErrors((prev) => ({ ...prev, addons: null }))
+
+      // Show success message
+      if (addonsData.length > 0) {
+        console.log("✅ Successfully loaded", addonsData.length, "add-ons")
+        toast({
+          title: "Add-ons Loaded",
+          description: `Successfully loaded ${addonsData.length} add-ons`,
+        })
+      } else {
+        console.log("ℹ️ No add-ons found - this is normal if none have been created yet")
+      }
     } catch (error) {
       console.error("❌ Error loading add-ons:", error)
       const errorMessage = error instanceof Error ? error.message : "Failed to load add-ons"
       setErrors((prev) => ({ ...prev, addons: errorMessage }))
+
+      // Show error toast for addon loading issues
       toast({
-        title: "Error Loading Add-ons",
+        title: "Add-ons Loading Error",
         description: errorMessage,
         variant: "destructive",
       })
+
+      // Set empty array so UI doesn't break
+      setAddons([])
     } finally {
       setLoading((prev) => ({ ...prev, addons: false }))
     }
+  }
+
+  const retryLoadAddons = async () => {
+    console.log("🔄 Retrying addon load...")
+    await loadAddons()
   }
 
   const filteredTreatments = treatments.filter((treatment) => {
@@ -394,23 +486,61 @@ export default function TreatmentsPage() {
     setSelectedCategory("all")
   }
 
-  const isLoading = loading.treatments || loading.addons || loading.categories
+  const isLoading = loading.treatments || loading.addons || loading.categories || loading.auth
   const hasErrors = Object.values(errors).some((error) => error !== null)
 
-  if (isLoading) {
+  // Show loading state
+  if (loading.auth || (isLoading && hasAccess)) {
     return (
       <DashboardLayout currentPath="/treatments">
         <div className="container mx-auto p-6">
           <div className="flex items-center justify-center h-64">
             <div className="text-center space-y-4">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto"></div>
-              <div className="text-lg">Loading treatments data...</div>
+              <div className="text-lg">{loading.auth ? "Verifying access..." : "Loading treatments data..."}</div>
               <div className="text-sm text-muted-foreground">
+                {loading.auth && "Checking permissions..."}
                 {loading.categories && "Loading categories..."}
                 {loading.treatments && "Loading treatments..."}
                 {loading.addons && "Loading add-ons..."}
               </div>
             </div>
+          </div>
+        </div>
+      </DashboardLayout>
+    )
+  }
+
+  // Show access denied state
+  if (!hasAccess) {
+    return (
+      <DashboardLayout currentPath="/treatments">
+        <div className="container mx-auto p-6">
+          <div className="flex items-center justify-center h-64">
+            <Card className="w-full max-w-md">
+              <CardContent className="flex flex-col items-center justify-center py-12 text-center space-y-4">
+                <Shield className="h-12 w-12 text-muted-foreground" />
+                <div>
+                  <h2 className="text-xl font-semibold text-foreground mb-2">Access Restricted</h2>
+                  <p className="text-muted-foreground mb-4">
+                    {errors.auth || "You don't have permission to access treatments management."}
+                  </p>
+                  {userProfile && (
+                    <div className="text-sm text-muted-foreground">
+                      <p>
+                        Your current role: <span className="font-medium">{userProfile.role}</span>
+                      </p>
+                      <p>
+                        Required roles: <span className="font-medium">admin, office</span>
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <Button variant="outline" onClick={() => window.history.back()} className="mt-4">
+                  Go Back
+                </Button>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </DashboardLayout>
@@ -424,14 +554,51 @@ export default function TreatmentsPage() {
           <div>
             <h1 className="text-3xl font-bold">Treatments & Add-ons</h1>
             <p className="text-muted-foreground">Manage your treatment services and add-on options</p>
+            {userProfile && (
+              <p className="text-xs text-muted-foreground mt-1">
+                Logged in as: {userProfile.full_name} ({userProfile.role})
+              </p>
+            )}
           </div>
         </div>
+
+        {/* Success/Status Display */}
+        {!hasErrors && !isLoading && (
+          <Alert>
+            <CheckCircle className="h-4 w-4" />
+            <AlertDescription>
+              <div className="flex items-center justify-between">
+                <span>
+                  System loaded successfully: {treatments.length} treatments, {addons.length} add-ons,{" "}
+                  {categories.length} categories
+                </span>
+                <Button variant="outline" size="sm" onClick={loadData}>
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  Refresh All
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
 
         {/* Error Display */}
         {hasErrors && (
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
-            <AlertDescription>There was an error loading some data. Please try refreshing the page.</AlertDescription>
+            <AlertDescription>
+              <div className="space-y-1">
+                <div>There was an error loading some data:</div>
+                {errors.treatments && <div>• Treatments: {errors.treatments}</div>}
+                {errors.addons && <div>• Add-ons: {errors.addons}</div>}
+                {errors.categories && <div>• Categories: {errors.categories}</div>}
+                <div className="mt-2">
+                  <Button variant="outline" size="sm" onClick={loadData}>
+                    <RefreshCw className="h-4 w-4 mr-2" />
+                    Retry Loading
+                  </Button>
+                </div>
+              </div>
+            </AlertDescription>
           </Alert>
         )}
 
@@ -479,9 +646,19 @@ export default function TreatmentsPage() {
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
           <TabsList>
-            <TabsTrigger value="treatments">Treatments ({filteredTreatments.length})</TabsTrigger>
-            <TabsTrigger value="addons">Add-ons ({filteredAddons.length})</TabsTrigger>
-            <TabsTrigger value="categories">Categories ({categories.length})</TabsTrigger>
+            <TabsTrigger value="treatments">
+              Treatments ({filteredTreatments.length})
+              {errors.treatments && <AlertCircle className="h-3 w-3 ml-1 text-destructive" />}
+            </TabsTrigger>
+            <TabsTrigger value="addons">
+              Add-ons ({filteredAddons.length})
+              {errors.addons && <AlertCircle className="h-3 w-3 ml-1 text-destructive" />}
+              {!errors.addons && addons.length > 0 && <CheckCircle className="h-3 w-3 ml-1 text-green-600" />}
+            </TabsTrigger>
+            <TabsTrigger value="categories">
+              Categories ({categories.length})
+              {errors.categories && <AlertCircle className="h-3 w-3 ml-1 text-destructive" />}
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="treatments" className="space-y-4">
@@ -681,7 +858,21 @@ export default function TreatmentsPage() {
 
           <TabsContent value="addons" className="space-y-4">
             <div className="flex justify-between items-center">
-              <h2 className="text-xl font-semibold">Add-ons</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-semibold">Add-ons</h2>
+                {!errors.addons && addons.length > 0 && (
+                  <Badge variant="outline" className="text-green-600 border-green-600">
+                    <CheckCircle className="h-3 w-3 mr-1" />
+                    Loaded
+                  </Badge>
+                )}
+                {errors.addons && (
+                  <Button variant="outline" size="sm" onClick={retryLoadAddons}>
+                    <RefreshCw className="h-4 w-4 mr-2" />
+                    Retry
+                  </Button>
+                )}
+              </div>
               <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
                 <DialogTrigger asChild>
                   <Button onClick={resetForm}>
@@ -767,6 +958,22 @@ export default function TreatmentsPage() {
               </Dialog>
             </div>
 
+            {/* Show addon error if exists */}
+            {errors.addons && (
+              <Alert variant="destructive">
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription>
+                  <div className="flex items-center justify-between">
+                    <span>Error loading add-ons: {errors.addons}</span>
+                    <Button variant="outline" size="sm" onClick={retryLoadAddons}>
+                      <RefreshCw className="h-4 w-4 mr-2" />
+                      Retry
+                    </Button>
+                  </div>
+                </AlertDescription>
+              </Alert>
+            )}
+
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredAddons.map((addon) => (
                 <Card key={addon.id} className="hover:shadow-md transition-shadow">
@@ -825,7 +1032,7 @@ export default function TreatmentsPage() {
               ))}
             </div>
 
-            {filteredAddons.length === 0 && (
+            {filteredAddons.length === 0 && !errors.addons && (
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-12">
                   <div className="text-muted-foreground text-center">
@@ -833,6 +1040,10 @@ export default function TreatmentsPage() {
                     <p className="text-sm">
                       {searchQuery ? "Try adjusting your search" : "Create your first add-on to get started"}
                     </p>
+                    <Button className="mt-4" onClick={() => setIsCreateDialogOpen(true)}>
+                      <Plus className="h-4 w-4 mr-2" />
+                      Create First Add-on
+                    </Button>
                   </div>
                 </CardContent>
               </Card>

@@ -449,86 +449,75 @@ export async function deleteTreatment(id: string): Promise<void> {
   }
 }
 
-// Get all treatment add-ons with optional filters
+// Get all treatment add-ons with optional filters - FIXED VERSION
 export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promise<TreatmentAddon[]> {
   try {
     console.log("🔄 getTreatmentAddons called with filters:", filters)
 
-    if (filters.treatmentId) {
-      // Get addons associated with a specific treatment via association table
-      const { data, error } = await supabase
-        .from("treatment_addon_associations")
-        .select(`
-          id,
-          is_active,
-          treatment_addons!inner(
-            id,
-            name,
-            description,
-            duration,
-            base_price,
-            treatment_id,
-            is_active,
-            created_at,
-            updated_at
-          )
-        `)
-        .eq("treatment_id", filters.treatmentId)
-        .eq("is_active", true)
+    // Simple query to get all addons first
+    let query = supabase.from("treatment_addons").select(`
+        id,
+        name,
+        description,
+        duration,
+        base_price,
+        treatment_id,
+        is_active,
+        created_at,
+        updated_at
+      `)
 
-      if (error) {
-        console.warn("⚠️ Error fetching treatment addons by treatment:", error)
-        // Don't throw error for addon associations, just return empty array
-        return []
-      }
-
-      const addons = (data || []).map((item) => ({
-        ...item.treatment_addons,
-        association: {
-          id: item.id,
-          is_active: item.is_active,
-        },
-      }))
-
-      console.log("✅ Treatment addons fetched:", addons.length, "items")
-      return addons
-    } else {
-      // Get all addons with optional filters - with treatment relationship
-      let query = supabase.from("treatment_addons").select(`
-          id,
-          name,
-          description,
-          duration,
-          base_price,
-          treatment_id,
-          is_active,
-          created_at,
-          updated_at,
-          treatment:treatments(
-            id,
-            name
-          )
-        `)
-
-      // Apply filters
-      if (filters.isActive !== undefined) {
-        query = query.eq("is_active", filters.isActive)
-      }
-
-      if (filters.search) {
-        query = query.or(`name.ilike.%${filters.search}%,description.ilike.%${filters.search}%`)
-      }
-
-      const { data, error } = await query.order("name", { ascending: true })
-
-      if (error) {
-        console.error("❌ Error fetching treatment addons:", error)
-        throw new Error(`Failed to fetch treatment addons: ${error.message}`)
-      }
-
-      console.log("✅ Treatment addons fetched:", data?.length || 0, "items")
-      return data || []
+    // Apply filters
+    if (filters.isActive !== undefined) {
+      query = query.eq("is_active", filters.isActive)
     }
+
+    if (filters.treatmentId) {
+      query = query.eq("treatment_id", filters.treatmentId)
+    }
+
+    if (filters.search) {
+      query = query.or(`name.ilike.%${filters.search}%,description.ilike.%${filters.search}%`)
+    }
+
+    const { data, error } = await query.order("name", { ascending: true })
+
+    if (error) {
+      console.error("❌ Error fetching treatment addons:", error)
+      throw new Error(`Failed to fetch treatment addons: ${error.message}`)
+    }
+
+    console.log("✅ Treatment addons fetched:", data?.length || 0, "items")
+
+    if (!data || data.length === 0) {
+      return []
+    }
+
+    // Add treatment information separately for each addon
+    const addonsWithTreatments = await Promise.all(
+      data.map(async (addon) => {
+        try {
+          if (addon.treatment_id) {
+            const { data: treatment } = await supabase
+              .from("treatments")
+              .select("id, name")
+              .eq("id", addon.treatment_id)
+              .single()
+
+            return {
+              ...addon,
+              treatment: treatment || undefined,
+            }
+          }
+          return addon
+        } catch (treatmentError) {
+          console.warn(`⚠️ Error loading treatment for addon ${addon.name}:`, treatmentError)
+          return addon
+        }
+      }),
+    )
+
+    return addonsWithTreatments
   } catch (error) {
     console.error("❌ Error in getTreatmentAddons:", error)
     throw error
@@ -549,11 +538,7 @@ export async function getTreatmentAddonById(id: string): Promise<TreatmentAddon 
         treatment_id,
         is_active,
         created_at,
-        updated_at,
-        treatment:treatments(
-          id,
-          name
-        )
+        updated_at
       `)
       .eq("id", id)
       .single()
@@ -564,6 +549,24 @@ export async function getTreatmentAddonById(id: string): Promise<TreatmentAddon 
       }
       console.error("Error fetching treatment addon:", error)
       throw error
+    }
+
+    // Try to add treatment information
+    if (data.treatment_id) {
+      try {
+        const { data: treatment } = await supabase
+          .from("treatments")
+          .select("id, name")
+          .eq("id", data.treatment_id)
+          .single()
+
+        return {
+          ...data,
+          treatment: treatment || undefined,
+        }
+      } catch (treatmentError) {
+        console.warn(`⚠️ Error loading treatment for addon ${data.name}:`, treatmentError)
+      }
     }
 
     return data
@@ -610,17 +613,31 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
         treatment_id,
         is_active,
         created_at,
-        updated_at,
-        treatment:treatments(
-          id,
-          name
-        )
+        updated_at
       `)
       .single()
 
     if (error) {
       console.error("Error creating treatment addon:", error)
       throw new Error(`Failed to create treatment addon: ${error.message}`)
+    }
+
+    // Add treatment information if available
+    if (data.treatment_id) {
+      try {
+        const { data: treatment } = await supabase
+          .from("treatments")
+          .select("id, name")
+          .eq("id", data.treatment_id)
+          .single()
+
+        return {
+          ...data,
+          treatment: treatment || undefined,
+        }
+      } catch (treatmentError) {
+        console.warn(`⚠️ Error loading treatment for new addon:`, treatmentError)
+      }
     }
 
     return data
@@ -670,17 +687,31 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
         treatment_id,
         is_active,
         created_at,
-        updated_at,
-        treatment:treatments(
-          id,
-          name
-        )
+        updated_at
       `)
       .single()
 
     if (error) {
       console.error("Error updating treatment addon:", error)
       throw new Error(`Failed to update treatment addon: ${error.message}`)
+    }
+
+    // Add treatment information if available
+    if (data.treatment_id) {
+      try {
+        const { data: treatment } = await supabase
+          .from("treatments")
+          .select("id, name")
+          .eq("id", data.treatment_id)
+          .single()
+
+        return {
+          ...data,
+          treatment: treatment || undefined,
+        }
+      } catch (treatmentError) {
+        console.warn(`⚠️ Error loading treatment for updated addon:`, treatmentError)
+      }
     }
 
     return data
@@ -785,11 +816,7 @@ export async function getAvailableAddonsForTreatment(treatmentId: string): Promi
         treatment_id,
         is_active,
         created_at,
-        updated_at,
-        treatment:treatments(
-          id,
-          name
-        )
+        updated_at
       `)
       .eq("is_active", true)
 
