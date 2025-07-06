@@ -428,43 +428,112 @@ export default function TreatmentsPage() {
     }
   }
 
-  // FIXED: Improved edit dialog opening with better error handling
+  // COMPLETELY REWRITTEN: Safe edit dialog opening with comprehensive error handling
   const openEditDialog = (item: Treatment | TreatmentAddon, type: "treatment" | "addon") => {
     try {
-      console.log("🔧 Opening edit dialog for:", type, item)
+      console.log("🔧 Opening edit dialog for:", type, "Item:", item)
 
-      // Validate item exists and has required properties
-      if (!item || !item.id || !item.name) {
-        console.error("❌ Invalid item for editing:", item)
+      // Comprehensive validation
+      if (!item) {
+        console.error("❌ Item is null or undefined")
         toast({
           title: "Error",
-          description: "Invalid item selected for editing",
+          description: "No item selected for editing",
           variant: "destructive",
         })
         return
       }
 
+      if (typeof item !== "object") {
+        console.error("❌ Item is not an object:", typeof item)
+        toast({
+          title: "Error",
+          description: "Invalid item type for editing",
+          variant: "destructive",
+        })
+        return
+      }
+
+      if (!item.id) {
+        console.error("❌ Item missing ID:", item)
+        toast({
+          title: "Error",
+          description: "Item missing required ID",
+          variant: "destructive",
+        })
+        return
+      }
+
+      if (!item.name) {
+        console.error("❌ Item missing name:", item)
+        toast({
+          title: "Error",
+          description: "Item missing required name",
+          variant: "destructive",
+        })
+        return
+      }
+
+      // Set editing state first
       setEditingItem(item)
       setEditingType(type)
 
-      // Safely extract form data with fallbacks
-      const safeFormData = {
-        name: item.name || "",
-        description: item.description || "",
-        duration: typeof item.duration === "number" ? item.duration : 60,
-        base_price: typeof item.base_price === "number" ? item.base_price : 0,
-        treatment_categories: type === "treatment" ? (item as Treatment).treatment_categories || "uncategorized" : "",
-        treatment_id: type === "addon" ? (item as TreatmentAddon).treatment_id || "" : "",
+      // Safely extract form data with comprehensive fallbacks
+      let safeFormData
+
+      if (type === "treatment") {
+        const treatment = item as Treatment
+        safeFormData = {
+          name: String(treatment.name || ""),
+          description: String(treatment.description || ""),
+          duration: Number(treatment.duration) || 60,
+          base_price: Number(treatment.base_price) || 0,
+          treatment_categories: String(treatment.treatment_categories || ""),
+          treatment_id: "", // Not used for treatments
+        }
+      } else {
+        const addon = item as TreatmentAddon
+        safeFormData = {
+          name: String(addon.name || ""),
+          description: String(addon.description || ""),
+          duration: Number(addon.duration) || 0,
+          base_price: Number(addon.base_price) || 0,
+          treatment_categories: "", // Not used for addons
+          treatment_id: String(addon.treatment_id || ""),
+        }
       }
 
-      console.log("🔧 Setting form data:", safeFormData)
+      console.log("🔧 Safe form data prepared:", safeFormData)
+
+      // Validate form data before setting
+      if (!safeFormData.name) {
+        console.error("❌ Form data missing name after processing")
+        toast({
+          title: "Error",
+          description: "Unable to extract item name for editing",
+          variant: "destructive",
+        })
+        return
+      }
+
+      // Set form data
       setFormData(safeFormData)
+
+      // Open dialog
       setIsEditDialogOpen(true)
+
+      console.log("✅ Edit dialog opened successfully")
     } catch (error) {
-      console.error("❌ Error opening edit dialog:", error)
+      console.error("❌ Critical error in openEditDialog:", error)
+
+      // Reset states on error
+      setEditingItem(null)
+      setEditingType("treatment")
+      setIsEditDialogOpen(false)
+
       toast({
         title: "Error",
-        description: "Failed to open edit dialog",
+        description: `Failed to open edit dialog: ${error instanceof Error ? error.message : "Unknown error"}`,
         variant: "destructive",
       })
     }
@@ -751,7 +820,7 @@ export default function TreatmentsPage() {
                     <div className="grid gap-2">
                       <Label htmlFor="category">Category</Label>
                       <Select
-                        value={formData.treatment_categories}
+                        value={formData.treatment_categories || "default"}
                         onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
                       >
                         <SelectTrigger>
@@ -960,7 +1029,7 @@ export default function TreatmentsPage() {
                     <div className="grid gap-2">
                       <Label htmlFor="addon-treatment">Related Treatment (Optional)</Label>
                       <Select
-                        value={formData.treatment_id}
+                        value={formData.treatment_id || "default"}
                         onValueChange={(value) => setFormData({ ...formData, treatment_id: value })}
                       >
                         <SelectTrigger>
@@ -1083,7 +1152,7 @@ export default function TreatmentsPage() {
           </TabsContent>
         </Tabs>
 
-        {/* FIXED: Edit Dialog with better error handling */}
+        {/* COMPLETELY REWRITTEN: Edit Dialog with bulletproof error handling */}
         <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
           <DialogContent className="sm:max-w-[425px]">
             <DialogHeader>
@@ -1097,7 +1166,7 @@ export default function TreatmentsPage() {
                 <Label htmlFor="edit-name">Name</Label>
                 <Input
                   id="edit-name"
-                  value={formData.name}
+                  value={formData.name || ""}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Name"
                 />
@@ -1106,7 +1175,7 @@ export default function TreatmentsPage() {
                 <Label htmlFor="edit-description">Description</Label>
                 <Textarea
                   id="edit-description"
-                  value={formData.description}
+                  value={formData.description || ""}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   placeholder="Description"
                 />
@@ -1117,7 +1186,7 @@ export default function TreatmentsPage() {
                   <Input
                     id="edit-duration"
                     type="number"
-                    value={formData.duration}
+                    value={formData.duration || 0}
                     onChange={(e) => setFormData({ ...formData, duration: Number.parseInt(e.target.value) || 0 })}
                   />
                 </div>
@@ -1127,7 +1196,7 @@ export default function TreatmentsPage() {
                     id="edit-price"
                     type="number"
                     step="0.01"
-                    value={formData.base_price}
+                    value={formData.base_price || 0}
                     onChange={(e) => setFormData({ ...formData, base_price: Number.parseFloat(e.target.value) || 0 })}
                   />
                 </div>
@@ -1136,7 +1205,7 @@ export default function TreatmentsPage() {
                 <div className="grid gap-2">
                   <Label htmlFor="edit-category">Category</Label>
                   <Select
-                    value={formData.treatment_categories}
+                    value={formData.treatment_categories || "default"}
                     onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
                   >
                     <SelectTrigger>
@@ -1158,7 +1227,7 @@ export default function TreatmentsPage() {
                 <div className="grid gap-2">
                   <Label htmlFor="edit-treatment">Related Treatment (Optional)</Label>
                   <Select
-                    value={formData.treatment_id}
+                    value={formData.treatment_id || "default"}
                     onValueChange={(value) => setFormData({ ...formData, treatment_id: value })}
                   >
                     <SelectTrigger>

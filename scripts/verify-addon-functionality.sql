@@ -1,142 +1,156 @@
--- Comprehensive Add-on Functionality Verification Script
--- This script verifies that the treatment add-ons system is working correctly
+-- Comprehensive verification script for add-on functionality
+-- This script checks the database structure and data integrity
 
--- 1. Check treatment_addons table structure
-SELECT 'Checking treatment_addons table structure...' as status;
-\d treatment_addons;
-
--- 2. Verify sample data exists
-SELECT 'Checking sample add-on data...' as status;
+-- 1. Check if treatment_addons table exists and has correct structure
 SELECT 
-    id,
-    name,
-    description,
-    duration,
-    base_price,
-    treatment_id,
-    is_active,
-    created_at
-FROM treatment_addons 
-ORDER BY name
-LIMIT 10;
-
--- 3. Check for any data type issues
-SELECT 'Checking data types and constraints...' as status;
-SELECT 
+    'treatment_addons table structure' as check_type,
     column_name,
     data_type,
     is_nullable,
     column_default
 FROM information_schema.columns 
-WHERE table_name = 'treatment_addons'
+WHERE table_name = 'treatment_addons' 
 ORDER BY ordinal_position;
 
--- 4. Verify relationships with treatments table
-SELECT 'Checking treatment relationships...' as status;
+-- 2. Check if treatment_addon_associations table exists
 SELECT 
+    'treatment_addon_associations table structure' as check_type,
+    column_name,
+    data_type,
+    is_nullable,
+    column_default
+FROM information_schema.columns 
+WHERE table_name = 'treatment_addon_associations' 
+ORDER BY ordinal_position;
+
+-- 3. Count records in each table
+SELECT 
+    'Record counts' as check_type,
+    'treatments' as table_name,
+    COUNT(*) as record_count
+FROM treatments
+WHERE is_active = true
+
+UNION ALL
+
+SELECT 
+    'Record counts' as check_type,
+    'treatment_addons' as table_name,
+    COUNT(*) as record_count
+FROM treatment_addons
+WHERE is_active = true
+
+UNION ALL
+
+SELECT 
+    'Record counts' as check_type,
+    'treatment_addon_associations' as table_name,
+    COUNT(*) as record_count
+FROM treatment_addon_associations
+WHERE is_active = true;
+
+-- 4. Check for any data type issues with addon fields
+SELECT 
+    'Data validation' as check_type,
+    id,
+    name,
+    CASE 
+        WHEN name IS NULL OR name = '' THEN 'Missing name'
+        WHEN duration IS NULL THEN 'Missing duration'
+        WHEN base_price IS NULL THEN 'Missing price'
+        ELSE 'Valid'
+    END as validation_status,
+    duration,
+    base_price,
+    treatment_id
+FROM treatment_addons
+WHERE is_active = true
+ORDER BY name;
+
+-- 5. Check foreign key relationships
+SELECT 
+    'Foreign key validation' as check_type,
+    ta.id as addon_id,
     ta.name as addon_name,
-    ta.base_price as addon_price,
+    ta.treatment_id,
     t.name as treatment_name,
-    t.base_price as treatment_price
+    CASE 
+        WHEN ta.treatment_id IS NOT NULL AND t.id IS NULL THEN 'Broken FK'
+        WHEN ta.treatment_id IS NULL THEN 'No FK (OK)'
+        ELSE 'Valid FK'
+    END as fk_status
 FROM treatment_addons ta
 LEFT JOIN treatments t ON ta.treatment_id = t.id
 WHERE ta.is_active = true
 ORDER BY ta.name;
 
--- 5. Check for orphaned add-ons (add-ons with invalid treatment_id)
-SELECT 'Checking for orphaned add-ons...' as status;
+-- 6. Check association table relationships
 SELECT 
-    ta.id,
-    ta.name,
-    ta.treatment_id
-FROM treatment_addons ta
-LEFT JOIN treatments t ON ta.treatment_id = t.id
-WHERE ta.treatment_id IS NOT NULL 
-  AND t.id IS NULL
-  AND ta.is_active = true;
+    'Association validation' as check_type,
+    taa.id as association_id,
+    taa.treatment_id,
+    t.name as treatment_name,
+    taa.addon_id,
+    ta.name as addon_name,
+    CASE 
+        WHEN t.id IS NULL THEN 'Missing treatment'
+        WHEN ta.id IS NULL THEN 'Missing addon'
+        ELSE 'Valid association'
+    END as association_status
+FROM treatment_addon_associations taa
+LEFT JOIN treatments t ON taa.treatment_id = t.id
+LEFT JOIN treatment_addons ta ON taa.addon_id = ta.id
+WHERE taa.is_active = true
+ORDER BY t.name, ta.name;
 
--- 6. Verify RLS policies exist
-SELECT 'Checking RLS policies...' as status;
+-- 7. Check for duplicate associations
 SELECT 
+    'Duplicate check' as check_type,
+    treatment_id,
+    addon_id,
+    COUNT(*) as duplicate_count
+FROM treatment_addon_associations
+WHERE is_active = true
+GROUP BY treatment_id, addon_id
+HAVING COUNT(*) > 1;
+
+-- 8. Sample data for testing
+SELECT 
+    'Sample data' as check_type,
+    'First 5 addons' as description,
+    id,
+    name,
+    duration,
+    base_price,
+    treatment_id,
+    is_active
+FROM treatment_addons
+WHERE is_active = true
+ORDER BY created_at DESC
+LIMIT 5;
+
+-- 9. Check indexes for performance
+SELECT 
+    'Index check' as check_type,
     schemaname,
     tablename,
-    policyname,
-    permissive,
-    roles,
-    cmd,
-    qual
-FROM pg_policies 
-WHERE tablename = 'treatment_addons';
-
--- 7. Test basic CRUD operations (as authenticated user would)
-SELECT 'Testing basic operations...' as status;
-
--- Count total active add-ons
-SELECT 
-    'Total active add-ons: ' || COUNT(*) as summary
-FROM treatment_addons 
-WHERE is_active = true;
-
--- Count add-ons by treatment association
-SELECT 
-    CASE 
-        WHEN treatment_id IS NULL THEN 'General Add-ons'
-        ELSE 'Treatment-specific Add-ons'
-    END as addon_type,
-    COUNT(*) as count
-FROM treatment_addons 
-WHERE is_active = true
-GROUP BY (treatment_id IS NULL);
-
--- 8. Check for any potential issues
-SELECT 'Checking for potential issues...' as status;
-
--- Add-ons with negative prices
-SELECT 'Add-ons with negative prices:' as issue_type, COUNT(*) as count
-FROM treatment_addons 
-WHERE base_price < 0;
-
--- Add-ons with negative duration
-SELECT 'Add-ons with negative duration:' as issue_type, COUNT(*) as count
-FROM treatment_addons 
-WHERE duration < 0;
-
--- Add-ons with empty names
-SELECT 'Add-ons with empty names:' as issue_type, COUNT(*) as count
-FROM treatment_addons 
-WHERE name IS NULL OR TRIM(name) = '';
-
--- 9. Performance check - ensure indexes exist
-SELECT 'Checking indexes...' as status;
-SELECT 
     indexname,
     indexdef
 FROM pg_indexes 
-WHERE tablename = 'treatment_addons';
+WHERE tablename IN ('treatment_addons', 'treatment_addon_associations')
+ORDER BY tablename, indexname;
 
 -- 10. Final summary
-SELECT 'VERIFICATION COMPLETE' as status;
 SELECT 
-    'Total add-ons: ' || COUNT(*) as summary
-FROM treatment_addons;
-
-SELECT 
-    'Active add-ons: ' || COUNT(*) as summary
-FROM treatment_addons 
-WHERE is_active = true;
-
--- Show a few sample add-ons for manual verification
-SELECT 'Sample add-ons for manual verification:' as status;
-SELECT 
-    name,
-    COALESCE(description, 'No description') as description,
-    duration || ' minutes' as duration,
-    '$' || base_price::text as price,
+    'Summary' as check_type,
+    'System status' as description,
     CASE 
-        WHEN treatment_id IS NULL THEN 'General'
-        ELSE 'Treatment-specific'
-    END as type,
-    is_active
-FROM treatment_addons 
-ORDER BY created_at DESC
-LIMIT 5;
+        WHEN (SELECT COUNT(*) FROM treatment_addons WHERE is_active = true) > 0 
+        THEN 'Add-ons table has data'
+        ELSE 'Add-ons table is empty'
+    END as addon_status,
+    CASE 
+        WHEN (SELECT COUNT(*) FROM treatment_addon_associations WHERE is_active = true) > 0 
+        THEN 'Associations exist'
+        ELSE 'No associations found'
+    END as association_status;
