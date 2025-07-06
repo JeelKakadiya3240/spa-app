@@ -453,7 +453,7 @@ export default function TreatmentsPage() {
         description: item.description || "",
         duration: typeof item.duration === "number" ? item.duration : 60,
         base_price: typeof item.base_price === "number" ? item.base_price : 0,
-        treatment_categories: type === "treatment" ? (item as Treatment).treatment_categories || "" : "",
+        treatment_categories: type === "treatment" ? (item as Treatment).treatment_categories || "uncategorized" : "",
         treatment_id: type === "addon" ? (item as TreatmentAddon).treatment_id || "" : "",
       }
 

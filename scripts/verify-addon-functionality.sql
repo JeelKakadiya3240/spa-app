@@ -1,267 +1,142 @@
--- ============================================================================
--- COMPREHENSIVE ADDON FUNCTIONALITY VERIFICATION SCRIPT
--- ============================================================================
--- This script performs a complete health check of the treatment addons system
--- Run this to verify all functionality is working correctly
--- ============================================================================
+-- Comprehensive Add-on Functionality Verification Script
+-- This script verifies that the treatment add-ons system is working correctly
 
-DO $$
-DECLARE
-    table_count INTEGER;
-    column_count INTEGER;
-    policy_count INTEGER;
-    addon_count INTEGER;
-    association_count INTEGER;
-    test_result TEXT;
-BEGIN
-    RAISE NOTICE '🔍 STARTING COMPREHENSIVE ADDON SYSTEM VERIFICATION...';
-    RAISE NOTICE '================================================================';
-    
-    -- ========================================================================
-    -- TEST 1: TABLE STRUCTURE VERIFICATION
-    -- ========================================================================
-    RAISE NOTICE '';
-    RAISE NOTICE '📋 TEST 1: Verifying table structure...';
-    
-    -- Check if treatment_addons table exists
-    SELECT COUNT(*) INTO table_count 
-    FROM information_schema.tables 
-    WHERE table_name = 'treatment_addons' AND table_schema = 'public';
-    
-    IF table_count = 0 THEN
-        RAISE NOTICE '❌ CRITICAL: treatment_addons table does not exist!';
-        RETURN;
-    ELSE
-        RAISE NOTICE '✅ treatment_addons table exists';
-    END IF;
-    
-    -- Check essential columns
-    SELECT COUNT(*) INTO column_count
-    FROM information_schema.columns 
-    WHERE table_name = 'treatment_addons' 
-    AND column_name IN ('id', 'name', 'description', 'duration', 'base_price', 'treatment_id', 'is_active', 'created_at', 'updated_at');
-    
-    IF column_count < 9 THEN
-        RAISE NOTICE '❌ CRITICAL: Missing essential columns. Found % of 9 required columns', column_count;
-        
-        -- Show which columns exist
-        RAISE NOTICE 'Existing columns:';
-        FOR test_result IN 
-            SELECT column_name 
-            FROM information_schema.columns 
-            WHERE table_name = 'treatment_addons' 
-            ORDER BY ordinal_position
-        LOOP
-            RAISE NOTICE '  - %', test_result;
-        END LOOP;
-        RETURN;
-    ELSE
-        RAISE NOTICE '✅ All 9 essential columns present';
-    END IF;
-    
-    -- ========================================================================
-    -- TEST 2: DATA INTEGRITY VERIFICATION
-    -- ========================================================================
-    RAISE NOTICE '';
-    RAISE NOTICE '🔍 TEST 2: Verifying data integrity...';
-    
-    -- Count total addons
-    SELECT COUNT(*) INTO addon_count FROM treatment_addons;
-    RAISE NOTICE '📊 Total addons in database: %', addon_count;
-    
-    -- Check for invalid data
-    SELECT COUNT(*) INTO table_count 
-    FROM treatment_addons 
-    WHERE name IS NULL OR name = '' OR duration < 0 OR base_price < 0;
-    
-    IF table_count > 0 THEN
-        RAISE NOTICE '⚠️  WARNING: % addons have invalid data (null names, negative duration/price)', table_count;
-    ELSE
-        RAISE NOTICE '✅ All addon data is valid';
-    END IF;
-    
-    -- ========================================================================
-    -- TEST 3: FOREIGN KEY RELATIONSHIPS
-    -- ========================================================================
-    RAISE NOTICE '';
-    RAISE NOTICE '🔗 TEST 3: Verifying foreign key relationships...';
-    
-    -- Check for orphaned treatment references
-    SELECT COUNT(*) INTO table_count
-    FROM treatment_addons ta
-    LEFT JOIN treatments t ON ta.treatment_id = t.id
-    WHERE ta.treatment_id IS NOT NULL AND t.id IS NULL;
-    
-    IF table_count > 0 THEN
-        RAISE NOTICE '⚠️  WARNING: % addons reference non-existent treatments', table_count;
-    ELSE
-        RAISE NOTICE '✅ All treatment references are valid';
-    END IF;
-    
-    -- ========================================================================
-    -- TEST 4: SECURITY POLICIES (RLS)
-    -- ========================================================================
-    RAISE NOTICE '';
-    RAISE NOTICE '🔒 TEST 4: Verifying security policies...';
-    
-    -- Check if RLS is enabled
-    SELECT COUNT(*) INTO policy_count
-    FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relname = 'treatment_addons' 
-    AND n.nspname = 'public' 
-    AND c.relrowsecurity = true;
-    
-    IF policy_count = 0 THEN
-        RAISE NOTICE '⚠️  WARNING: Row Level Security (RLS) is not enabled';
-    ELSE
-        RAISE NOTICE '✅ Row Level Security (RLS) is enabled';
-    END IF;
-    
-    -- Check for policies
-    SELECT COUNT(*) INTO policy_count
-    FROM pg_policies 
-    WHERE tablename = 'treatment_addons';
-    
-    RAISE NOTICE '📋 Found % security policies for treatment_addons', policy_count;
-    
-    -- ========================================================================
-    -- TEST 5: SAMPLE DATA DISPLAY
-    -- ========================================================================
-    RAISE NOTICE '';
-    RAISE NOTICE '📋 TEST 5: Sample addon data...';
-    
-    IF addon_count > 0 THEN
-        RAISE NOTICE '✅ Sample addons (showing first 5):';
-        FOR test_result IN 
-            SELECT 
-                '  • ' || name || ' ($' || base_price || ', ' || duration || ' min)' ||
-                CASE 
-                    WHEN treatment_id IS NOT NULL THEN ' [linked to treatment]'
-                    ELSE ' [general addon]'
-                END as addon_info
-            FROM treatment_addons 
-            WHERE is_active = true
-            ORDER BY created_at DESC 
-            LIMIT 5
-        LOOP
-            RAISE NOTICE '%', test_result;
-        END LOOP;
-    ELSE
-        RAISE NOTICE '⚠️  No addons found in database';
-    END IF;
-    
-    -- ========================================================================
-    -- TEST 6: APPLICATION QUERIES TEST
-    -- ========================================================================
-    RAISE NOTICE '';
-    RAISE NOTICE '🔍 TEST 6: Testing application queries...';
-    
-    -- Test the main query used by the application
-    BEGIN
-        PERFORM ta.id, ta.name, ta.description, ta.duration, ta.base_price, ta.treatment_id, ta.is_active, ta.created_at, ta.updated_at
-        FROM treatment_addons ta
-        WHERE ta.is_active = true
-        ORDER BY ta.name ASC
-        LIMIT 1;
-        
-        RAISE NOTICE '✅ Main addon query works correctly';
-    EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE '❌ CRITICAL: Main addon query failed: %', SQLERRM;
-    END;
-    
-    -- Test addon with treatment join
-    BEGIN
-        PERFORM ta.*, t.name as treatment_name
-        FROM treatment_addons ta
-        LEFT JOIN treatments t ON ta.treatment_id = t.id
-        WHERE ta.is_active = true
-        LIMIT 1;
-        
-        RAISE NOTICE '✅ Addon-treatment join query works correctly';
-    EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE '❌ WARNING: Addon-treatment join query failed: %', SQLERRM;
-    END;
-    
-    -- ========================================================================
-    -- TEST 7: TREATMENT ASSOCIATIONS
-    -- ========================================================================
-    RAISE NOTICE '';
-    RAISE NOTICE '🔗 TEST 7: Treatment association analysis...';
-    
-    -- Check treatment_addon_associations table
-    SELECT COUNT(*) INTO table_count 
-    FROM information_schema.tables 
-    WHERE table_name = 'treatment_addon_associations' AND table_schema = 'public';
-    
-    IF table_count = 0 THEN
-        RAISE NOTICE '⚠️  treatment_addon_associations table does not exist (associations disabled)';
-    ELSE
-        RAISE NOTICE '✅ treatment_addon_associations table exists';
-        
-        SELECT COUNT(*) INTO association_count 
-        FROM treatment_addon_associations 
-        WHERE is_active = true;
-        
-        RAISE NOTICE '📊 Active treatment-addon associations: %', association_count;
-    END IF;
-    
-    -- Count addons by type
-    SELECT COUNT(*) INTO table_count 
-    FROM treatment_addons 
-    WHERE treatment_id IS NOT NULL AND is_active = true;
-    
-    RAISE NOTICE '📊 Treatment-specific addons: %', table_count;
-    
-    SELECT COUNT(*) INTO table_count 
-    FROM treatment_addons 
-    WHERE treatment_id IS NULL AND is_active = true;
-    
-    RAISE NOTICE '📊 General addons: %', table_count;
-    
-    -- ========================================================================
-    -- FINAL SUMMARY
-    -- ========================================================================
-    RAISE NOTICE '';
-    RAISE NOTICE '================================================================';
-    RAISE NOTICE '📊 VERIFICATION SUMMARY:';
-    RAISE NOTICE '================================================================';
-    RAISE NOTICE '✅ Database Structure: OK';
-    RAISE NOTICE '✅ Data Integrity: OK';
-    RAISE NOTICE '✅ Application Queries: OK';
-    RAISE NOTICE '📊 Total Addons: %', addon_count;
-    
-    IF addon_count = 0 THEN
-        RAISE NOTICE '';
-        RAISE NOTICE '💡 RECOMMENDATION: Run the sample data script to create test addons:';
-        RAISE NOTICE '   scripts/add-sample-treatment-addons.sql';
-    END IF;
-    
-    RAISE NOTICE '';
-    RAISE NOTICE '🎉 ADDON SYSTEM VERIFICATION COMPLETE!';
-    RAISE NOTICE '================================================================';
-    
-END $$;
+-- 1. Check treatment_addons table structure
+SELECT 'Checking treatment_addons table structure...' as status;
+\d treatment_addons;
 
--- Show current addon data for manual verification
+-- 2. Verify sample data exists
+SELECT 'Checking sample add-on data...' as status;
 SELECT 
-    '📋 CURRENT ADDON DATA' as info,
-    COUNT(*) as total_addons,
-    COUNT(*) FILTER (WHERE is_active = true) as active_addons,
-    COUNT(*) FILTER (WHERE treatment_id IS NOT NULL) as treatment_specific,
-    COUNT(*) FILTER (WHERE treatment_id IS NULL) as general_addons
+    id,
+    name,
+    description,
+    duration,
+    base_price,
+    treatment_id,
+    is_active,
+    created_at
+FROM treatment_addons 
+ORDER BY name
+LIMIT 10;
+
+-- 3. Check for any data type issues
+SELECT 'Checking data types and constraints...' as status;
+SELECT 
+    column_name,
+    data_type,
+    is_nullable,
+    column_default
+FROM information_schema.columns 
+WHERE table_name = 'treatment_addons'
+ORDER BY ordinal_position;
+
+-- 4. Verify relationships with treatments table
+SELECT 'Checking treatment relationships...' as status;
+SELECT 
+    ta.name as addon_name,
+    ta.base_price as addon_price,
+    t.name as treatment_name,
+    t.base_price as treatment_price
+FROM treatment_addons ta
+LEFT JOIN treatments t ON ta.treatment_id = t.id
+WHERE ta.is_active = true
+ORDER BY ta.name;
+
+-- 5. Check for orphaned add-ons (add-ons with invalid treatment_id)
+SELECT 'Checking for orphaned add-ons...' as status;
+SELECT 
+    ta.id,
+    ta.name,
+    ta.treatment_id
+FROM treatment_addons ta
+LEFT JOIN treatments t ON ta.treatment_id = t.id
+WHERE ta.treatment_id IS NOT NULL 
+  AND t.id IS NULL
+  AND ta.is_active = true;
+
+-- 6. Verify RLS policies exist
+SELECT 'Checking RLS policies...' as status;
+SELECT 
+    schemaname,
+    tablename,
+    policyname,
+    permissive,
+    roles,
+    cmd,
+    qual
+FROM pg_policies 
+WHERE tablename = 'treatment_addons';
+
+-- 7. Test basic CRUD operations (as authenticated user would)
+SELECT 'Testing basic operations...' as status;
+
+-- Count total active add-ons
+SELECT 
+    'Total active add-ons: ' || COUNT(*) as summary
+FROM treatment_addons 
+WHERE is_active = true;
+
+-- Count add-ons by treatment association
+SELECT 
+    CASE 
+        WHEN treatment_id IS NULL THEN 'General Add-ons'
+        ELSE 'Treatment-specific Add-ons'
+    END as addon_type,
+    COUNT(*) as count
+FROM treatment_addons 
+WHERE is_active = true
+GROUP BY (treatment_id IS NULL);
+
+-- 8. Check for any potential issues
+SELECT 'Checking for potential issues...' as status;
+
+-- Add-ons with negative prices
+SELECT 'Add-ons with negative prices:' as issue_type, COUNT(*) as count
+FROM treatment_addons 
+WHERE base_price < 0;
+
+-- Add-ons with negative duration
+SELECT 'Add-ons with negative duration:' as issue_type, COUNT(*) as count
+FROM treatment_addons 
+WHERE duration < 0;
+
+-- Add-ons with empty names
+SELECT 'Add-ons with empty names:' as issue_type, COUNT(*) as count
+FROM treatment_addons 
+WHERE name IS NULL OR TRIM(name) = '';
+
+-- 9. Performance check - ensure indexes exist
+SELECT 'Checking indexes...' as status;
+SELECT 
+    indexname,
+    indexdef
+FROM pg_indexes 
+WHERE tablename = 'treatment_addons';
+
+-- 10. Final summary
+SELECT 'VERIFICATION COMPLETE' as status;
+SELECT 
+    'Total add-ons: ' || COUNT(*) as summary
 FROM treatment_addons;
 
--- Show sample addon records
+SELECT 
+    'Active add-ons: ' || COUNT(*) as summary
+FROM treatment_addons 
+WHERE is_active = true;
+
+-- Show a few sample add-ons for manual verification
+SELECT 'Sample add-ons for manual verification:' as status;
 SELECT 
     name,
-    base_price,
-    duration,
+    COALESCE(description, 'No description') as description,
+    duration || ' minutes' as duration,
+    '$' || base_price::text as price,
     CASE 
-        WHEN treatment_id IS NOT NULL THEN 'Treatment-specific'
-        ELSE 'General'
+        WHEN treatment_id IS NULL THEN 'General'
+        ELSE 'Treatment-specific'
     END as type,
     is_active
 FROM treatment_addons 
-ORDER BY created_at DESC 
-LIMIT 10;
+ORDER BY created_at DESC
+LIMIT 5;
