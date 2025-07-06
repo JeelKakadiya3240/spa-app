@@ -797,11 +797,28 @@ export async function removeAddonFromTreatment(treatmentId: string, addonId: str
   }
 }
 
-// Get available addons for a treatment (not yet associated)
+// Get available addons for a treatment (not yet associated) - FIXED VERSION
 export async function getAvailableAddonsForTreatment(treatmentId: string): Promise<TreatmentAddon[]> {
   try {
-    // Get all addons that are not associated with this treatment
-    const { data, error } = await supabase
+    console.log("🔄 getAvailableAddonsForTreatment called for treatment:", treatmentId)
+
+    // First, get all addon IDs that are already associated with this treatment
+    const { data: associatedAddons, error: associationError } = await supabase
+      .from("treatment_addon_associations")
+      .select("addon_id")
+      .eq("treatment_id", treatmentId)
+      .eq("is_active", true)
+
+    if (associationError) {
+      console.error("Error fetching associated addons:", associationError)
+      throw new Error(`Failed to fetch associated addons: ${associationError.message}`)
+    }
+
+    const associatedAddonIds = (associatedAddons || []).map((item) => item.addon_id)
+    console.log("📋 Associated addon IDs:", associatedAddonIds)
+
+    // Build query to get all addons that are NOT in the associated list
+    let query = supabase
       .from("treatment_addons")
       .select(`
         id,
@@ -816,22 +833,46 @@ export async function getAvailableAddonsForTreatment(treatmentId: string): Promi
         updated_at
       `)
       .eq("is_active", true)
-      .not(
-        "id",
-        "in",
-        `(
-        SELECT addon_id 
-        FROM treatment_addon_associations 
-        WHERE treatment_id = '${treatmentId}' AND is_active = true
-      )`,
-      )
+
+    // If there are associated addons, exclude them
+    if (associatedAddonIds.length > 0) {
+      query = query.not("id", "in", `(${associatedAddonIds.map((id) => `'${id}'`).join(",")})`)
+    }
+
+    const { data, error } = await query.order("name", { ascending: true })
 
     if (error) {
       console.error("Error fetching available addons:", error)
       throw new Error(`Failed to fetch available addons: ${error.message}`)
     }
 
-    return data || []
+    console.log("✅ Available addons fetched:", data?.length || 0, "items")
+
+    // Add category information separately
+    const addonsWithCategories = await Promise.all(
+      (data || []).map(async (addon) => {
+        try {
+          if (addon.treatment_categories) {
+            const { data: category } = await supabase
+              .from("treatment_categories")
+              .select("id, name, color, icon")
+              .eq("id", addon.treatment_categories)
+              .single()
+
+            return {
+              ...addon,
+              category: category || undefined,
+            }
+          }
+          return addon
+        } catch (categoryError) {
+          console.warn(`⚠️ Error loading category for addon ${addon.name}:`, categoryError)
+          return addon
+        }
+      }),
+    )
+
+    return addonsWithCategories
   } catch (error) {
     console.error("Error in getAvailableAddonsForTreatment:", error)
     throw error
@@ -1093,7 +1134,7 @@ export async function trackFormAnalytics(analyticsData: FormAnalyticsData): Prom
 }
 
 // Legacy compatibility functions for backward compatibility
-export async function getAllTreatments(): Promise<{
+export async function getAllTreatmentsLegacy(): Promise<{
   success: boolean
   treatments?: Treatment[]
   error?: string
@@ -1106,7 +1147,7 @@ export async function getAllTreatments(): Promise<{
   }
 }
 
-export async function getAllTreatmentAddons(): Promise<{
+export async function getAllTreatmentAddonsLegacy(): Promise<{
   success: boolean
   addons?: TreatmentAddon[]
   error?: string
@@ -1119,7 +1160,7 @@ export async function getAllTreatmentAddons(): Promise<{
   }
 }
 
-export async function getTreatmentCategories(): Promise<{
+export async function getTreatmentCategoriesLegacy(): Promise<{
   success: boolean
   categories?: any[]
   error?: string
@@ -1143,5 +1184,6 @@ export async function getTreatmentCategories(): Promise<{
 }
 
 // Aliases for backward compatibility
-export const getAllAddons = getAllTreatmentAddons
-export const getAddonCategories = getTreatmentCategories
+export const getAllTreatments = getAllTreatmentsLegacy
+export const getAllTreatmentAddons = getAllTreatmentAddonsLegacy
+export const getTreatmentCategories = getTreatmentCategoriesLegacy

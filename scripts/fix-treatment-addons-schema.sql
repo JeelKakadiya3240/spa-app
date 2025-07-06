@@ -1,12 +1,11 @@
 -- Fix treatment addons schema and create sample data
--- This script adds the missing treatment_categories column and creates sample addon data
+-- This script adds the missing treatment_categories column to treatment_addons table
+-- and creates sample addon data with proper relationships
 
-BEGIN;
-
--- First, check if the treatment_categories column exists in treatment_addons
-DO $$
+-- First, let's check if the column already exists
+DO $$ 
 BEGIN
-    -- Add treatment_categories column if it doesn't exist
+    -- Add treatment_categories column to treatment_addons if it doesn't exist
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns 
         WHERE table_name = 'treatment_addons' 
@@ -21,120 +20,63 @@ BEGIN
     END IF;
 END $$;
 
--- Ensure we have a "General" category for addons
-INSERT INTO treatment_categories (id, name, description, color, icon, display_order, is_active, created_at, updated_at)
+-- Ensure we have basic categories
+INSERT INTO treatment_categories (id, name, color, icon, display_order, is_active)
+VALUES 
+    ('9b447073-870a-488a-bd07-6dccf429592c', 'General', '#6B7280', 'package', 1, true),
+    ('094fe632-ebe2-477c-af2a-226897891f04', 'Wellness', '#10B981', 'heart', 2, true),
+    ('a486b453-5f19-4d9b-9ec2-b27e6d2fcbf0', 'Skincare', '#3B82F6', 'sparkles', 3, true)
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    color = EXCLUDED.color,
+    icon = EXCLUDED.icon,
+    display_order = EXCLUDED.display_order,
+    is_active = EXCLUDED.is_active;
+
+-- Clear existing addon data to avoid conflicts
+DELETE FROM treatment_addons WHERE name IN (
+    'Hydrating Mask', 'Eye Treatment Add-on', 'Lymphatic Drainage', 
+    'Collagen Boost Serum', 'PRP Enhancement', 'Hot Stone Addition',
+    'Recovery Kit', 'Enzyme Booster', 'Aromatherapy Enhancement', 'Home Care System'
+);
+
+-- Insert sample treatment addons with proper categories and realistic pricing
+INSERT INTO treatment_addons (
+    id,
+    name, 
+    description, 
+    duration, 
+    base_price, 
+    treatment_categories, 
+    is_active,
+    created_at,
+    updated_at
+)
 SELECT 
     gen_random_uuid(),
-    'General',
-    'General add-on services',
-    '#6b7280',
-    'plus-circle',
-    999,
+    addon_name,
+    addon_description,
+    addon_duration,
+    addon_price,
+    addon_category,
     true,
     NOW(),
     NOW()
-WHERE NOT EXISTS (
-    SELECT 1 FROM treatment_categories WHERE name = 'General'
-);
+FROM (
+    VALUES 
+        ('Hydrating Mask', 'Deep hydration facial mask', 20, 45.00, 'a486b453-5f19-4d9b-9ec2-b27e6d2fcbf0'),
+        ('Eye Treatment Add-on', 'Specialized eye area treatment', 15, 35.00, 'a486b453-5f19-4d9b-9ec2-b27e6d2fcbf0'),
+        ('Lymphatic Drainage', 'Gentle massage to reduce puffiness', 20, 40.00, '094fe632-ebe2-477c-af2a-226897891f04'),
+        ('Collagen Boost Serum', 'Premium anti-aging serum application', 5, 65.00, 'a486b453-5f19-4d9b-9ec2-b27e6d2fcbf0'),
+        ('PRP Enhancement', 'Platelet-rich plasma application', 30, 150.00, 'a486b453-5f19-4d9b-9ec2-b27e6d2fcbf0'),
+        ('Hot Stone Addition', 'Warm stones for enhanced relaxation', 15, 25.00, '094fe632-ebe2-477c-af2a-226897891f04'),
+        ('Recovery Kit', 'Professional aftercare products', 0, 75.00, '9b447073-870a-488a-bd07-6dccf429592c'),
+        ('Enzyme Booster', 'Additional enzyme treatment', 10, 30.00, 'a486b453-5f19-4d9b-9ec2-b27e6d2fcbf0'),
+        ('Aromatherapy Enhancement', 'Add relaxing essential oils to any treatment', 0, 15.00, '094fe632-ebe2-477c-af2a-226897891f04'),
+        ('Home Care System', 'Complete post-treatment skincare regimen', 0, 85.00, '9b447073-870a-488a-bd07-6dccf429592c')
+) AS addon_data(addon_name, addon_description, addon_duration, addon_price, addon_category);
 
--- Get the General category ID for use in addon creation
-DO $$
-DECLARE
-    general_category_id UUID;
-    wellness_category_id UUID;
-    skincare_category_id UUID;
-BEGIN
-    -- Get category IDs
-    SELECT id INTO general_category_id FROM treatment_categories WHERE name = 'General' LIMIT 1;
-    SELECT id INTO wellness_category_id FROM treatment_categories WHERE name = 'Wellness' LIMIT 1;
-    SELECT id INTO skincare_category_id FROM treatment_categories WHERE name = 'Skincare' LIMIT 1;
-    
-    -- If we don't have Wellness category, use General
-    IF wellness_category_id IS NULL THEN
-        wellness_category_id := general_category_id;
-    END IF;
-    
-    -- If we don't have Skincare category, use General
-    IF skincare_category_id IS NULL THEN
-        skincare_category_id := general_category_id;
-    END IF;
-    
-    -- Create sample treatment addons if none exist
-    IF NOT EXISTS (SELECT 1 FROM treatment_addons LIMIT 1) THEN
-        INSERT INTO treatment_addons (
-            id,
-            name, 
-            description, 
-            duration, 
-            base_price, 
-            treatment_categories, 
-            is_active,
-            created_at,
-            updated_at
-        )
-        SELECT * FROM (VALUES
-            (gen_random_uuid(), 'Hydrating Mask', 'Deep hydration facial mask', 20, 30.00, skincare_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'Eye Treatment Add-on', 'Specialized eye area treatment', 15, 25.00, skincare_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'Collagen Boost Serum', 'Premium anti-aging serum application', 5, 35.00, wellness_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'Lymphatic Drainage', 'Gentle massage to reduce puffiness', 20, 40.00, wellness_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'Aromatherapy Enhancement', 'Add relaxing essential oils to any treatment', 0, 15.00, wellness_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'Hot Stone Addition', 'Warm stones for enhanced relaxation', 15, 25.00, wellness_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'LED Light Therapy', 'Red and blue light treatment for skin health', 10, 20.00, skincare_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'Vitamin C Booster', 'Antioxidant vitamin C serum application', 5, 18.00, skincare_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'Scalp Massage', 'Relaxing scalp and neck massage', 10, 15.00, wellness_category_id, true, NOW(), NOW()),
-            (gen_random_uuid(), 'Paraffin Hand Treatment', 'Moisturizing paraffin wax for hands', 15, 22.00, general_category_id, true, NOW(), NOW())
-        ) AS addon_data(id, name, description, duration, base_price, treatment_categories, is_active, created_at, updated_at);
-        
-        RAISE NOTICE 'Created sample treatment addons';
-    ELSE
-        RAISE NOTICE 'Treatment addons already exist, skipping sample data creation';
-    END IF;
-END $$;
-
--- Update RLS policies for treatment_addons table
-DROP POLICY IF EXISTS "treatment_addons_select_policy" ON treatment_addons;
-DROP POLICY IF EXISTS "treatment_addons_insert_policy" ON treatment_addons;
-DROP POLICY IF EXISTS "treatment_addons_update_policy" ON treatment_addons;
-DROP POLICY IF EXISTS "treatment_addons_delete_policy" ON treatment_addons;
-
--- Create comprehensive RLS policies for treatment_addons
-CREATE POLICY "treatment_addons_select_policy" ON treatment_addons
-    FOR SELECT USING (true);
-
-CREATE POLICY "treatment_addons_insert_policy" ON treatment_addons
-    FOR INSERT WITH CHECK (
-        EXISTS (
-            SELECT 1 FROM user_profiles 
-            WHERE user_profiles.user_id = auth.uid() 
-            AND user_profiles.role IN ('admin', 'manager')
-            AND user_profiles.is_active = true
-        )
-    );
-
-CREATE POLICY "treatment_addons_update_policy" ON treatment_addons
-    FOR UPDATE USING (
-        EXISTS (
-            SELECT 1 FROM user_profiles 
-            WHERE user_profiles.user_id = auth.uid() 
-            AND user_profiles.role IN ('admin', 'manager')
-            AND user_profiles.is_active = true
-        )
-    );
-
-CREATE POLICY "treatment_addons_delete_policy" ON treatment_addons
-    FOR DELETE USING (
-        EXISTS (
-            SELECT 1 FROM user_profiles 
-            WHERE user_profiles.user_id = auth.uid() 
-            AND user_profiles.role IN ('admin', 'manager')
-            AND user_profiles.is_active = true
-        )
-    );
-
--- Ensure RLS is enabled
-ALTER TABLE treatment_addons ENABLE ROW LEVEL SECURITY;
-
--- Create or update the treatment_addon_associations table if it doesn't exist
+-- Create treatment_addon_associations table if it doesn't exist
 CREATE TABLE IF NOT EXISTS treatment_addon_associations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     treatment_id UUID NOT NULL REFERENCES treatments(id) ON DELETE CASCADE,
@@ -145,70 +87,86 @@ CREATE TABLE IF NOT EXISTS treatment_addon_associations (
     UNIQUE(treatment_id, addon_id)
 );
 
--- Create RLS policies for treatment_addon_associations
-DROP POLICY IF EXISTS "associations_select_policy" ON treatment_addon_associations;
-DROP POLICY IF EXISTS "associations_insert_policy" ON treatment_addon_associations;
-DROP POLICY IF EXISTS "associations_update_policy" ON treatment_addon_associations;
-DROP POLICY IF EXISTS "associations_delete_policy" ON treatment_addon_associations;
-
-CREATE POLICY "associations_select_policy" ON treatment_addon_associations
-    FOR SELECT USING (true);
-
-CREATE POLICY "associations_insert_policy" ON treatment_addon_associations
-    FOR INSERT WITH CHECK (
-        EXISTS (
-            SELECT 1 FROM user_profiles 
-            WHERE user_profiles.user_id = auth.uid() 
-            AND user_profiles.role IN ('admin', 'manager')
-            AND user_profiles.is_active = true
-        )
-    );
-
-CREATE POLICY "associations_update_policy" ON treatment_addon_associations
-    FOR UPDATE USING (
-        EXISTS (
-            SELECT 1 FROM user_profiles 
-            WHERE user_profiles.user_id = auth.uid() 
-            AND user_profiles.role IN ('admin', 'manager')
-            AND user_profiles.is_active = true
-        )
-    );
-
-CREATE POLICY "associations_delete_policy" ON treatment_addon_associations
-    FOR DELETE USING (
-        EXISTS (
-            SELECT 1 FROM user_profiles 
-            WHERE user_profiles.user_id = auth.uid() 
-            AND user_profiles.role IN ('admin', 'manager')
-            AND user_profiles.is_active = true
-        )
-    );
-
-ALTER TABLE treatment_addon_associations ENABLE ROW LEVEL SECURITY;
-
 -- Create indexes for better performance
 CREATE INDEX IF NOT EXISTS idx_treatment_addons_categories ON treatment_addons(treatment_categories);
 CREATE INDEX IF NOT EXISTS idx_treatment_addons_active ON treatment_addons(is_active);
-CREATE INDEX IF NOT EXISTS idx_addon_associations_treatment ON treatment_addon_associations(treatment_id);
-CREATE INDEX IF NOT EXISTS idx_addon_associations_addon ON treatment_addon_associations(addon_id);
-CREATE INDEX IF NOT EXISTS idx_addon_associations_active ON treatment_addon_associations(is_active);
+CREATE INDEX IF NOT EXISTS idx_treatment_addon_associations_treatment ON treatment_addon_associations(treatment_id);
+CREATE INDEX IF NOT EXISTS idx_treatment_addon_associations_addon ON treatment_addon_associations(addon_id);
+CREATE INDEX IF NOT EXISTS idx_treatment_addon_associations_active ON treatment_addon_associations(is_active);
 
-COMMIT;
+-- Add updated_at trigger for treatment_addons
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+DROP TRIGGER IF EXISTS update_treatment_addons_updated_at ON treatment_addons;
+CREATE TRIGGER update_treatment_addons_updated_at
+    BEFORE UPDATE ON treatment_addons
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_treatment_addon_associations_updated_at ON treatment_addon_associations;
+CREATE TRIGGER update_treatment_addon_associations_updated_at
+    BEFORE UPDATE ON treatment_addon_associations
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- Enable RLS on treatment_addons
+ALTER TABLE treatment_addons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE treatment_addon_associations ENABLE ROW LEVEL SECURITY;
+
+-- Drop existing policies if they exist
+DROP POLICY IF EXISTS "Users can view active treatment addons" ON treatment_addons;
+DROP POLICY IF EXISTS "Admins can manage treatment addons" ON treatment_addons;
+DROP POLICY IF EXISTS "Users can view treatment addon associations" ON treatment_addon_associations;
+DROP POLICY IF EXISTS "Admins can manage treatment addon associations" ON treatment_addon_associations;
+
+-- Create RLS policies for treatment_addons
+CREATE POLICY "Users can view active treatment addons" ON treatment_addons
+    FOR SELECT USING (is_active = true);
+
+CREATE POLICY "Admins can manage treatment addons" ON treatment_addons
+    FOR ALL USING (
+        EXISTS (
+            SELECT 1 FROM user_profiles 
+            WHERE id = auth.uid() 
+            AND role IN ('admin', 'super_admin')
+        )
+    );
+
+-- Create RLS policies for treatment_addon_associations
+CREATE POLICY "Users can view treatment addon associations" ON treatment_addon_associations
+    FOR SELECT USING (is_active = true);
+
+CREATE POLICY "Admins can manage treatment addon associations" ON treatment_addon_associations
+    FOR ALL USING (
+        EXISTS (
+            SELECT 1 FROM user_profiles 
+            WHERE id = auth.uid() 
+            AND role IN ('admin', 'super_admin')
+        )
+    );
 
 -- Verification queries
-SELECT 'Treatment Addons Count:' as info, COUNT(*) as count FROM treatment_addons;
-SELECT 'Active Treatment Addons:' as info, COUNT(*) as count FROM treatment_addons WHERE is_active = true;
-SELECT 'Treatment Categories:' as info, COUNT(*) as count FROM treatment_categories WHERE is_active = true;
+SELECT 'Treatment Addons Count:' as info, COUNT(*) as count FROM treatment_addons WHERE is_active = true;
+SELECT 'Categories Count:' as info, COUNT(*) as count FROM treatment_categories WHERE is_active = true;
 
--- Show sample of created addons
+-- Show sample data
 SELECT 
-    name, 
-    description, 
-    duration, 
-    base_price, 
-    treatment_categories,
-    (SELECT tc.name FROM treatment_categories tc WHERE tc.id = ta.treatment_categories) as category_name
-FROM treatment_addons ta 
-WHERE is_active = true 
-ORDER BY name 
+    ta.name,
+    ta.description,
+    ta.duration,
+    ta.base_price,
+    tc.name as category_name,
+    tc.color as category_color
+FROM treatment_addons ta
+LEFT JOIN treatment_categories tc ON ta.treatment_categories = tc.id
+WHERE ta.is_active = true
+ORDER BY ta.name
 LIMIT 5;
+
+RAISE NOTICE 'Treatment addons schema fix completed successfully!';
