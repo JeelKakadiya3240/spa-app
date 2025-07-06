@@ -10,7 +10,6 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
 import { UserCog, Loader2, CheckCircle } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { updateUser, type UserProfile, type UserRole } from "@/lib/user"
@@ -134,8 +133,9 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
   }
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="flex-shrink-0 p-4 sm:p-6 border-b">
+    <div className="h-full flex flex-col max-h-screen">
+      {/* Fixed Header */}
+      <div className="flex-shrink-0 p-4 sm:p-6 border-b bg-white">
         <div className="flex items-center gap-2">
           <UserCog className="h-5 w-5" />
           <h2 className="text-lg sm:text-xl font-semibold">Edit User</h2>
@@ -145,221 +145,224 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
         </p>
       </div>
 
-      <ScrollArea className="flex-1">
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6">
-          <div className="space-y-4 sm:space-y-6">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base sm:text-lg">User Information</CardTitle>
-                <CardDescription className="text-sm">Update the basic details for this user</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="first_name">First Name *</Label>
-                    <Input
-                      id="first_name"
-                      value={formData.first_name}
-                      onChange={(e) => updateFormData({ first_name: e.target.value })}
-                      placeholder="John"
-                      required
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="last_name">Last Name *</Label>
-                    <Input
-                      id="last_name"
-                      value={formData.last_name}
-                      onChange={(e) => updateFormData({ last_name: e.target.value })}
-                      placeholder="Doe"
-                      required
-                      className="w-full"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email Address</Label>
-                  <Input id="email" type="email" value={user.email} disabled className="w-full bg-gray-50" />
-                  <p className="text-xs text-muted-foreground">Email cannot be changed after account creation</p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base sm:text-lg">Role & Permissions</CardTitle>
-                <CardDescription className="text-sm">Update the user's role and access level</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="role">Role *</Label>
-                  <Select value={formData.role} onValueChange={(value: UserRole) => updateFormData({ role: value })}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="admin">
-                        <div className="flex flex-col items-start">
-                          <span className="font-medium">Admin</span>
-                          <span className="text-xs text-muted-foreground">Full system access</span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="office">
-                        <div className="flex flex-col items-start">
-                          <span className="font-medium">Office Staff</span>
-                          <span className="text-xs text-muted-foreground">Administrative access</span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="aesthetician">
-                        <div className="flex flex-col items-start">
-                          <span className="font-medium">Aesthetician</span>
-                          <span className="text-xs text-muted-foreground">Treatment provider</span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="consultant">
-                        <div className="flex flex-col items-start">
-                          <span className="font-medium">Consultant</span>
-                          <span className="text-xs text-muted-foreground">Sales and booking</span>
-                        </div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">{getRoleDescription(formData.role)}</p>
-                </div>
-
-                <div className="flex items-center space-x-2">
-                  <Switch
-                    id="active"
-                    checked={formData.is_active}
-                    onCheckedChange={(checked) => updateFormData({ is_active: checked })}
-                  />
-                  <Label htmlFor="active" className="text-sm">
-                    User is active
-                  </Label>
-                </div>
-                <p className="text-xs text-muted-foreground">Active users can log in and access the system</p>
-
-                {formData.role === "admin" && (
-                  <div className="flex items-center space-x-2">
-                    <Switch
-                      id="view_all_locations"
-                      checked={formData.view_all_locations}
-                      onCheckedChange={(checked) => updateFormData({ view_all_locations: checked })}
-                    />
-                    <Label htmlFor="view_all_locations" className="text-sm">
-                      Access to all locations
-                    </Label>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {formData.role !== "admin" && !formData.view_all_locations && locations.length > 0 && (
+      {/* Scrollable Content */}
+      <div className="flex-1 overflow-hidden">
+        <ScrollArea className="h-full">
+          <div className="p-4 sm:p-6 pb-24 sm:pb-6">
+            <div className="space-y-4 sm:space-y-6">
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base sm:text-lg">Location Access</CardTitle>
-                  <CardDescription className="text-sm">Select which locations this user can access</CardDescription>
+                  <CardTitle className="text-base sm:text-lg">User Information</CardTitle>
+                  <CardDescription className="text-sm">Update the basic details for this user</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="space-y-3">
-                    {locations.map((location) => (
-                      <div key={location.id} className="flex items-center space-x-2">
-                        <Switch
-                          id={`location-${location.id}`}
-                          checked={formData.location_ids.includes(location.id)}
-                          onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
-                        />
-                        <Label htmlFor={`location-${location.id}`} className="text-sm flex-1">
-                          {location.name}
-                        </Label>
-                      </div>
-                    ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="first_name">First Name *</Label>
+                      <Input
+                        id="first_name"
+                        value={formData.first_name}
+                        onChange={(e) => updateFormData({ first_name: e.target.value })}
+                        placeholder="John"
+                        required
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="last_name">Last Name *</Label>
+                      <Input
+                        id="last_name"
+                        value={formData.last_name}
+                        onChange={(e) => updateFormData({ last_name: e.target.value })}
+                        placeholder="Doe"
+                        required
+                        className="w-full"
+                      />
+                    </div>
                   </div>
 
-                  {formData.location_ids.length > 1 && (
-                    <div className="space-y-2">
-                      <Label htmlFor="current_location">Default Location</Label>
-                      <Select
-                        value={formData.current_location_id || ""}
-                        onValueChange={(value) => updateFormData({ current_location_id: value || null })}
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Select default location" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {locations
-                            .filter((loc) => formData.location_ids.includes(loc.id))
-                            .map((location) => (
-                              <SelectItem key={location.id} value={location.id}>
-                                {location.name}
-                              </SelectItem>
-                            ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-xs text-muted-foreground">
-                        The location the user will see by default when they log in
-                      </p>
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email Address</Label>
+                    <Input id="email" type="email" value={user.email} disabled className="w-full bg-gray-50" />
+                    <p className="text-xs text-muted-foreground">Email cannot be changed after account creation</p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base sm:text-lg">Role & Permissions</CardTitle>
+                  <CardDescription className="text-sm">Update the user's role and access level</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="role">Role *</Label>
+                    <Select value={formData.role} onValueChange={(value: UserRole) => updateFormData({ role: value })}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="admin">
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">Admin</span>
+                            <span className="text-xs text-muted-foreground">Full system access</span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem value="office">
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">Office Staff</span>
+                            <span className="text-xs text-muted-foreground">Administrative access</span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem value="aesthetician">
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">Aesthetician</span>
+                            <span className="text-xs text-muted-foreground">Treatment provider</span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem value="consultant">
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">Consultant</span>
+                            <span className="text-xs text-muted-foreground">Sales and booking</span>
+                          </div>
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">{getRoleDescription(formData.role)}</p>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <Switch
+                      id="active"
+                      checked={formData.is_active}
+                      onCheckedChange={(checked) => updateFormData({ is_active: checked })}
+                    />
+                    <Label htmlFor="active" className="text-sm">
+                      User is active
+                    </Label>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Active users can log in and access the system</p>
+
+                  {formData.role === "admin" && (
+                    <div className="flex items-center space-x-2">
+                      <Switch
+                        id="view_all_locations"
+                        checked={formData.view_all_locations}
+                        onCheckedChange={(checked) => updateFormData({ view_all_locations: checked })}
+                      />
+                      <Label htmlFor="view_all_locations" className="text-sm">
+                        Access to all locations
+                      </Label>
                     </div>
                   )}
                 </CardContent>
               </Card>
-            )}
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base sm:text-lg">Account Information</CardTitle>
-                <CardDescription className="text-sm">Current account status and details</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">User ID</span>
-                    <span className="text-sm font-mono">{user.id}</span>
+              {formData.role !== "admin" && !formData.view_all_locations && locations.length > 0 && (
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base sm:text-lg">Location Access</CardTitle>
+                    <CardDescription className="text-sm">Select which locations this user can access</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-3">
+                      {locations.map((location) => (
+                        <div key={location.id} className="flex items-center space-x-2">
+                          <Switch
+                            id={`location-${location.id}`}
+                            checked={formData.location_ids.includes(location.id)}
+                            onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
+                          />
+                          <Label htmlFor={`location-${location.id}`} className="text-sm flex-1">
+                            {location.name}
+                          </Label>
+                        </div>
+                      ))}
+                    </div>
+
+                    {formData.location_ids.length > 1 && (
+                      <div className="space-y-2">
+                        <Label htmlFor="current_location">Default Location</Label>
+                        <Select
+                          value={formData.current_location_id || ""}
+                          onValueChange={(value) => updateFormData({ current_location_id: value || null })}
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="Select default location" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {locations
+                              .filter((loc) => formData.location_ids.includes(loc.id))
+                              .map((location) => (
+                                <SelectItem key={location.id} value={location.id}>
+                                  {location.name}
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          The location the user will see by default when they log in
+                        </p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base sm:text-lg">Account Information</CardTitle>
+                  <CardDescription className="text-sm">Current account status and details</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                      <span className="text-sm text-muted-foreground">User ID</span>
+                      <span className="text-sm font-mono">{user.id}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-sm text-muted-foreground">Created</span>
+                      <span className="text-sm">{new Date(user.created_at).toLocaleDateString()}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-sm text-muted-foreground">Last Updated</span>
+                      <span className="text-sm">{new Date(user.updated_at).toLocaleDateString()}</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">Created</span>
-                    <span className="text-sm">{new Date(user.created_at).toLocaleDateString()}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">Last Updated</span>
-                    <span className="text-sm">{new Date(user.updated_at).toLocaleDateString()}</span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </div>
           </div>
-        </form>
-      </ScrollArea>
+        </ScrollArea>
+      </div>
 
-      <Separator />
-      <div className="flex-shrink-0 p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row justify-end gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onSuccess?.()}
-            disabled={saving}
-            className="w-full sm:w-auto"
-          >
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto">
-            {saving ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                <span className="hidden sm:inline">Updating...</span>
-                <span className="sm:hidden">Updating...</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle className="h-4 w-4 mr-2" />
-                <span className="hidden sm:inline">Update User</span>
-                <span className="sm:hidden">Update</span>
-              </>
-            )}
-          </Button>
+      {/* Fixed Footer with Buttons */}
+      <div className="flex-shrink-0 border-t bg-white">
+        <div className="p-4 sm:p-6">
+          <div className="flex flex-col sm:flex-row justify-end gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onSuccess?.()}
+              disabled={saving}
+              className="w-full sm:w-auto order-2 sm:order-1"
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto order-1 sm:order-2">
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Updating...
+                </>
+              ) : (
+                <>
+                  <CheckCircle className="h-4 w-4 mr-2" />
+                  Update User
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       </div>
     </div>

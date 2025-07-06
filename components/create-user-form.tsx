@@ -10,7 +10,6 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
 import { UserPlus, Loader2, CheckCircle } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { createUser, type UserRole } from "@/lib/user"
@@ -146,8 +145,9 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
   }
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="flex-shrink-0 p-4 sm:p-6 border-b">
+    <div className="h-full flex flex-col max-h-screen">
+      {/* Fixed Header */}
+      <div className="flex-shrink-0 p-4 sm:p-6 border-b bg-white">
         <div className="flex items-center gap-2">
           <UserPlus className="h-5 w-5" />
           <h2 className="text-lg sm:text-xl font-semibold">Create New User</h2>
@@ -155,222 +155,225 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
         <p className="text-sm text-muted-foreground mt-1">Add a new user to your JSO Spa system</p>
       </div>
 
-      <ScrollArea className="flex-1">
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6">
-          <div className="space-y-4 sm:space-y-6">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base sm:text-lg">User Information</CardTitle>
-                <CardDescription className="text-sm">Enter the basic details for the new user</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="first_name">First Name *</Label>
-                    <Input
-                      id="first_name"
-                      value={formData.first_name}
-                      onChange={(e) => updateFormData({ first_name: e.target.value })}
-                      placeholder="John"
-                      required
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="last_name">Last Name *</Label>
-                    <Input
-                      id="last_name"
-                      value={formData.last_name}
-                      onChange={(e) => updateFormData({ last_name: e.target.value })}
-                      placeholder="Doe"
-                      required
-                      className="w-full"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email Address *</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    value={formData.email}
-                    onChange={(e) => updateFormData({ email: e.target.value })}
-                    placeholder="john@example.com"
-                    required
-                    className="w-full"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="password">Password *</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    value={formData.password}
-                    onChange={(e) => updateFormData({ password: e.target.value })}
-                    placeholder="Minimum 6 characters"
-                    required
-                    minLength={6}
-                    className="w-full"
-                  />
-                  <p className="text-xs text-muted-foreground">Password must be at least 6 characters long</p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base sm:text-lg">Role & Permissions</CardTitle>
-                <CardDescription className="text-sm">Set the user's role and access level</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="role">Role *</Label>
-                  <Select value={formData.role} onValueChange={(value: UserRole) => updateFormData({ role: value })}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="admin">
-                        <div className="flex flex-col items-start">
-                          <span className="font-medium">Admin</span>
-                          <span className="text-xs text-muted-foreground">Full system access</span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="office">
-                        <div className="flex flex-col items-start">
-                          <span className="font-medium">Office Staff</span>
-                          <span className="text-xs text-muted-foreground">Administrative access</span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="aesthetician">
-                        <div className="flex flex-col items-start">
-                          <span className="font-medium">Aesthetician</span>
-                          <span className="text-xs text-muted-foreground">Treatment provider</span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="consultant">
-                        <div className="flex flex-col items-start">
-                          <span className="font-medium">Consultant</span>
-                          <span className="text-xs text-muted-foreground">Sales and booking</span>
-                        </div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">{getRoleDescription(formData.role)}</p>
-                </div>
-
-                <div className="flex items-center space-x-2">
-                  <Switch
-                    id="active"
-                    checked={formData.is_active}
-                    onCheckedChange={(checked) => updateFormData({ is_active: checked })}
-                  />
-                  <Label htmlFor="active" className="text-sm">
-                    User is active
-                  </Label>
-                </div>
-                <p className="text-xs text-muted-foreground">Active users can log in and access the system</p>
-              </CardContent>
-            </Card>
-
-            {formData.role !== "admin" && locations.length > 0 && (
+      {/* Scrollable Content */}
+      <div className="flex-1 overflow-hidden">
+        <ScrollArea className="h-full">
+          <div className="p-4 sm:p-6 pb-24 sm:pb-6">
+            <div className="space-y-4 sm:space-y-6">
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base sm:text-lg">Location Access</CardTitle>
-                  <CardDescription className="text-sm">Select which locations this user can access</CardDescription>
+                  <CardTitle className="text-base sm:text-lg">User Information</CardTitle>
+                  <CardDescription className="text-sm">Enter the basic details for the new user</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="space-y-3">
-                    {locations.map((location) => (
-                      <div key={location.id} className="flex items-center space-x-2">
-                        <Switch
-                          id={`location-${location.id}`}
-                          checked={formData.location_ids.includes(location.id)}
-                          onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
-                        />
-                        <Label htmlFor={`location-${location.id}`} className="text-sm flex-1">
-                          {location.name}
-                        </Label>
-                      </div>
-                    ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="first_name">First Name *</Label>
+                      <Input
+                        id="first_name"
+                        value={formData.first_name}
+                        onChange={(e) => updateFormData({ first_name: e.target.value })}
+                        placeholder="John"
+                        required
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="last_name">Last Name *</Label>
+                      <Input
+                        id="last_name"
+                        value={formData.last_name}
+                        onChange={(e) => updateFormData({ last_name: e.target.value })}
+                        placeholder="Doe"
+                        required
+                        className="w-full"
+                      />
+                    </div>
                   </div>
 
-                  {formData.location_ids.length > 1 && (
-                    <div className="space-y-2">
-                      <Label htmlFor="current_location">Default Location</Label>
-                      <Select
-                        value={formData.current_location_id || ""}
-                        onValueChange={(value) => updateFormData({ current_location_id: value || null })}
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Select default location" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {locations
-                            .filter((loc) => formData.location_ids.includes(loc.id))
-                            .map((location) => (
-                              <SelectItem key={location.id} value={location.id}>
-                                {location.name}
-                              </SelectItem>
-                            ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-xs text-muted-foreground">
-                        The location the user will see by default when they log in
-                      </p>
-                    </div>
-                  )}
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email Address *</Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => updateFormData({ email: e.target.value })}
+                      placeholder="john@example.com"
+                      required
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="password">Password *</Label>
+                    <Input
+                      id="password"
+                      type="password"
+                      value={formData.password}
+                      onChange={(e) => updateFormData({ password: e.target.value })}
+                      placeholder="Minimum 6 characters"
+                      required
+                      minLength={6}
+                      className="w-full"
+                    />
+                    <p className="text-xs text-muted-foreground">Password must be at least 6 characters long</p>
+                  </div>
                 </CardContent>
               </Card>
-            )}
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base sm:text-lg">Account Setup</CardTitle>
-                <CardDescription className="text-sm">How the user will access their account</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="p-3 sm:p-4 bg-blue-50 rounded-lg border border-blue-200">
-                  <p className="text-sm text-blue-800">
-                    <strong>Note:</strong> The user will be able to log in immediately with the provided email and
-                    password. They can change their password after their first login.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base sm:text-lg">Role & Permissions</CardTitle>
+                  <CardDescription className="text-sm">Set the user's role and access level</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="role">Role *</Label>
+                    <Select value={formData.role} onValueChange={(value: UserRole) => updateFormData({ role: value })}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="admin">
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">Admin</span>
+                            <span className="text-xs text-muted-foreground">Full system access</span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem value="office">
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">Office Staff</span>
+                            <span className="text-xs text-muted-foreground">Administrative access</span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem value="aesthetician">
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">Aesthetician</span>
+                            <span className="text-xs text-muted-foreground">Treatment provider</span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem value="consultant">
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">Consultant</span>
+                            <span className="text-xs text-muted-foreground">Sales and booking</span>
+                          </div>
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">{getRoleDescription(formData.role)}</p>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <Switch
+                      id="active"
+                      checked={formData.is_active}
+                      onCheckedChange={(checked) => updateFormData({ is_active: checked })}
+                    />
+                    <Label htmlFor="active" className="text-sm">
+                      User is active
+                    </Label>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Active users can log in and access the system</p>
+                </CardContent>
+              </Card>
+
+              {formData.role !== "admin" && locations.length > 0 && (
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base sm:text-lg">Location Access</CardTitle>
+                    <CardDescription className="text-sm">Select which locations this user can access</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-3">
+                      {locations.map((location) => (
+                        <div key={location.id} className="flex items-center space-x-2">
+                          <Switch
+                            id={`location-${location.id}`}
+                            checked={formData.location_ids.includes(location.id)}
+                            onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
+                          />
+                          <Label htmlFor={`location-${location.id}`} className="text-sm flex-1">
+                            {location.name}
+                          </Label>
+                        </div>
+                      ))}
+                    </div>
+
+                    {formData.location_ids.length > 1 && (
+                      <div className="space-y-2">
+                        <Label htmlFor="current_location">Default Location</Label>
+                        <Select
+                          value={formData.current_location_id || ""}
+                          onValueChange={(value) => updateFormData({ current_location_id: value || null })}
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="Select default location" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {locations
+                              .filter((loc) => formData.location_ids.includes(loc.id))
+                              .map((location) => (
+                                <SelectItem key={location.id} value={location.id}>
+                                  {location.name}
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          The location the user will see by default when they log in
+                        </p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base sm:text-lg">Account Setup</CardTitle>
+                  <CardDescription className="text-sm">How the user will access their account</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="p-3 sm:p-4 bg-blue-50 rounded-lg border border-blue-200">
+                    <p className="text-sm text-blue-800">
+                      <strong>Note:</strong> The user will be able to log in immediately with the provided email and
+                      password. They can change their password after their first login.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           </div>
-        </form>
-      </ScrollArea>
+        </ScrollArea>
+      </div>
 
-      <Separator />
-      <div className="flex-shrink-0 p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row justify-end gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onSuccess?.()}
-            disabled={saving}
-            className="w-full sm:w-auto"
-          >
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto">
-            {saving ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                <span className="hidden sm:inline">Creating...</span>
-                <span className="sm:hidden">Creating...</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle className="h-4 w-4 mr-2" />
-                <span className="hidden sm:inline">Create User</span>
-                <span className="sm:hidden">Create</span>
-              </>
-            )}
-          </Button>
+      {/* Fixed Footer with Buttons */}
+      <div className="flex-shrink-0 border-t bg-white">
+        <div className="p-4 sm:p-6">
+          <div className="flex flex-col sm:flex-row justify-end gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onSuccess?.()}
+              disabled={saving}
+              className="w-full sm:w-auto order-2 sm:order-1"
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto order-1 sm:order-2">
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Creating...
+                </>
+              ) : (
+                <>
+                  <CheckCircle className="h-4 w-4 mr-2" />
+                  Create User
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       </div>
     </div>
