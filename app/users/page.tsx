@@ -9,20 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { toast } from "@/hooks/use-toast"
-import {
-  Users,
-  Plus,
-  Search,
-  MapPin,
-  Mail,
-  Phone,
-  Calendar,
-  Edit,
-  Trash2,
-  UserCheck,
-  UserX,
-  Building2,
-} from "lucide-react"
+import { Users, Plus, Search, MapPin, Mail, Calendar, Edit, Trash2, UserCheck, UserX, Building2 } from "lucide-react"
 import { CreateUserForm } from "@/components/create-user-form"
 import { EditUserForm } from "@/components/edit-user-form"
 import { UserActivityDialog } from "@/components/user-activity-dialog"
@@ -130,7 +117,11 @@ export default function UsersPage() {
       (statusFilter === "inactive" && !user.is_active)
 
     const matchesLocation =
-      locationFilter === "all" || (user.location_ids && user.location_ids.includes(locationFilter))
+      locationFilter === "all" ||
+      (user.location_ids && user.location_ids.includes(locationFilter)) ||
+      user.current_location_id === locationFilter ||
+      user.primary_location_id === locationFilter ||
+      (user.view_all_locations && locationFilter !== "all")
 
     return matchesSearch && matchesRole && matchesStatus && matchesLocation
   })
@@ -139,19 +130,29 @@ export default function UsersPage() {
     switch (role) {
       case "admin":
         return "bg-red-100 text-red-800"
-      case "manager":
+      case "office":
         return "bg-blue-100 text-blue-800"
-      case "staff":
+      case "aesthetician":
         return "bg-green-100 text-green-800"
-      case "therapist":
+      case "consultant":
         return "bg-purple-100 text-purple-800"
       default:
         return "bg-gray-100 text-gray-800"
     }
   }
 
-  const getLocationNames = (locationIds: string[] | undefined) => {
-    if (!locationIds || locationIds.length === 0) return "No locations"
+  const getLocationNames = (user: UserProfile) => {
+    if (user.view_all_locations) return "All Locations"
+
+    const locationIds = user.location_ids || []
+    if (locationIds.length === 0) {
+      if (user.primary_location_id || user.current_location_id) {
+        const locationId = user.primary_location_id || user.current_location_id
+        const location = locations.find((loc) => loc.id === locationId)
+        return location?.name || "Unknown location"
+      }
+      return "No locations"
+    }
 
     const locationNames = locationIds.map((id) => locations.find((loc) => loc.id === id)?.name).filter(Boolean)
 
@@ -161,7 +162,23 @@ export default function UsersPage() {
   const getUserInitials = (user: UserProfile) => {
     const firstName = user.first_name || ""
     const lastName = user.last_name || ""
-    return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase()
+    if (firstName && lastName) {
+      return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase()
+    }
+    if (user.full_name) {
+      const names = user.full_name.split(" ")
+      return names.length > 1
+        ? `${names[0].charAt(0)}${names[names.length - 1].charAt(0)}`.toUpperCase()
+        : names[0].charAt(0).toUpperCase()
+    }
+    return user.email.charAt(0).toUpperCase()
+  }
+
+  const getUserDisplayName = (user: UserProfile) => {
+    if (user.full_name) return user.full_name
+    if (user.first_name && user.last_name) return `${user.first_name} ${user.last_name}`
+    if (user.first_name) return user.first_name
+    return user.email.split("@")[0]
   }
 
   if (loading) {
@@ -192,11 +209,12 @@ export default function UsersPage() {
               Add User
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
             <DialogHeader>
               <DialogTitle>Create New User</DialogTitle>
             </DialogHeader>
             <CreateUserForm
+              locations={locations}
               onSuccess={() => {
                 setShowCreateDialog(false)
                 loadData()
@@ -277,9 +295,9 @@ export default function UsersPage() {
               <SelectContent>
                 <SelectItem value="all">All Roles</SelectItem>
                 <SelectItem value="admin">Admin</SelectItem>
-                <SelectItem value="manager">Manager</SelectItem>
-                <SelectItem value="staff">Staff</SelectItem>
-                <SelectItem value="therapist">Therapist</SelectItem>
+                <SelectItem value="office">Office</SelectItem>
+                <SelectItem value="aesthetician">Aesthetician</SelectItem>
+                <SelectItem value="consultant">Consultant</SelectItem>
               </SelectContent>
             </Select>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -320,9 +338,7 @@ export default function UsersPage() {
                     <AvatarFallback className="bg-blue-100 text-blue-600">{getUserInitials(user)}</AvatarFallback>
                   </Avatar>
                   <div>
-                    <CardTitle className="text-lg">
-                      {user.full_name || `${user.first_name} ${user.last_name}`}
-                    </CardTitle>
+                    <CardTitle className="text-lg">{getUserDisplayName(user)}</CardTitle>
                     <CardDescription className="flex items-center">
                       <Mail className="h-3 w-3 mr-1" />
                       {user.email}
@@ -346,14 +362,8 @@ export default function UsersPage() {
               <div className="space-y-2">
                 <div className="flex items-center text-sm text-gray-600">
                   <MapPin className="h-3 w-3 mr-2" />
-                  <span className="truncate">{getLocationNames(user.location_ids)}</span>
+                  <span className="truncate">{getLocationNames(user)}</span>
                 </div>
-                {user.phone && (
-                  <div className="flex items-center text-sm text-gray-600">
-                    <Phone className="h-3 w-3 mr-2" />
-                    <span>{user.phone}</span>
-                  </div>
-                )}
                 <div className="flex items-center text-sm text-gray-600">
                   <Calendar className="h-3 w-3 mr-2" />
                   <span>Joined {new Date(user.created_at).toLocaleDateString()}</span>
@@ -408,12 +418,13 @@ export default function UsersPage() {
       {/* Edit User Dialog */}
       {selectedUser && (
         <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
             <DialogHeader>
               <DialogTitle>Edit User</DialogTitle>
             </DialogHeader>
             <EditUserForm
               user={selectedUser}
+              locations={locations}
               onSuccess={() => {
                 setShowEditDialog(false)
                 setSelectedUser(null)
