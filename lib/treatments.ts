@@ -27,17 +27,14 @@ export interface TreatmentAddon {
   description: string | null
   duration: number
   base_price: number
-  treatment_categories: string | null
-  treatment_id: string | null
+  treatment_id: string | null // Related to treatment, not category
   is_active: boolean
   created_at: string
   updated_at: string
-  // Joined data
-  category?: {
+  // Joined data - treatment relationship
+  treatment?: {
     id: string
     name: string
-    color: string
-    icon: string | null
   }
   // Association data
   association?: {
@@ -68,8 +65,7 @@ export interface CreateAddonData {
   description?: string
   duration: number
   base_price: number
-  treatment_categories?: string
-  treatment_id?: string
+  treatment_id?: string // Related to treatment, not category
 }
 
 export interface UpdateAddonData {
@@ -77,8 +73,7 @@ export interface UpdateAddonData {
   description?: string
   duration?: number
   base_price?: number
-  treatment_categories?: string
-  treatment_id?: string
+  treatment_id?: string // Related to treatment, not category
   is_active?: boolean
 }
 
@@ -472,7 +467,6 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
             description,
             duration,
             base_price,
-            treatment_categories,
             treatment_id,
             is_active,
             created_at,
@@ -499,27 +493,26 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
       console.log("✅ Treatment addons fetched:", addons.length, "items")
       return addons
     } else {
-      // Get all addons with optional filters - simplified query without category join for now
+      // Get all addons with optional filters - with treatment relationship
       let query = supabase.from("treatment_addons").select(`
           id,
           name,
           description,
           duration,
           base_price,
-          treatment_categories,
           treatment_id,
           is_active,
           created_at,
-          updated_at
+          updated_at,
+          treatment:treatments(
+            id,
+            name
+          )
         `)
 
       // Apply filters
       if (filters.isActive !== undefined) {
         query = query.eq("is_active", filters.isActive)
-      }
-
-      if (filters.categoryId) {
-        query = query.eq("treatment_categories", filters.categoryId)
       }
 
       if (filters.search) {
@@ -534,32 +527,7 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
       }
 
       console.log("✅ Treatment addons fetched:", data?.length || 0, "items")
-
-      // Try to add category information separately
-      const addonsWithCategories = await Promise.all(
-        (data || []).map(async (addon) => {
-          try {
-            if (addon.treatment_categories) {
-              const { data: category } = await supabase
-                .from("treatment_categories")
-                .select("id, name, color, icon")
-                .eq("id", addon.treatment_categories)
-                .single()
-
-              return {
-                ...addon,
-                category: category || undefined,
-              }
-            }
-            return addon
-          } catch (categoryError) {
-            console.warn(`⚠️ Error loading category for addon ${addon.name}:`, categoryError)
-            return addon
-          }
-        }),
-      )
-
-      return addonsWithCategories
+      return data || []
     }
   } catch (error) {
     console.error("❌ Error in getTreatmentAddons:", error)
@@ -578,11 +546,14 @@ export async function getTreatmentAddonById(id: string): Promise<TreatmentAddon 
         description,
         duration,
         base_price,
-        treatment_categories,
         treatment_id,
         is_active,
         created_at,
-        updated_at
+        updated_at,
+        treatment:treatments(
+          id,
+          name
+        )
       `)
       .eq("id", id)
       .single()
@@ -593,24 +564,6 @@ export async function getTreatmentAddonById(id: string): Promise<TreatmentAddon 
       }
       console.error("Error fetching treatment addon:", error)
       throw error
-    }
-
-    // Try to add category information
-    if (data.treatment_categories) {
-      try {
-        const { data: category } = await supabase
-          .from("treatment_categories")
-          .select("id, name, color, icon")
-          .eq("id", data.treatment_categories)
-          .single()
-
-        return {
-          ...data,
-          category: category || undefined,
-        }
-      } catch (categoryError) {
-        console.warn(`⚠️ Error loading category for addon ${data.name}:`, categoryError)
-      }
     }
 
     return data
@@ -643,7 +596,6 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
         description: addonData.description?.trim() || null,
         duration: addonData.duration,
         base_price: addonData.base_price,
-        treatment_categories: addonData.treatment_categories || null,
         treatment_id: addonData.treatment_id || null,
         is_active: true,
         created_at: new Date().toISOString(),
@@ -655,11 +607,14 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
         description,
         duration,
         base_price,
-        treatment_categories,
         treatment_id,
         is_active,
         created_at,
-        updated_at
+        updated_at,
+        treatment:treatments(
+          id,
+          name
+        )
       `)
       .single()
 
@@ -699,8 +654,6 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
     if (updates.description !== undefined) updateData.description = updates.description?.trim() || null
     if (updates.duration !== undefined) updateData.duration = updates.duration
     if (updates.base_price !== undefined) updateData.base_price = updates.base_price
-    if (updates.treatment_categories !== undefined)
-      updateData.treatment_categories = updates.treatment_categories || null
     if (updates.treatment_id !== undefined) updateData.treatment_id = updates.treatment_id || null
     if (updates.is_active !== undefined) updateData.is_active = updates.is_active
 
@@ -714,11 +667,14 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
         description,
         duration,
         base_price,
-        treatment_categories,
         treatment_id,
         is_active,
         created_at,
-        updated_at
+        updated_at,
+        treatment:treatments(
+          id,
+          name
+        )
       `)
       .single()
 
@@ -826,11 +782,14 @@ export async function getAvailableAddonsForTreatment(treatmentId: string): Promi
         description,
         duration,
         base_price,
-        treatment_categories,
         treatment_id,
         is_active,
         created_at,
-        updated_at
+        updated_at,
+        treatment:treatments(
+          id,
+          name
+        )
       `)
       .eq("is_active", true)
 
@@ -847,32 +806,7 @@ export async function getAvailableAddonsForTreatment(treatmentId: string): Promi
     }
 
     console.log("✅ Available addons fetched:", data?.length || 0, "items")
-
-    // Add category information separately
-    const addonsWithCategories = await Promise.all(
-      (data || []).map(async (addon) => {
-        try {
-          if (addon.treatment_categories) {
-            const { data: category } = await supabase
-              .from("treatment_categories")
-              .select("id, name, color, icon")
-              .eq("id", addon.treatment_categories)
-              .single()
-
-            return {
-              ...addon,
-              category: category || undefined,
-            }
-          }
-          return addon
-        } catch (categoryError) {
-          console.warn(`⚠️ Error loading category for addon ${addon.name}:`, categoryError)
-          return addon
-        }
-      }),
-    )
-
-    return addonsWithCategories
+    return data || []
   } catch (error) {
     console.error("Error in getAvailableAddonsForTreatment:", error)
     throw error
@@ -908,7 +842,7 @@ export async function getTreatmentsByCategory(categoryId: string): Promise<{
   try {
     const [treatments, addons] = await Promise.all([
       getTreatments({ categoryId, isActive: true }),
-      getTreatmentAddons({ categoryId, isActive: true }),
+      getTreatmentAddons({ isActive: true }),
     ])
 
     return { treatments, addons }
