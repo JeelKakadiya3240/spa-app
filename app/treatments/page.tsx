@@ -18,11 +18,12 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Search, Edit, Trash2, Clock, DollarSign, AlertCircle, X } from "lucide-react"
+import { Plus, Search, Edit, Trash2, Clock, DollarSign, AlertCircle, X, Link } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useToast } from "@/hooks/use-toast"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { CategoryManagement } from "@/components/category-management"
+import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import {
   getTreatments,
   getTreatmentAddons,
@@ -58,6 +59,7 @@ export default function TreatmentsPage() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
   const [categories, setCategories] = useState<TreatmentCategory[]>([])
+  const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
 
   const [loading, setLoading] = useState<LoadingState>({
     treatments: true,
@@ -76,6 +78,7 @@ export default function TreatmentsPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [isAddonManagerOpen, setIsAddonManagerOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Treatment | TreatmentAddon | null>(null)
   const [editingType, setEditingType] = useState<"treatment" | "addon">("treatment")
   const [activeTab, setActiveTab] = useState("treatments")
@@ -193,8 +196,7 @@ export default function TreatmentsPage() {
     const matchesSearch =
       addon.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       addon.description?.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesCategory = selectedCategory === "all" || addon.treatment_categories === selectedCategory
-    return matchesSearch && matchesCategory
+    return matchesSearch
   })
 
   const handleCreate = async () => {
@@ -219,7 +221,6 @@ export default function TreatmentsPage() {
           description: formData.description || undefined,
           duration: formData.duration,
           base_price: formData.base_price,
-          treatment_categories: formData.treatment_categories || undefined,
         }
         const newAddon = await createTreatmentAddon(addonData)
         setAddons([...addons, newAddon])
@@ -265,7 +266,6 @@ export default function TreatmentsPage() {
           description: formData.description || undefined,
           duration: formData.duration,
           base_price: formData.base_price,
-          treatment_categories: formData.treatment_categories || undefined,
         }
         const updatedAddon = await updateTreatmentAddon(editingItem.id, updateData)
         setAddons(addons.map((a) => (a.id === editingItem.id ? updatedAddon : a)))
@@ -325,9 +325,19 @@ export default function TreatmentsPage() {
       description: item.description || "",
       duration: item.duration,
       base_price: item.base_price,
-      treatment_categories: item.treatment_categories || "",
+      treatment_categories: (item as Treatment).treatment_categories || "",
     })
     setIsEditDialogOpen(true)
+  }
+
+  const openAddonManager = (treatment: Treatment) => {
+    setSelectedTreatment(treatment)
+    setIsAddonManagerOpen(true)
+  }
+
+  const handleAddonManagerUpdate = async () => {
+    // Reload treatments to get updated addon associations
+    await loadTreatments()
   }
 
   const resetForm = () => {
@@ -539,20 +549,38 @@ export default function TreatmentsPage() {
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredTreatments.map((treatment) => (
-                <Card key={treatment.id}>
+                <Card key={treatment.id} className="hover:shadow-md transition-shadow">
                   <CardHeader className="pb-3">
                     <div className="flex justify-between items-start">
-                      <div className="space-y-1">
-                        <CardTitle className="text-lg">{treatment.name}</CardTitle>
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <CardTitle className="text-lg truncate">{treatment.name}</CardTitle>
                         {treatment.description && (
-                          <CardDescription className="text-sm">{treatment.description}</CardDescription>
+                          <CardDescription className="text-sm line-clamp-2">{treatment.description}</CardDescription>
                         )}
                       </div>
-                      <div className="flex gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => openEditDialog(treatment, "treatment")}>
+                      <div className="flex gap-1 ml-2">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => openAddonManager(treatment)}
+                          title="Manage Add-ons"
+                        >
+                          <Link className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => openEditDialog(treatment, "treatment")}
+                          title="Edit Treatment"
+                        >
                           <Edit className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" onClick={() => handleDelete(treatment.id, "treatment")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleDelete(treatment.id, "treatment")}
+                          title="Delete Treatment"
+                        >
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
@@ -581,7 +609,28 @@ export default function TreatmentsPage() {
                           {getCategoryName(treatment.treatment_categories)}
                         </Badge>
                       )}
+                      {treatment.addons && treatment.addons.length > 0 && (
+                        <Badge variant="outline" className="text-xs">
+                          {treatment.addons.length} add-on{treatment.addons.length !== 1 ? "s" : ""}
+                        </Badge>
+                      )}
                     </div>
+                    {treatment.addons && treatment.addons.length > 0 && (
+                      <div className="text-xs text-muted-foreground">
+                        <div className="font-medium mb-1">Associated Add-ons:</div>
+                        <div className="space-y-1">
+                          {treatment.addons.slice(0, 3).map((addon) => (
+                            <div key={addon.id} className="flex justify-between">
+                              <span className="truncate">{addon.name}</span>
+                              <span className="ml-2 shrink-0">${addon.base_price.toFixed(2)}</span>
+                            </div>
+                          ))}
+                          {treatment.addons.length > 3 && (
+                            <div className="text-muted-foreground">+{treatment.addons.length - 3} more...</div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ))}
@@ -662,27 +711,6 @@ export default function TreatmentsPage() {
                         />
                       </div>
                     </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="addon-category">Category</Label>
-                      <Select
-                        value={formData.treatment_categories}
-                        onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {categories.map((category) => (
-                            <SelectItem key={category.id} value={category.id}>
-                              <div className="flex items-center gap-2">
-                                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                                {category.name}
-                              </div>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
                   </div>
                   <DialogFooter>
                     <Button type="submit" onClick={handleCreate}>
@@ -695,20 +723,30 @@ export default function TreatmentsPage() {
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredAddons.map((addon) => (
-                <Card key={addon.id}>
+                <Card key={addon.id} className="hover:shadow-md transition-shadow">
                   <CardHeader className="pb-3">
                     <div className="flex justify-between items-start">
-                      <div className="space-y-1">
-                        <CardTitle className="text-lg">{addon.name}</CardTitle>
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <CardTitle className="text-lg truncate">{addon.name}</CardTitle>
                         {addon.description && (
-                          <CardDescription className="text-sm">{addon.description}</CardDescription>
+                          <CardDescription className="text-sm line-clamp-2">{addon.description}</CardDescription>
                         )}
                       </div>
-                      <div className="flex gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => openEditDialog(addon, "addon")}>
+                      <div className="flex gap-1 ml-2">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => openEditDialog(addon, "addon")}
+                          title="Edit Add-on"
+                        >
                           <Edit className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" onClick={() => handleDelete(addon.id, "addon")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleDelete(addon.id, "addon")}
+                          title="Delete Add-on"
+                        >
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
@@ -724,20 +762,6 @@ export default function TreatmentsPage() {
                         <DollarSign className="h-4 w-4" />${addon.base_price.toFixed(2)}
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      {addon.treatment_categories && (
-                        <Badge
-                          variant="secondary"
-                          style={{
-                            backgroundColor: `${getCategoryColor(addon.treatment_categories)}20`,
-                            color: getCategoryColor(addon.treatment_categories),
-                            borderColor: getCategoryColor(addon.treatment_categories),
-                          }}
-                        >
-                          {getCategoryName(addon.treatment_categories)}
-                        </Badge>
-                      )}
-                    </div>
                   </CardContent>
                 </Card>
               ))}
@@ -749,9 +773,7 @@ export default function TreatmentsPage() {
                   <div className="text-muted-foreground text-center">
                     <p className="text-lg font-medium">No add-ons found</p>
                     <p className="text-sm">
-                      {searchQuery || selectedCategory !== "all"
-                        ? "Try adjusting your search or filters"
-                        : "Create your first add-on to get started"}
+                      {searchQuery ? "Try adjusting your search" : "Create your first add-on to get started"}
                     </p>
                   </div>
                 </CardContent>
@@ -813,27 +835,29 @@ export default function TreatmentsPage() {
                   />
                 </div>
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="edit-category">Category</Label>
-                <Select
-                  value={formData.treatment_categories}
-                  onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {categories.map((category) => (
-                      <SelectItem key={category.id} value={category.id}>
-                        <div className="flex items-center gap-2">
-                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                          {category.name}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {editingType === "treatment" && (
+                <div className="grid gap-2">
+                  <Label htmlFor="edit-category">Category</Label>
+                  <Select
+                    value={formData.treatment_categories}
+                    onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categories.map((category) => (
+                        <SelectItem key={category.id} value={category.id}>
+                          <div className="flex items-center gap-2">
+                            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                            {category.name}
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
             <DialogFooter>
               <Button type="submit" onClick={handleEdit}>
@@ -842,6 +866,14 @@ export default function TreatmentsPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* Treatment Addon Manager */}
+        <TreatmentAddonManager
+          isOpen={isAddonManagerOpen}
+          onClose={() => setIsAddonManagerOpen(false)}
+          treatment={selectedTreatment}
+          onUpdate={handleAddonManagerUpdate}
+        />
       </div>
     </DashboardLayout>
   )
