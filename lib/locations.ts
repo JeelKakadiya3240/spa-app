@@ -61,19 +61,19 @@ export interface UserLocationAssignment {
 }
 
 // Get all locations
-export async function getAllLocations(): Promise<Location[]> {
+export async function getAllLocations(): Promise<{ success: boolean; locations: Location[]; error?: string }> {
   try {
     const { data, error } = await supabase.from("locations").select("*").order("name")
 
     if (error) {
       console.error("Error fetching locations:", error)
-      return []
+      return { success: false, error: error.message, locations: [] }
     }
 
-    return data || []
+    return { success: true, locations: data || [] }
   } catch (error) {
     console.error("Error in getAllLocations:", error)
-    return []
+    return { success: false, error: "Failed to fetch locations", locations: [] }
   }
 }
 
