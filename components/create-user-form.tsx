@@ -10,13 +10,13 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { UserPlus, Loader2, CheckCircle } from "lucide-react"
+import { UserPlus, Loader2, CheckCircle, MapPin } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { createUser, type UserRole } from "@/lib/user"
 
 interface CreateUserFormProps {
-  onSuccess?: () => void
   locations?: any[]
+  onSuccess?: () => void
 }
 
 interface UserFormData {
@@ -25,32 +25,36 @@ interface UserFormData {
   first_name: string
   last_name: string
   role: UserRole
-  is_active: boolean
   location_ids: string[]
   current_location_id: string | null
 }
 
-export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProps) {
+export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProps) {
   const [formData, setFormData] = useState<UserFormData>({
     email: "",
     password: "",
     first_name: "",
     last_name: "",
     role: "consultant",
-    is_active: true,
     location_ids: [],
     current_location_id: null,
   })
   const [saving, setSaving] = useState(false)
 
   const updateFormData = (updates: Partial<UserFormData>) => {
-    setFormData((prev) => ({ ...prev, ...updates }))
+    setFormData((prev) => {
+      const newData = { ...prev, ...updates }
+      console.log("📝 Form data updated:", newData)
+      return newData
+    })
   }
 
   const handleLocationToggle = (locationId: string, checked: boolean) => {
+    console.log("🏢 Location toggle:", locationId, checked)
     if (checked) {
+      const newLocationIds = [...formData.location_ids, locationId]
       updateFormData({
-        location_ids: [...formData.location_ids, locationId],
+        location_ids: newLocationIds,
         current_location_id: formData.current_location_id || locationId,
       })
     } else {
@@ -63,14 +67,27 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
     }
   }
 
+  const handleRoleChange = (newRole: UserRole) => {
+    console.log("👤 Role changed:", newRole)
+    const updates: Partial<UserFormData> = { role: newRole }
+
+    // If changing to admin, clear specific location assignments
+    if (newRole === "admin") {
+      updates.location_ids = []
+      updates.current_location_id = null
+    }
+
+    updateFormData(updates)
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
     if (
       !formData.email.trim() ||
+      !formData.password.trim() ||
       !formData.first_name.trim() ||
-      !formData.last_name.trim() ||
-      !formData.password.trim()
+      !formData.last_name.trim()
     ) {
       toast({
         title: "Validation Error",
@@ -80,18 +97,6 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
       return
     }
 
-    // Basic email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(formData.email)) {
-      toast({
-        title: "Validation Error",
-        description: "Please enter a valid email address",
-        variant: "destructive",
-      })
-      return
-    }
-
-    // Password validation
     if (formData.password.length < 6) {
       toast({
         title: "Validation Error",
@@ -101,9 +106,19 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
       return
     }
 
+    // Validate location assignments for non-admin users
+    if (formData.role !== "admin" && formData.location_ids.length === 0) {
+      toast({
+        title: "Validation Error",
+        description: "Please assign at least one location to this user",
+        variant: "destructive",
+      })
+      return
+    }
+
     try {
       setSaving(true)
-      console.log("👤 Creating user:", formData)
+      console.log("💾 Creating user with data:", formData)
 
       const result = await createUser(formData)
 
@@ -111,11 +126,25 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
         throw new Error(result.error || "Failed to create user")
       }
 
+      console.log("✅ User created successfully:", result.profile)
+
       toast({
         title: "User Created",
         description: `${formData.first_name} ${formData.last_name} has been created successfully`,
       })
 
+      // Reset form
+      setFormData({
+        email: "",
+        password: "",
+        first_name: "",
+        last_name: "",
+        role: "consultant",
+        location_ids: [],
+        current_location_id: null,
+      })
+
+      // Call onSuccess to trigger parent refresh
       onSuccess?.()
     } catch (error) {
       console.error("❌ Error creating user:", error)
@@ -144,6 +173,19 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
     }
   }
 
+  const getAssignedLocationNames = () => {
+    if (formData.role === "admin") {
+      return "All Locations (Admin Access)"
+    }
+    if (formData.location_ids.length === 0) {
+      return "No locations assigned"
+    }
+    return locations
+      .filter((loc) => formData.location_ids.includes(loc.id))
+      .map((loc) => loc.name)
+      .join(", ")
+  }
+
   return (
     <div className="h-full flex flex-col max-h-screen">
       {/* Fixed Header */}
@@ -152,7 +194,7 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
           <UserPlus className="h-5 w-5" />
           <h2 className="text-lg sm:text-xl font-semibold">Create New User</h2>
         </div>
-        <p className="text-sm text-muted-foreground mt-1">Add a new user to your JSO Spa system</p>
+        <p className="text-sm text-muted-foreground mt-1">Add a new user to the JSO Spa system</p>
       </div>
 
       {/* Scrollable Content */}
@@ -166,6 +208,34 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
                   <CardDescription className="text-sm">Enter the basic details for the new user</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email Address *</Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => updateFormData({ email: e.target.value })}
+                      placeholder="john.doe@example.com"
+                      required
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="password">Password *</Label>
+                    <Input
+                      id="password"
+                      type="password"
+                      value={formData.password}
+                      onChange={(e) => updateFormData({ password: e.target.value })}
+                      placeholder="Minimum 6 characters"
+                      required
+                      minLength={6}
+                      className="w-full"
+                    />
+                    <p className="text-xs text-muted-foreground">Password must be at least 6 characters long</p>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="first_name">First Name *</Label>
@@ -190,34 +260,6 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
                       />
                     </div>
                   </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="email">Email Address *</Label>
-                    <Input
-                      id="email"
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) => updateFormData({ email: e.target.value })}
-                      placeholder="john@example.com"
-                      required
-                      className="w-full"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="password">Password *</Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      value={formData.password}
-                      onChange={(e) => updateFormData({ password: e.target.value })}
-                      placeholder="Minimum 6 characters"
-                      required
-                      minLength={6}
-                      className="w-full"
-                    />
-                    <p className="text-xs text-muted-foreground">Password must be at least 6 characters long</p>
-                  </div>
                 </CardContent>
               </Card>
 
@@ -229,7 +271,7 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
                 <CardContent className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="role">Role *</Label>
-                    <Select value={formData.role} onValueChange={(value: UserRole) => updateFormData({ role: value })}>
+                    <Select value={formData.role} onValueChange={handleRoleChange}>
                       <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
@@ -263,17 +305,14 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
                     <p className="text-xs text-muted-foreground">{getRoleDescription(formData.role)}</p>
                   </div>
 
-                  <div className="flex items-center space-x-2">
-                    <Switch
-                      id="active"
-                      checked={formData.is_active}
-                      onCheckedChange={(checked) => updateFormData({ is_active: checked })}
-                    />
-                    <Label htmlFor="active" className="text-sm">
-                      User is active
-                    </Label>
+                  {/* Current Location Access Summary */}
+                  <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                    <div className="flex items-center gap-2 mb-1">
+                      <MapPin className="h-4 w-4 text-blue-600" />
+                      <span className="text-sm font-medium text-blue-900">Location Access</span>
+                    </div>
+                    <p className="text-sm text-blue-700">{getAssignedLocationNames()}</p>
                   </div>
-                  <p className="text-xs text-muted-foreground">Active users can log in and access the system</p>
                 </CardContent>
               </Card>
 
@@ -285,19 +324,35 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-3">
-                      {locations.map((location) => (
-                        <div key={location.id} className="flex items-center space-x-2">
-                          <Switch
-                            id={`location-${location.id}`}
-                            checked={formData.location_ids.includes(location.id)}
-                            onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
-                          />
-                          <Label htmlFor={`location-${location.id}`} className="text-sm flex-1">
-                            {location.name}
-                          </Label>
-                        </div>
-                      ))}
+                      {locations.map((location) => {
+                        const isChecked = formData.location_ids.includes(location.id)
+                        return (
+                          <div key={location.id} className="flex items-center space-x-2 p-2 rounded-lg border">
+                            <Switch
+                              id={`location-${location.id}`}
+                              checked={isChecked}
+                              onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
+                            />
+                            <Label htmlFor={`location-${location.id}`} className="text-sm flex-1 cursor-pointer">
+                              <div>
+                                <div className="font-medium">{location.name}</div>
+                                {location.address && (
+                                  <div className="text-xs text-muted-foreground">{location.address}</div>
+                                )}
+                              </div>
+                            </Label>
+                          </div>
+                        )
+                      })}
                     </div>
+
+                    {formData.location_ids.length === 0 && (
+                      <div className="p-3 bg-yellow-50 rounded-lg border border-yellow-200">
+                        <p className="text-sm text-yellow-800">
+                          ⚠️ This user needs at least one location assignment to access the system.
+                        </p>
+                      </div>
+                    )}
 
                     {formData.location_ids.length > 1 && (
                       <div className="space-y-2">
@@ -327,21 +382,6 @@ export function CreateUserForm({ onSuccess, locations = [] }: CreateUserFormProp
                   </CardContent>
                 </Card>
               )}
-
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base sm:text-lg">Account Setup</CardTitle>
-                  <CardDescription className="text-sm">How the user will access their account</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="p-3 sm:p-4 bg-blue-50 rounded-lg border border-blue-200">
-                    <p className="text-sm text-blue-800">
-                      <strong>Note:</strong> The user will be able to log in immediately with the provided email and
-                      password. They can change their password after their first login.
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
             </div>
           </div>
         </ScrollArea>

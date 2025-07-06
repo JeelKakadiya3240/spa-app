@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { UserCog, Loader2, CheckCircle } from "lucide-react"
+import { UserCog, Loader2, CheckCircle, MapPin } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { updateUser, type UserProfile, type UserRole } from "@/lib/user"
 
@@ -45,26 +45,33 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
   // Initialize form data when user changes
   useEffect(() => {
     if (user) {
+      console.log("🔍 Initializing form with user data:", user)
       setFormData({
-        first_name: user.first_name,
-        last_name: user.last_name,
-        role: user.role,
-        is_active: user.is_active,
-        location_ids: user.location_ids || [],
-        current_location_id: user.current_location_id,
-        view_all_locations: user.view_all_locations,
+        first_name: user.first_name || "",
+        last_name: user.last_name || "",
+        role: user.role || "consultant",
+        is_active: user.is_active !== false,
+        location_ids: Array.isArray(user.location_ids) ? user.location_ids : [],
+        current_location_id: user.current_location_id || null,
+        view_all_locations: user.view_all_locations || false,
       })
     }
   }, [user])
 
   const updateFormData = (updates: Partial<UserFormData>) => {
-    setFormData((prev) => ({ ...prev, ...updates }))
+    setFormData((prev) => {
+      const newData = { ...prev, ...updates }
+      console.log("📝 Form data updated:", newData)
+      return newData
+    })
   }
 
   const handleLocationToggle = (locationId: string, checked: boolean) => {
+    console.log("🏢 Location toggle:", locationId, checked)
     if (checked) {
+      const newLocationIds = [...formData.location_ids, locationId]
       updateFormData({
-        location_ids: [...formData.location_ids, locationId],
+        location_ids: newLocationIds,
         current_location_id: formData.current_location_id || locationId,
       })
     } else {
@@ -75,6 +82,21 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
           formData.current_location_id === locationId ? newLocationIds[0] || null : formData.current_location_id,
       })
     }
+  }
+
+  const handleRoleChange = (newRole: UserRole) => {
+    console.log("👤 Role changed:", newRole)
+    const updates: Partial<UserFormData> = { role: newRole }
+
+    // If changing to admin, enable view_all_locations
+    if (newRole === "admin") {
+      updates.view_all_locations = true
+      updates.location_ids = [] // Clear specific location assignments for admin
+    } else {
+      updates.view_all_locations = false
+    }
+
+    updateFormData(updates)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -89,9 +111,19 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
       return
     }
 
+    // Validate location assignments for non-admin users
+    if (formData.role !== "admin" && !formData.view_all_locations && formData.location_ids.length === 0) {
+      toast({
+        title: "Validation Error",
+        description: "Please assign at least one location to this user",
+        variant: "destructive",
+      })
+      return
+    }
+
     try {
       setSaving(true)
-      console.log("👤 Updating user:", formData)
+      console.log("💾 Updating user with data:", formData)
 
       const result = await updateUser(user.id, formData)
 
@@ -99,11 +131,14 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
         throw new Error(result.error || "Failed to update user")
       }
 
+      console.log("✅ User updated successfully:", result.profile)
+
       toast({
         title: "User Updated",
         description: `${formData.first_name} ${formData.last_name} has been updated successfully`,
       })
 
+      // Call onSuccess to trigger parent refresh
       onSuccess?.()
     } catch (error) {
       console.error("❌ Error updating user:", error)
@@ -130,6 +165,19 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
       default:
         return ""
     }
+  }
+
+  const getAssignedLocationNames = () => {
+    if (formData.view_all_locations) {
+      return "All Locations"
+    }
+    if (formData.location_ids.length === 0) {
+      return "No locations assigned"
+    }
+    return locations
+      .filter((loc) => formData.location_ids.includes(loc.id))
+      .map((loc) => loc.name)
+      .join(", ")
   }
 
   return (
@@ -197,7 +245,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                 <CardContent className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="role">Role *</Label>
-                    <Select value={formData.role} onValueChange={(value: UserRole) => updateFormData({ role: value })}>
+                    <Select value={formData.role} onValueChange={handleRoleChange}>
                       <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
@@ -255,6 +303,15 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                       </Label>
                     </div>
                   )}
+
+                  {/* Current Location Access Summary */}
+                  <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                    <div className="flex items-center gap-2 mb-1">
+                      <MapPin className="h-4 w-4 text-blue-600" />
+                      <span className="text-sm font-medium text-blue-900">Current Location Access</span>
+                    </div>
+                    <p className="text-sm text-blue-700">{getAssignedLocationNames()}</p>
+                  </div>
                 </CardContent>
               </Card>
 
@@ -266,19 +323,36 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-3">
-                      {locations.map((location) => (
-                        <div key={location.id} className="flex items-center space-x-2">
-                          <Switch
-                            id={`location-${location.id}`}
-                            checked={formData.location_ids.includes(location.id)}
-                            onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
-                          />
-                          <Label htmlFor={`location-${location.id}`} className="text-sm flex-1">
-                            {location.name}
-                          </Label>
-                        </div>
-                      ))}
+                      {locations.map((location) => {
+                        const isChecked = formData.location_ids.includes(location.id)
+                        console.log(`Location ${location.name} (${location.id}): checked=${isChecked}`)
+                        return (
+                          <div key={location.id} className="flex items-center space-x-2 p-2 rounded-lg border">
+                            <Switch
+                              id={`location-${location.id}`}
+                              checked={isChecked}
+                              onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
+                            />
+                            <Label htmlFor={`location-${location.id}`} className="text-sm flex-1 cursor-pointer">
+                              <div>
+                                <div className="font-medium">{location.name}</div>
+                                {location.address && (
+                                  <div className="text-xs text-muted-foreground">{location.address}</div>
+                                )}
+                              </div>
+                            </Label>
+                          </div>
+                        )
+                      })}
                     </div>
+
+                    {formData.location_ids.length === 0 && (
+                      <div className="p-3 bg-yellow-50 rounded-lg border border-yellow-200">
+                        <p className="text-sm text-yellow-800">
+                          ⚠️ This user needs at least one location assignment to access the system.
+                        </p>
+                      </div>
+                    )}
 
                     {formData.location_ids.length > 1 && (
                       <div className="space-y-2">
