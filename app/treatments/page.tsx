@@ -113,7 +113,7 @@ export default function TreatmentsPage() {
   const [activeTab, setActiveTab] = useState("treatments")
   const { toast } = useToast()
 
-  // Form states
+  // Form states with better type safety
   const [formData, setFormData] = useState({
     name: "",
     description: "",
@@ -428,18 +428,46 @@ export default function TreatmentsPage() {
     }
   }
 
+  // FIXED: Improved edit dialog opening with better error handling
   const openEditDialog = (item: Treatment | TreatmentAddon, type: "treatment" | "addon") => {
-    setEditingItem(item)
-    setEditingType(type)
-    setFormData({
-      name: item.name,
-      description: item.description || "",
-      duration: item.duration,
-      base_price: item.base_price,
-      treatment_categories: type === "treatment" ? (item as Treatment).treatment_categories || "" : "",
-      treatment_id: type === "addon" ? (item as TreatmentAddon).treatment_id || "" : "",
-    })
-    setIsEditDialogOpen(true)
+    try {
+      console.log("🔧 Opening edit dialog for:", type, item)
+
+      // Validate item exists and has required properties
+      if (!item || !item.id || !item.name) {
+        console.error("❌ Invalid item for editing:", item)
+        toast({
+          title: "Error",
+          description: "Invalid item selected for editing",
+          variant: "destructive",
+        })
+        return
+      }
+
+      setEditingItem(item)
+      setEditingType(type)
+
+      // Safely extract form data with fallbacks
+      const safeFormData = {
+        name: item.name || "",
+        description: item.description || "",
+        duration: typeof item.duration === "number" ? item.duration : 60,
+        base_price: typeof item.base_price === "number" ? item.base_price : 0,
+        treatment_categories: type === "treatment" ? (item as Treatment).treatment_categories || "" : "",
+        treatment_id: type === "addon" ? (item as TreatmentAddon).treatment_id || "" : "",
+      }
+
+      console.log("🔧 Setting form data:", safeFormData)
+      setFormData(safeFormData)
+      setIsEditDialogOpen(true)
+    } catch (error) {
+      console.error("❌ Error opening edit dialog:", error)
+      toast({
+        title: "Error",
+        description: "Failed to open edit dialog",
+        variant: "destructive",
+      })
+    }
   }
 
   const openAddonManager = (treatment: Treatment) => {
@@ -1055,7 +1083,7 @@ export default function TreatmentsPage() {
           </TabsContent>
         </Tabs>
 
-        {/* Edit Dialog */}
+        {/* FIXED: Edit Dialog with better error handling */}
         <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
           <DialogContent className="sm:max-w-[425px]">
             <DialogHeader>
