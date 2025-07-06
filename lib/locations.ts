@@ -2,14 +2,43 @@
 
 import { createClient } from "@supabase/supabase-js"
 
-const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+// Debug logging function
+function debugLog(message: string, data?: any) {
+  console.log(`🔍 [LOCATIONS DEBUG] ${message}`, data ? JSON.stringify(data, null, 2) : "")
+}
+
+// Environment variable checks
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL
+const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+debugLog("Environment Variables Check", {
+  hasSupabaseUrl: !!SUPABASE_URL,
+  hasAnonKey: !!SUPABASE_ANON_KEY,
+  hasServiceKey: !!SUPABASE_SERVICE_KEY,
+  supabaseUrlLength: SUPABASE_URL?.length || 0,
+  anonKeyLength: SUPABASE_ANON_KEY?.length || 0,
+  serviceKeyLength: SUPABASE_SERVICE_KEY?.length || 0,
+})
+
+if (!SUPABASE_URL) {
+  console.error("❌ NEXT_PUBLIC_SUPABASE_URL is not set")
+}
+if (!SUPABASE_ANON_KEY) {
+  console.error("❌ NEXT_PUBLIC_SUPABASE_ANON_KEY is not set")
+}
+if (!SUPABASE_SERVICE_KEY) {
+  console.error("❌ SUPABASE_SERVICE_ROLE_KEY is not set")
+}
+
+const supabaseAdmin = createClient(SUPABASE_URL!, SUPABASE_SERVICE_KEY!, {
   auth: {
     autoRefreshToken: false,
     persistSession: false,
   },
 })
 
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createClient(SUPABASE_URL!, SUPABASE_ANON_KEY!)
 
 export interface Location {
   id: string
@@ -110,18 +139,59 @@ export async function getAllLocations(): Promise<{
   locations?: Location[]
   error?: string
 }> {
+  debugLog("getAllLocations called")
+
   try {
+    // Test basic connection first
+    debugLog("Testing Supabase connection...")
+
+    const { data: testData, error: testError } = await supabase
+      .from("locations")
+      .select("count", { count: "exact", head: true })
+
+    if (testError) {
+      debugLog("Connection test failed", testError)
+      return {
+        success: false,
+        error: `Connection test failed: ${testError.message}`,
+      }
+    }
+
+    debugLog("Connection test successful", { count: testData })
+
+    // Now try to fetch actual data
+    debugLog("Fetching locations data...")
+
     const { data, error } = await supabase.from("locations").select("*").order("name")
 
+    debugLog("Query executed", {
+      hasError: !!error,
+      dataLength: data?.length || 0,
+      errorDetails: error,
+    })
+
     if (error) {
-      console.error("Error fetching locations:", error)
-      return { success: false, error: error.message }
+      debugLog("Query error", error)
+      console.error("❌ Error fetching locations:", error)
+      return {
+        success: false,
+        error: `Database query failed: ${error.message}`,
+      }
     }
+
+    debugLog("Query successful", {
+      locationsCount: data?.length || 0,
+      sampleLocation: data?.[0] || null,
+    })
 
     return { success: true, locations: data || [] }
   } catch (error) {
-    console.error("Error in getAllLocations:", error)
-    return { success: false, error: "Failed to fetch locations" }
+    debugLog("Unexpected error", error)
+    console.error("❌ Unexpected error in getAllLocations:", error)
+    return {
+      success: false,
+      error: `Unexpected error: ${error instanceof Error ? error.message : "Unknown error"}`,
+    }
   }
 }
 
@@ -131,16 +201,21 @@ export async function getActiveLocations(): Promise<{
   locations?: Location[]
   error?: string
 }> {
+  debugLog("getActiveLocations called")
+
   try {
     const { data, error } = await supabase.from("locations").select("*").eq("is_active", true).order("name")
 
     if (error) {
+      debugLog("getActiveLocations error", error)
       console.error("Error fetching active locations:", error)
       return { success: false, error: error.message }
     }
 
+    debugLog("getActiveLocations success", { count: data?.length || 0 })
     return { success: true, locations: data || [] }
   } catch (error) {
+    debugLog("getActiveLocations unexpected error", error)
     console.error("Error in getActiveLocations:", error)
     return { success: false, error: "Failed to fetch active locations" }
   }
@@ -152,19 +227,25 @@ export async function getLocationById(locationId: string): Promise<{
   location?: Location
   error?: string
 }> {
+  debugLog("getLocationById called", { locationId })
+
   try {
     const { data, error } = await supabase.from("locations").select("*").eq("id", locationId).single()
 
     if (error) {
       if (error.code === "PGRST116") {
+        debugLog("Location not found", { locationId })
         return { success: false, error: "Location not found" }
       }
+      debugLog("getLocationById error", error)
       console.error("Error fetching location:", error)
       return { success: false, error: error.message }
     }
 
+    debugLog("getLocationById success", { locationId, found: !!data })
     return { success: true, location: data }
   } catch (error) {
+    debugLog("getLocationById unexpected error", error)
     console.error("Error in getLocationById:", error)
     return { success: false, error: "Failed to fetch location" }
   }
@@ -176,19 +257,25 @@ export async function getLocationBySlug(slug: string): Promise<{
   location?: Location
   error?: string
 }> {
+  debugLog("getLocationBySlug called", { slug })
+
   try {
     const { data, error } = await supabase.from("locations").select("*").eq("slug", slug).eq("is_active", true).single()
 
     if (error) {
       if (error.code === "PGRST116") {
+        debugLog("Location not found by slug", { slug })
         return { success: false, error: "Location not found" }
       }
+      debugLog("getLocationBySlug error", error)
       console.error("Error fetching location by slug:", error)
       return { success: false, error: error.message }
     }
 
+    debugLog("getLocationBySlug success", { slug, found: !!data })
     return { success: true, location: data }
   } catch (error) {
+    debugLog("getLocationBySlug unexpected error", error)
     console.error("Error in getLocationBySlug:", error)
     return { success: false, error: "Failed to fetch location" }
   }
