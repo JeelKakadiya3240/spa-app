@@ -1,65 +1,146 @@
--- Update category colors with vibrant, distinct colors
--- This script assigns unique colors to existing categories
+-- Update treatment categories with vibrant colors
+UPDATE treatment_categories 
+SET 
+  color = CASE 
+    WHEN name ILIKE '%facial%' OR name ILIKE '%skin%' THEN '#FF6B6B'
+    WHEN name ILIKE '%massage%' OR name ILIKE '%body%' THEN '#4ECDC4'
+    WHEN name ILIKE '%laser%' OR name ILIKE '%light%' THEN '#45B7D1'
+    WHEN name ILIKE '%injection%' OR name ILIKE '%filler%' THEN '#96CEB4'
+    WHEN name ILIKE '%peel%' OR name ILIKE '%chemical%' THEN '#FFEAA7'
+    WHEN name ILIKE '%wellness%' OR name ILIKE '%health%' THEN '#DDA0DD'
+    ELSE '#98D8C8'
+  END,
+  updated_at = NOW()
+WHERE color IS NULL OR color = '' OR color = '#000000';
 
--- First, let's see what categories exist
-DO $$
-DECLARE
-    category_record RECORD;
-    color_index INTEGER := 0;
-    colors TEXT[] := ARRAY[
-        '#3B82F6', -- Blue
-        '#10B981', -- Emerald
-        '#F59E0B', -- Amber
-        '#EF4444', -- Red
-        '#8B5CF6', -- Violet
-        '#06B6D4', -- Cyan
-        '#84CC16', -- Lime
-        '#F97316', -- Orange
-        '#EC4899', -- Pink
-        '#6366F1', -- Indigo
-        '#14B8A6', -- Teal
-        '#A855F7', -- Purple
-        '#22C55E', -- Green
-        '#F43F5E', -- Rose
-        '#6B7280', -- Gray
-        '#DC2626', -- Red-600
-        '#7C3AED', -- Violet-600
-        '#059669', -- Emerald-600
-        '#D97706', -- Amber-600
-        '#4F46E5'  -- Indigo-600
-    ];
-BEGIN
-    -- Update existing categories with distinct colors
-    FOR category_record IN 
-        SELECT id, name 
-        FROM treatment_categories 
-        WHERE is_active = true 
-        ORDER BY created_at ASC
-    LOOP
-        color_index := color_index + 1;
-        
-        -- Wrap around if we have more categories than colors
-        IF color_index > array_length(colors, 1) THEN
-            color_index := 1;
-        END IF;
-        
-        UPDATE treatment_categories 
-        SET 
-            color = colors[color_index],
-            updated_at = NOW()
-        WHERE id = category_record.id;
-        
-        RAISE NOTICE 'Updated category "%" with color %', category_record.name, colors[color_index];
-    END LOOP;
-    
-    RAISE NOTICE 'Updated % categories with distinct colors', color_index;
-END $$;
+-- Ensure all categories have proper display order
+UPDATE treatment_categories 
+SET display_order = COALESCE(display_order, 0)
+WHERE display_order IS NULL;
+
+-- Update specific categories if they exist
+UPDATE treatment_categories 
+SET 
+  color = '#FF6B6B',
+  icon = '✨',
+  updated_at = NOW()
+WHERE name = 'Facial Treatments';
+
+UPDATE treatment_categories 
+SET 
+  color = '#4ECDC4',
+  icon = '💆',
+  updated_at = NOW()
+WHERE name = 'Body Treatments';
+
+UPDATE treatment_categories 
+SET 
+  color = '#45B7D1',
+  icon = '⚡',
+  updated_at = NOW()
+WHERE name = 'Laser Treatments';
+
+UPDATE treatment_categories 
+SET 
+  color = '#96CEB4',
+  icon = '💉',
+  updated_at = NOW()
+WHERE name = 'Injectable Treatments';
+
+UPDATE treatment_categories 
+SET 
+  color = '#FFEAA7',
+  icon = '🧴',
+  updated_at = NOW()
+WHERE name = 'Chemical Peels';
+
+UPDATE treatment_categories 
+SET 
+  color = '#DDA0DD',
+  icon = '🌿',
+  updated_at = NOW()
+WHERE name = 'Wellness';
+
+-- Add some sample categories if none exist
+INSERT INTO treatment_categories (name, description, color, icon, display_order, is_active, created_at, updated_at)
+SELECT 
+  'Facial Treatments',
+  'Professional facial treatments for skin health and beauty',
+  '#FF6B6B',
+  '✨',
+  1,
+  true,
+  NOW(),
+  NOW()
+WHERE NOT EXISTS (SELECT 1 FROM treatment_categories WHERE name = 'Facial Treatments');
+
+INSERT INTO treatment_categories (name, description, color, icon, display_order, is_active, created_at, updated_at)
+SELECT 
+  'Body Treatments',
+  'Full body treatments and massage therapy',
+  '#4ECDC4',
+  '💆',
+  2,
+  true,
+  NOW(),
+  NOW()
+WHERE NOT EXISTS (SELECT 1 FROM treatment_categories WHERE name = 'Body Treatments');
+
+INSERT INTO treatment_categories (name, description, color, icon, display_order, is_active, created_at, updated_at)
+SELECT 
+  'Laser Treatments',
+  'Advanced laser therapy and light treatments',
+  '#45B7D1',
+  '⚡',
+  3,
+  true,
+  NOW(),
+  NOW()
+WHERE NOT EXISTS (SELECT 1 FROM treatment_categories WHERE name = 'Laser Treatments');
+
+INSERT INTO treatment_categories (name, description, color, icon, display_order, is_active, created_at, updated_at)
+SELECT 
+  'Injectable Treatments',
+  'Botox, fillers, and other injectable services',
+  '#96CEB4',
+  '💉',
+  4,
+  true,
+  NOW(),
+  NOW()
+WHERE NOT EXISTS (SELECT 1 FROM treatment_categories WHERE name = 'Injectable Treatments');
+
+INSERT INTO treatment_categories (name, description, color, icon, display_order, is_active, created_at, updated_at)
+SELECT 
+  'Chemical Peels',
+  'Professional chemical peels and skin resurfacing',
+  '#FFEAA7',
+  '🧴',
+  5,
+  true,
+  NOW(),
+  NOW()
+WHERE NOT EXISTS (SELECT 1 FROM treatment_categories WHERE name = 'Chemical Peels');
+
+INSERT INTO treatment_categories (name, description, color, icon, display_order, is_active, created_at, updated_at)
+SELECT 
+  'Wellness',
+  'Holistic wellness and health treatments',
+  '#DDA0DD',
+  '🌿',
+  6,
+  true,
+  NOW(),
+  NOW()
+WHERE NOT EXISTS (SELECT 1 FROM treatment_categories WHERE name = 'Wellness');
 
 -- Verify the updates
 SELECT 
-    name,
-    color,
-    is_active,
-    display_order
+  name,
+  description,
+  color,
+  icon,
+  display_order,
+  is_active
 FROM treatment_categories 
 ORDER BY display_order, name;

@@ -1,104 +1,107 @@
 -- Insert sample treatment categories
-INSERT INTO treatment_categories (name, description, display_order) VALUES
-('Facial Treatments', 'Professional facial treatments for skin rejuvenation', 1),
-('Advanced Treatments', 'Advanced aesthetic procedures and therapies', 2),
-('Body Treatments', 'Full body wellness and aesthetic treatments', 3),
-('Consultation Services', 'Initial consultations and assessments', 4)
-ON CONFLICT (name) DO NOTHING;
+INSERT INTO treatment_categories (name, description, color, icon, display_order, is_active, created_at, updated_at)
+VALUES 
+  ('Facial Treatments', 'Professional facial treatments for skin health and beauty', '#FF6B6B', '✨', 1, true, NOW(), NOW()),
+  ('Body Treatments', 'Full body treatments and massage therapy', '#4ECDC4', '💆', 2, true, NOW(), NOW()),
+  ('Laser Treatments', 'Advanced laser therapy and light treatments', '#45B7D1', '⚡', 3, true, NOW(), NOW()),
+  ('Injectable Treatments', 'Botox, fillers, and other injectable services', '#96CEB4', '💉', 4, true, NOW(), NOW()),
+  ('Chemical Peels', 'Professional chemical peels and skin resurfacing', '#FFEAA7', '🧴', 5, true, NOW(), NOW()),
+  ('Wellness', 'Holistic wellness and health treatments', '#DDA0DD', '🌿', 6, true, NOW(), NOW())
+ON CONFLICT (name) DO UPDATE SET
+  description = EXCLUDED.description,
+  color = EXCLUDED.color,
+  icon = EXCLUDED.icon,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
 
 -- Get category IDs for reference
 DO $$
 DECLARE
     facial_cat_id UUID;
-    advanced_cat_id UUID;
     body_cat_id UUID;
-    consult_cat_id UUID;
+    laser_cat_id UUID;
+    injectable_cat_id UUID;
+    peel_cat_id UUID;
+    wellness_cat_id UUID;
+    location_id UUID;
 BEGIN
+    -- Get category IDs
     SELECT id INTO facial_cat_id FROM treatment_categories WHERE name = 'Facial Treatments';
-    SELECT id INTO advanced_cat_id FROM treatment_categories WHERE name = 'Advanced Treatments';
     SELECT id INTO body_cat_id FROM treatment_categories WHERE name = 'Body Treatments';
-    SELECT id INTO consult_cat_id FROM treatment_categories WHERE name = 'Consultation Services';
+    SELECT id INTO laser_cat_id FROM treatment_categories WHERE name = 'Laser Treatments';
+    SELECT id INTO injectable_cat_id FROM treatment_categories WHERE name = 'Injectable Treatments';
+    SELECT id INTO peel_cat_id FROM treatment_categories WHERE name = 'Chemical Peels';
+    SELECT id INTO wellness_cat_id FROM treatment_categories WHERE name = 'Wellness';
+    
+    -- Get first location ID (if any)
+    SELECT id INTO location_id FROM locations WHERE is_active = true LIMIT 1;
 
     -- Insert sample treatments
-    INSERT INTO treatments (category_id, name, description, base_price, duration_minutes, display_order) VALUES
-    -- Facial Treatments
-    (facial_cat_id, 'LED Light Therapy Facial', 'Rejuvenating LED light therapy to improve skin texture and reduce signs of aging', 150.00, 60, 1),
-    (facial_cat_id, 'HydraFacial MD', 'Deep cleansing and hydrating facial treatment with immediate results', 200.00, 75, 2),
-    (facial_cat_id, 'European Facial', 'Classic European-style facial with deep cleansing and relaxation', 120.00, 90, 3),
-    (facial_cat_id, 'Oxygen Infusion Facial', 'Oxygen-infused treatment for instant skin brightening and hydration', 175.00, 60, 4),
-    
-    -- Advanced Treatments
-    (advanced_cat_id, 'Microneedling with PRP', 'Collagen induction therapy with platelet-rich plasma for skin rejuvenation', 350.00, 90, 1),
-    (advanced_cat_id, 'Chemical Peel - Medium', 'Professional chemical peel for skin resurfacing and renewal', 250.00, 45, 2),
-    (advanced_cat_id, 'Radiofrequency Skin Tightening', 'Non-invasive skin tightening using radiofrequency technology', 300.00, 60, 3),
-    (advanced_cat_id, 'IPL Photofacial', 'Intense pulsed light treatment for sun damage and pigmentation', 275.00, 45, 4),
-    
-    -- Body Treatments
-    (body_cat_id, 'Body Contouring Session', 'Non-invasive body sculpting and fat reduction treatment', 400.00, 90, 1),
-    (body_cat_id, 'Cellulite Reduction Treatment', 'Targeted treatment to reduce the appearance of cellulite', 250.00, 60, 2),
-    (body_cat_id, 'Full Body Skin Tightening', 'Comprehensive skin tightening treatment for the entire body', 500.00, 120, 3),
-    
-    -- Consultation Services
-    (consult_cat_id, 'Initial Skin Consultation', 'Comprehensive skin analysis and treatment planning session', 75.00, 30, 1),
-    (consult_cat_id, 'Follow-up Consultation', 'Progress review and treatment adjustment consultation', 50.00, 20, 2)
-    ON CONFLICT DO NOTHING;
+    INSERT INTO treatments (name, description, duration, price, treatment_categories, location_id, is_active, created_at, updated_at)
+    VALUES 
+      -- Facial Treatments
+      ('Classic European Facial', 'A relaxing and rejuvenating facial treatment with deep cleansing and moisturizing', 60, 85.00, facial_cat_id, NULL, true, NOW(), NOW()),
+      ('Anti-Aging Facial', 'Advanced anti-aging treatment with peptides and antioxidants', 75, 120.00, facial_cat_id, NULL, true, NOW(), NOW()),
+      ('Acne Treatment Facial', 'Specialized facial for acne-prone skin with extractions and healing masks', 90, 95.00, facial_cat_id, NULL, true, NOW(), NOW()),
+      ('Hydrating Facial', 'Deep hydration treatment for dry and dehydrated skin', 60, 90.00, facial_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Body Treatments
+      ('Swedish Massage', 'Classic full-body relaxation massage', 60, 100.00, body_cat_id, NULL, true, NOW(), NOW()),
+      ('Deep Tissue Massage', 'Therapeutic massage targeting muscle tension and knots', 90, 140.00, body_cat_id, NULL, true, NOW(), NOW()),
+      ('Hot Stone Massage', 'Relaxing massage with heated volcanic stones', 75, 125.00, body_cat_id, NULL, true, NOW(), NOW()),
+      ('Body Wrap Treatment', 'Detoxifying and moisturizing full-body wrap', 90, 110.00, body_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Laser Treatments
+      ('Laser Hair Removal', 'Permanent hair reduction using advanced laser technology', 30, 150.00, laser_cat_id, NULL, true, NOW(), NOW()),
+      ('IPL Photofacial', 'Intense pulsed light treatment for sun damage and pigmentation', 45, 180.00, laser_cat_id, NULL, true, NOW(), NOW()),
+      ('Laser Skin Resurfacing', 'Fractional laser treatment for skin texture and tone improvement', 60, 250.00, laser_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Injectable Treatments
+      ('Botox Treatment', 'Wrinkle reduction with botulinum toxin injections', 30, 300.00, injectable_cat_id, NULL, true, NOW(), NOW()),
+      ('Dermal Fillers', 'Volume restoration and wrinkle filling with hyaluronic acid', 45, 450.00, injectable_cat_id, NULL, true, NOW(), NOW()),
+      ('Lip Enhancement', 'Lip volume and shape enhancement with dermal fillers', 30, 350.00, injectable_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Chemical Peels
+      ('Light Chemical Peel', 'Gentle exfoliation for improved skin texture and tone', 30, 75.00, peel_cat_id, NULL, true, NOW(), NOW()),
+      ('Medium Chemical Peel', 'Deeper exfoliation for sun damage and fine lines', 45, 125.00, peel_cat_id, NULL, true, NOW(), NOW()),
+      ('Deep Chemical Peel', 'Intensive treatment for severe skin damage and wrinkles', 60, 200.00, peel_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Wellness
+      ('Aromatherapy Session', 'Relaxing treatment with essential oils and massage', 60, 85.00, wellness_cat_id, NULL, true, NOW(), NOW()),
+      ('Reflexology Treatment', 'Therapeutic foot massage targeting pressure points', 45, 70.00, wellness_cat_id, NULL, true, NOW(), NOW()),
+      ('Meditation Session', 'Guided meditation and relaxation therapy', 30, 50.00, wellness_cat_id, NULL, true, NOW(), NOW())
+    ON CONFLICT (name) DO NOTHING;
 
-END $$;
-
--- Insert sample treatment add-ons
-DO $$
-DECLARE
-    treatment_record RECORD;
-BEGIN
-    -- Add-ons for LED Light Therapy Facial
-    SELECT id INTO treatment_record FROM treatments WHERE name = 'LED Light Therapy Facial';
-    IF treatment_record.id IS NOT NULL THEN
-        INSERT INTO treatment_addons (treatment_id, name, description, price, duration_minutes, display_order) VALUES
-        (treatment_record.id, 'Collagen Mask Add-on', 'Premium collagen mask to enhance treatment results', 35.00, 15, 1),
-        (treatment_record.id, 'Eye Treatment Enhancement', 'Specialized eye area treatment with peptide serum', 45.00, 10, 2),
-        (treatment_record.id, 'Neck & Décolletage Extension', 'Extend treatment to neck and chest area', 50.00, 20, 3)
-        ON CONFLICT DO NOTHING;
-    END IF;
-
-    -- Add-ons for HydraFacial MD
-    SELECT id INTO treatment_record FROM treatments WHERE name = 'HydraFacial MD';
-    IF treatment_record.id IS NOT NULL THEN
-        INSERT INTO treatment_addons (treatment_id, name, description, price, duration_minutes, display_order) VALUES
-        (treatment_record.id, 'Lymphatic Drainage Add-on', 'Manual lymphatic drainage to reduce puffiness', 40.00, 15, 1),
-        (treatment_record.id, 'Vitamin C Booster', 'High-potency vitamin C serum infusion', 30.00, 5, 2),
-        (treatment_record.id, 'Growth Factor Serum', 'Advanced growth factor treatment for anti-aging', 75.00, 10, 3)
-        ON CONFLICT DO NOTHING;
-    END IF;
-
-    -- Add-ons for Microneedling with PRP
-    SELECT id INTO treatment_record FROM treatments WHERE name = 'Microneedling with PRP';
-    IF treatment_record.id IS NOT NULL THEN
-        INSERT INTO treatment_addons (treatment_id, name, description, price, duration_minutes, display_order) VALUES
-        (treatment_record.id, 'Hyaluronic Acid Serum', 'Deep hydration serum application post-treatment', 60.00, 10, 1),
-        (treatment_record.id, 'LED Therapy Session', 'Post-treatment LED therapy to enhance healing', 50.00, 20, 2),
-        (treatment_record.id, 'Take-home Recovery Kit', 'Professional aftercare products for optimal healing', 85.00, 0, 3)
-        ON CONFLICT DO NOTHING;
-    END IF;
-
-    -- Add-ons for Chemical Peel
-    SELECT id INTO treatment_record FROM treatments WHERE name = 'Chemical Peel - Medium';
-    IF treatment_record.id IS NOT NULL THEN
-        INSERT INTO treatment_addons (treatment_id, name, description, price, duration_minutes, display_order) VALUES
-        (treatment_record.id, 'Soothing Mask Treatment', 'Calming mask to reduce post-peel irritation', 25.00, 15, 1),
-        (treatment_record.id, 'Antioxidant Serum Application', 'Protective antioxidant serum for enhanced results', 40.00, 5, 2),
-        (treatment_record.id, 'Post-Peel Care Package', 'Complete aftercare kit with SPF and healing products', 95.00, 0, 3)
-        ON CONFLICT DO NOTHING;
-    END IF;
-
-    -- Add-ons for Body Contouring
-    SELECT id INTO treatment_record FROM treatments WHERE name = 'Body Contouring Session';
-    IF treatment_record.id IS NOT NULL THEN
-        INSERT INTO treatment_addons (treatment_id, name, description, price, duration_minutes, display_order) VALUES
-        (treatment_record.id, 'Lymphatic Massage', 'Post-treatment massage to enhance lymphatic drainage', 80.00, 30, 1),
-        (treatment_record.id, 'Skin Tightening Serum', 'Professional-grade skin tightening serum application', 55.00, 10, 2),
-        (treatment_record.id, 'Additional Treatment Area', 'Add one additional body area to the session', 150.00, 30, 3)
-        ON CONFLICT DO NOTHING;
-    END IF;
+    -- Insert sample add-ons
+    INSERT INTO treatment_addons (name, description, duration, price, treatment_categories, location_id, is_active, created_at, updated_at)
+    VALUES 
+      -- Facial Add-ons
+      ('Eye Treatment Add-on', 'Specialized under-eye treatment with peptide mask', 15, 25.00, facial_cat_id, NULL, true, NOW(), NOW()),
+      ('Lip Treatment Add-on', 'Hydrating and plumping lip treatment', 10, 20.00, facial_cat_id, NULL, true, NOW(), NOW()),
+      ('LED Light Therapy', 'Red and blue light therapy for skin healing', 20, 35.00, facial_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Body Add-ons
+      ('Aromatherapy Enhancement', 'Essential oil enhancement for any massage', 0, 15.00, body_cat_id, NULL, true, NOW(), NOW()),
+      ('Hot Towel Treatment', 'Warm towel application for enhanced relaxation', 10, 20.00, body_cat_id, NULL, true, NOW(), NOW()),
+      ('Scalp Massage Add-on', 'Relaxing scalp and head massage', 15, 25.00, body_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Laser Add-ons
+      ('Cooling Gel Treatment', 'Soothing post-laser cooling treatment', 10, 30.00, laser_cat_id, NULL, true, NOW(), NOW()),
+      ('Numbing Cream Application', 'Topical anesthetic for comfort during treatment', 15, 25.00, laser_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Injectable Add-ons
+      ('Consultation Fee', 'Professional consultation and treatment planning', 30, 50.00, injectable_cat_id, NULL, true, NOW(), NOW()),
+      ('Touch-up Session', 'Minor adjustments within 2 weeks of treatment', 15, 75.00, injectable_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Peel Add-ons
+      ('Post-Peel Mask', 'Soothing and healing mask after chemical peel', 15, 30.00, peel_cat_id, NULL, true, NOW(), NOW()),
+      ('Take-Home Care Kit', 'Professional skincare products for post-treatment care', 0, 45.00, peel_cat_id, NULL, true, NOW(), NOW()),
+      
+      -- Wellness Add-ons
+      ('Meditation Music', 'Curated playlist for enhanced relaxation', 0, 10.00, wellness_cat_id, NULL, true, NOW(), NOW()),
+      ('Herbal Tea Service', 'Organic herbal tea selection during treatment', 0, 15.00, wellness_cat_id, NULL, true, NOW(), NOW()),
+      ('Chakra Balancing', 'Energy healing and chakra alignment session', 20, 40.00, wellness_cat_id, NULL, true, NOW(), NOW())
+    ON CONFLICT (name) DO NOTHING;
 
 END $$;
 
@@ -110,5 +113,41 @@ INSERT INTO clients (email, phone, first_name, last_name, date_of_birth, status,
 ('james.wilson@email.com', '(555) 456-7890', 'James', 'Wilson', '1980-12-03', 'member', 12),
 ('lisa.brown@email.com', '(555) 567-8901', 'Lisa', 'Brown', '1988-09-17', 'lead', 1)
 ON CONFLICT (email) DO NOTHING;
+
+-- Verify the data was inserted
+SELECT 
+  'Treatments' as type,
+  COUNT(*) as count
+FROM treatments 
+WHERE is_active = true
+
+UNION ALL
+
+SELECT 
+  'Add-ons' as type,
+  COUNT(*) as count
+FROM treatment_addons 
+WHERE is_active = true
+
+UNION ALL
+
+SELECT 
+  'Categories' as type,
+  COUNT(*) as count
+FROM treatment_categories 
+WHERE is_active = true;
+
+-- Show sample data
+SELECT 
+  t.name as treatment_name,
+  t.price,
+  t.duration,
+  tc.name as category_name,
+  tc.color as category_color
+FROM treatments t
+LEFT JOIN treatment_categories tc ON t.treatment_categories = tc.id
+WHERE t.is_active = true
+ORDER BY tc.display_order, t.name
+LIMIT 10;
 
 COMMIT;

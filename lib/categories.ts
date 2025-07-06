@@ -6,16 +6,18 @@ export interface TreatmentCategory {
   description: string | null
   color: string
   icon: string | null
-  is_active: boolean
   display_order: number
+  is_active: boolean
   created_at: string
   updated_at: string
+  treatment_count?: number
+  addon_count?: number
 }
 
 export interface CreateCategoryData {
   name: string
   description?: string
-  color?: string
+  color: string
   icon?: string
   display_order?: number
 }
@@ -30,125 +32,118 @@ export interface UpdateCategoryData {
 }
 
 export interface CategoryUsage {
-  treatmentCount: number
-  addonCount: number
-  totalUsage: number
+  id: string
+  name: string
+  description: string | null
+  color: string
+  icon: string | null
+  display_order: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+  treatment_count: number
+  addon_count: number
 }
 
-// Predefined color palette for categories
-export const CATEGORY_COLORS = [
-  "#3B82F6", // Blue
-  "#10B981", // Emerald
-  "#F59E0B", // Amber
-  "#EF4444", // Red
-  "#8B5CF6", // Violet
-  "#06B6D4", // Cyan
-  "#84CC16", // Lime
-  "#F97316", // Orange
-  "#EC4899", // Pink
-  "#6366F1", // Indigo
-  "#14B8A6", // Teal
-  "#A855F7", // Purple
-  "#22C55E", // Green
-  "#F43F5E", // Rose
-  "#6B7280", // Gray
-  "#DC2626", // Red-600
-  "#7C3AED", // Violet-600
-  "#059669", // Emerald-600
-  "#D97706", // Amber-600
-  "#4F46E5", // Indigo-600
+// Default category colors
+export const DEFAULT_CATEGORY_COLORS = [
+  "#ef4444", // red-500
+  "#f97316", // orange-500
+  "#eab308", // yellow-500
+  "#22c55e", // green-500
+  "#06b6d4", // cyan-500
+  "#3b82f6", // blue-500
+  "#8b5cf6", // violet-500
+  "#ec4899", // pink-500
+  "#f59e0b", // amber-500
+  "#10b981", // emerald-500
+  "#6366f1", // indigo-500
+  "#84cc16", // lime-500
 ]
 
-// Predefined icons for categories
-export const CATEGORY_ICONS = [
-  "✨", // Sparkles
-  "❤️", // Heart
-  "👤", // User
-  "😊", // Smile
-  "⭐", // Star
-  "⚡", // Zap
-  "☀️", // Sun
-  "🌙", // Moon
-  "🌸", // Flower
-  "🍃", // Leaf
-  "💧", // Droplets
-  "🔥", // Flame
-  "💨", // Wind
-  "⛰️", // Mountain
-  "🌊", // Waves
-]
+// Export alias for backward compatibility
+export const CATEGORY_COLORS = DEFAULT_CATEGORY_COLORS
 
-// Get all active categories
-export async function getActiveCategories(): Promise<TreatmentCategory[]> {
+// Get all categories with optional usage statistics
+export async function getCategories(includeUsage = false): Promise<TreatmentCategory[]> {
   try {
-    console.log("🔍 Fetching active categories...")
+    console.log("getCategories called with includeUsage:", includeUsage)
 
-    const { data, error } = await supabase
-      .from("treatment_categories")
-      .select("*")
-      .eq("is_active", true)
-      .order("display_order", { ascending: true })
-      .order("name", { ascending: true })
+    if (includeUsage) {
+      // Try to use RPC function first
+      try {
+        const { data: rpcData, error: rpcError } = await supabase.rpc("get_categories_with_usage")
 
-    if (error) {
-      console.error("❌ Error fetching active categories:", error)
-      throw new Error(`Failed to fetch categories: ${error.message}`)
+        if (!rpcError && rpcData) {
+          console.log("Categories with usage fetched via RPC:", rpcData.length)
+          return rpcData.map((cat: any) => ({
+            ...cat,
+            treatment_count: Number(cat.treatment_count) || 0,
+            addon_count: Number(cat.addon_count) || 0,
+          }))
+        }
+      } catch (rpcError) {
+        console.warn("RPC function not available, falling back to manual queries")
+      }
+
+      // Fallback to manual queries
+      const { data: categories, error: categoriesError } = await supabase
+        .from("treatment_categories")
+        .select("*")
+        .eq("is_active", true)
+        .order("display_order", { ascending: true })
+        .order("name", { ascending: true })
+
+      if (categoriesError) {
+        console.error("Error fetching categories:", categoriesError)
+        throw categoriesError
+      }
+
+      // Get usage counts manually
+      const categoriesWithUsage = await Promise.all(
+        (categories || []).map(async (category) => {
+          const [treatmentCount, addonCount] = await Promise.all([
+            supabase
+              .from("treatments")
+              .select("id", { count: "exact" })
+              .eq("treatment_categories", category.id)
+              .eq("is_active", true),
+            supabase
+              .from("treatment_addons")
+              .select("id", { count: "exact" })
+              .eq("treatment_categories", category.id)
+              .eq("is_active", true),
+          ])
+
+          return {
+            ...category,
+            treatment_count: treatmentCount.count || 0,
+            addon_count: addonCount.count || 0,
+          }
+        }),
+      )
+
+      console.log("Categories with usage fetched manually:", categoriesWithUsage.length)
+      return categoriesWithUsage
+    } else {
+      // Simple category fetch without usage
+      const { data, error } = await supabase
+        .from("treatment_categories")
+        .select("*")
+        .eq("is_active", true)
+        .order("display_order", { ascending: true })
+        .order("name", { ascending: true })
+
+      if (error) {
+        console.error("Error fetching categories:", error)
+        throw error
+      }
+
+      console.log("Categories fetched successfully:", data?.length || 0)
+      return data || []
     }
-
-    console.log("✅ Active categories loaded:", data?.length || 0, "items")
-    return data || []
   } catch (error) {
-    console.error("❌ Error in getActiveCategories:", error)
-    throw error
-  }
-}
-
-// Get all categories (including inactive)
-export async function getAllCategories(): Promise<TreatmentCategory[]> {
-  try {
-    console.log("🔍 Fetching all categories...")
-
-    const { data, error } = await supabase
-      .from("treatment_categories")
-      .select("*")
-      .order("display_order", { ascending: true })
-      .order("name", { ascending: true })
-
-    if (error) {
-      console.error("❌ Error fetching all categories:", error)
-      throw new Error(`Failed to fetch categories: ${error.message}`)
-    }
-
-    console.log("✅ All categories loaded:", data?.length || 0, "items")
-    return data || []
-  } catch (error) {
-    console.error("❌ Error in getAllCategories:", error)
-    throw error
-  }
-}
-
-// Get categories (with optional active filter)
-export async function getCategories(activeOnly = true): Promise<TreatmentCategory[]> {
-  try {
-    console.log(`🔍 Fetching categories (activeOnly: ${activeOnly})...`)
-
-    let query = supabase.from("treatment_categories").select("*")
-
-    if (activeOnly) {
-      query = query.eq("is_active", true)
-    }
-
-    const { data, error } = await query.order("display_order", { ascending: true }).order("name", { ascending: true })
-
-    if (error) {
-      console.error("❌ Error fetching categories:", error)
-      throw new Error(`Failed to fetch categories: ${error.message}`)
-    }
-
-    console.log("✅ Categories loaded:", data?.length || 0, "items")
-    return data || []
-  } catch (error) {
-    console.error("❌ Error in getCategories:", error)
+    console.error("Error in getCategories:", error)
     throw error
   }
 }
@@ -176,35 +171,36 @@ export async function getCategoryById(id: string): Promise<TreatmentCategory | n
 // Create new category
 export async function createCategory(categoryData: CreateCategoryData): Promise<TreatmentCategory> {
   try {
-    // Check if category name already exists
-    const { data: existing } = await supabase
-      .from("treatment_categories")
-      .select("id")
-      .eq("name", categoryData.name)
-      .eq("is_active", true)
-      .single()
-
-    if (existing) {
-      throw new Error("A category with this name already exists")
+    // Validate required fields
+    if (!categoryData.name || categoryData.name.trim().length === 0) {
+      throw new Error("Category name is required")
     }
 
-    // Get the next display order
-    const { data: maxOrderData } = await supabase
-      .from("treatment_categories")
-      .select("display_order")
-      .order("display_order", { ascending: false })
-      .limit(1)
+    if (!categoryData.color || categoryData.color.trim().length === 0) {
+      throw new Error("Category color is required")
+    }
 
-    const nextOrder = (maxOrderData?.[0]?.display_order || 0) + 1
+    // Get next display order if not provided
+    let displayOrder = categoryData.display_order
+    if (displayOrder === undefined) {
+      const { data: maxOrderData } = await supabase
+        .from("treatment_categories")
+        .select("display_order")
+        .order("display_order", { ascending: false })
+        .limit(1)
+        .single()
+
+      displayOrder = (maxOrderData?.display_order || 0) + 1
+    }
 
     const { data, error } = await supabase
       .from("treatment_categories")
       .insert({
-        name: categoryData.name,
-        description: categoryData.description || null,
-        color: categoryData.color || "#3B82F6",
-        icon: categoryData.icon || "✨",
-        display_order: categoryData.display_order || nextOrder,
+        name: categoryData.name.trim(),
+        description: categoryData.description?.trim() || null,
+        color: categoryData.color.trim(),
+        icon: categoryData.icon?.trim() || null,
+        display_order: displayOrder,
         is_active: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -227,27 +223,29 @@ export async function createCategory(categoryData: CreateCategoryData): Promise<
 // Update category
 export async function updateCategory(id: string, updates: UpdateCategoryData): Promise<TreatmentCategory> {
   try {
-    // If updating name, check for duplicates
-    if (updates.name) {
-      const { data: existing } = await supabase
-        .from("treatment_categories")
-        .select("id")
-        .eq("name", updates.name)
-        .eq("is_active", true)
-        .neq("id", id)
-        .single()
-
-      if (existing) {
-        throw new Error("A category with this name already exists")
-      }
+    // Validate updates
+    if (updates.name !== undefined && (!updates.name || updates.name.trim().length === 0)) {
+      throw new Error("Category name cannot be empty")
     }
+
+    if (updates.color !== undefined && (!updates.color || updates.color.trim().length === 0)) {
+      throw new Error("Category color cannot be empty")
+    }
+
+    const updateData: any = {
+      updated_at: new Date().toISOString(),
+    }
+
+    if (updates.name !== undefined) updateData.name = updates.name.trim()
+    if (updates.description !== undefined) updateData.description = updates.description?.trim() || null
+    if (updates.color !== undefined) updateData.color = updates.color.trim()
+    if (updates.icon !== undefined) updateData.icon = updates.icon?.trim() || null
+    if (updates.display_order !== undefined) updateData.display_order = updates.display_order
+    if (updates.is_active !== undefined) updateData.is_active = updates.is_active
 
     const { data, error } = await supabase
       .from("treatment_categories")
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
+      .update(updateData)
       .eq("id", id)
       .select()
       .single()
@@ -264,15 +262,22 @@ export async function updateCategory(id: string, updates: UpdateCategoryData): P
   }
 }
 
-// Delete category (soft delete by setting is_active to false)
+// Delete category (soft delete)
 export async function deleteCategory(id: string): Promise<void> {
   try {
     // Check if category is in use
-    const usage = await getCategoryUsage(id)
-    if (usage.totalUsage > 0) {
-      throw new Error(
-        `Cannot delete category. It is currently used by ${usage.treatmentCount} treatments and ${usage.addonCount} add-ons.`,
-      )
+    const [treatmentCount, addonCount] = await Promise.all([
+      supabase.from("treatments").select("id", { count: "exact" }).eq("treatment_categories", id).eq("is_active", true),
+      supabase
+        .from("treatment_addons")
+        .select("id", { count: "exact" })
+        .eq("treatment_categories", id)
+        .eq("is_active", true),
+    ])
+
+    const totalUsage = (treatmentCount.count || 0) + (addonCount.count || 0)
+    if (totalUsage > 0) {
+      throw new Error(`Cannot delete category: it is currently used by ${totalUsage} treatments/add-ons`)
     }
 
     const { error } = await supabase
@@ -294,38 +299,44 @@ export async function deleteCategory(id: string): Promise<void> {
 }
 
 // Get category usage statistics
-export async function getCategoryUsage(id: string): Promise<CategoryUsage> {
+export async function getCategoryUsage(categoryId: string): Promise<CategoryUsage | null> {
   try {
-    // Count treatments using this category
-    const { data: treatments } = await supabase
-      .from("treatments")
-      .select("id")
-      .eq("treatment_categories", id)
-      .eq("is_active", true)
+    const category = await getCategoryById(categoryId)
+    if (!category) {
+      return null
+    }
 
-    // Count add-ons using this category
-    const { data: addons } = await supabase
-      .from("treatment_addons")
-      .select("id")
-      .eq("treatment_categories", id)
-      .eq("is_active", true)
+    const [treatmentCount, addonCount] = await Promise.all([
+      supabase
+        .from("treatments")
+        .select("id", { count: "exact" })
+        .eq("treatment_categories", categoryId)
+        .eq("is_active", true),
+      supabase
+        .from("treatment_addons")
+        .select("id", { count: "exact" })
+        .eq("treatment_categories", categoryId)
+        .eq("is_active", true),
+    ])
 
     return {
-      treatmentCount: treatments?.length || 0,
-      addonCount: addons?.length || 0,
-      totalUsage: (treatments?.length || 0) + (addons?.length || 0),
+      ...category,
+      treatment_count: treatmentCount.count || 0,
+      addon_count: addonCount.count || 0,
     }
   } catch (error) {
     console.error("Error in getCategoryUsage:", error)
-    return {
-      treatmentCount: 0,
-      addonCount: 0,
-      totalUsage: 0,
-    }
+    throw error
   }
 }
 
-// Validate category data
+// Get random category color
+export function getRandomCategoryColor(): string {
+  const randomIndex = Math.floor(Math.random() * DEFAULT_CATEGORY_COLORS.length)
+  return DEFAULT_CATEGORY_COLORS[randomIndex]
+}
+
+// Validate category data - MISSING EXPORT FIXED
 export async function validateCategoryData(
   categoryData: Partial<CreateCategoryData>,
   excludeId?: string,
@@ -335,10 +346,6 @@ export async function validateCategoryData(
   // Check required fields
   if (!categoryData.name || categoryData.name.trim().length === 0) {
     errors.push("Category name is required")
-  }
-
-  if (!categoryData.color || categoryData.color.trim().length === 0) {
-    errors.push("Category color is required")
   }
 
   // Check name length
@@ -351,75 +358,30 @@ export async function validateCategoryData(
     errors.push("Category description must be 500 characters or less")
   }
 
-  // Check color format (basic hex color validation)
-  if (categoryData.color && !/^#[0-9A-F]{6}$/i.test(categoryData.color)) {
-    errors.push("Category color must be a valid hex color (e.g., #FF0000)")
+  // Check color format
+  if (categoryData.color && !/^#[0-9A-Fa-f]{6}$/.test(categoryData.color)) {
+    errors.push("Color must be a valid hex color (e.g., #FF6B6B)")
   }
 
-  // Check for duplicate names (excluding current category if editing)
+  // Check for duplicate names
   if (categoryData.name) {
-    try {
-      let query = supabase
-        .from("treatment_categories")
-        .select("id, name")
-        .ilike("name", categoryData.name.trim())
-        .eq("is_active", true)
+    let query = supabase
+      .from("treatment_categories")
+      .select("id")
+      .eq("name", categoryData.name.trim())
+      .eq("is_active", true)
 
-      if (excludeId) {
-        query = query.neq("id", excludeId)
-      }
+    if (excludeId) {
+      query = query.neq("id", excludeId)
+    }
 
-      const { data: existingCategories, error } = await query
-
-      if (error) {
-        console.error("Error checking for duplicate category names:", error)
-        errors.push("Unable to validate category name uniqueness")
-      } else if (existingCategories && existingCategories.length > 0) {
-        errors.push("A category with this name already exists")
-      }
-    } catch (error) {
-      console.error("Error in name validation:", error)
-      errors.push("Unable to validate category name")
+    const { data: existing } = await query.limit(1)
+    if (existing && existing.length > 0) {
+      errors.push("A category with this name already exists")
     }
   }
 
   return errors
-}
-
-// Get a random color from the predefined palette
-export async function getRandomCategoryColor(): Promise<string> {
-  try {
-    // Get currently used colors
-    const { data: categories, error } = await supabase
-      .from("treatment_categories")
-      .select("color")
-      .eq("is_active", true)
-
-    if (error) {
-      console.error("Error fetching category colors:", error)
-      // Return a random color from the palette if we can't fetch existing ones
-      return CATEGORY_COLORS[Math.floor(Math.random() * CATEGORY_COLORS.length)]
-    }
-
-    const usedColors = categories?.map((cat) => cat.color) || []
-    const availableColors = CATEGORY_COLORS.filter((color) => !usedColors.includes(color))
-
-    // If all colors are used, return a random one from the full palette
-    if (availableColors.length === 0) {
-      return CATEGORY_COLORS[Math.floor(Math.random() * CATEGORY_COLORS.length)]
-    }
-
-    // Return a random available color
-    return availableColors[Math.floor(Math.random() * availableColors.length)]
-  } catch (error) {
-    console.error("Error in getRandomCategoryColor:", error)
-    return CATEGORY_COLORS[0] // Return the first color as fallback
-  }
-}
-
-// Get a random icon from the predefined list
-export function getRandomCategoryIcon(): string {
-  return CATEGORY_ICONS[Math.floor(Math.random() * CATEGORY_ICONS.length)]
 }
 
 // Reorder categories
@@ -441,7 +403,7 @@ export async function reorderCategories(categoryIds: string[]): Promise<void> {
         .eq("id", update.id)
 
       if (error) {
-        console.error("Error reordering category:", error)
+        console.error("Error updating category order:", error)
         throw error
       }
     }
@@ -474,114 +436,107 @@ export async function searchCategories(query: string): Promise<TreatmentCategory
   }
 }
 
-// Get categories with usage statistics
-export async function getCategoriesWithUsage(): Promise<
-  (TreatmentCategory & {
-    treatmentCount: number
-    addonCount: number
-    totalUsage: number
-  })[]
-> {
+// Get available colors for categories
+export function getAvailableColors(): string[] {
+  return DEFAULT_CATEGORY_COLORS
+}
+
+// Get available icons for categories
+export function getAvailableIcons(): string[] {
+  return ["✨", "💆", "⚡", "💉", "🧴", "🌿", "💎", "🔥", "❄️", "🌸"]
+}
+
+// Legacy compatibility functions
+export async function getAllCategories(): Promise<{
+  success: boolean
+  categories?: TreatmentCategory[]
+  error?: string
+}> {
   try {
-    const categories = await getAllCategories()
-    const categoriesWithUsage = await Promise.all(
+    const categories = await getCategories(false)
+    return { success: true, categories }
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "Failed to fetch categories" }
+  }
+}
+
+export async function getCategoriesWithUsage(): Promise<{
+  success: boolean
+  categories?: TreatmentCategory[]
+  error?: string
+}> {
+  try {
+    const categories = await getCategories(true)
+    return { success: true, categories }
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "Failed to fetch categories with usage" }
+  }
+}
+
+export async function getCategoryUsageStats(categoryId: string): Promise<{
+  success: boolean
+  stats?: { treatment_count: number; addon_count: number; total_usage: number }
+  error?: string
+}> {
+  try {
+    const [treatmentCount, addonCount] = await Promise.all([
+      supabase
+        .from("treatments")
+        .select("id", { count: "exact" })
+        .eq("treatment_categories", categoryId)
+        .eq("is_active", true),
+      supabase
+        .from("treatment_addons")
+        .select("id", { count: "exact" })
+        .eq("treatment_categories", categoryId)
+        .eq("is_active", true),
+    ])
+
+    const stats = {
+      treatment_count: treatmentCount.count || 0,
+      addon_count: addonCount.count || 0,
+      total_usage: (treatmentCount.count || 0) + (addonCount.count || 0),
+    }
+
+    return { success: true, stats }
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "Failed to fetch usage stats" }
+  }
+}
+
+// Get all category usage statistics
+export async function getAllCategoryUsageStats(): Promise<CategoryUsage[]> {
+  try {
+    const categories = await getCategories(false)
+    const stats = await Promise.all(
       categories.map(async (category) => {
         const usage = await getCategoryUsage(category.id)
-        return {
-          ...category,
-          ...usage,
-        }
+        return (
+          usage || {
+            ...category,
+            treatment_count: 0,
+            addon_count: 0,
+          }
+        )
       }),
     )
-
-    return categoriesWithUsage
+    return stats
   } catch (error) {
-    console.error("Error in getCategoriesWithUsage:", error)
+    console.error("Error in getAllCategoryUsageStats:", error)
     throw error
   }
 }
 
-// Bulk update categories
-export async function bulkUpdateCategories(
-  updates: Array<{ id: string; updates: UpdateCategoryData }>,
-): Promise<TreatmentCategory[]> {
-  try {
-    const results = await Promise.all(updates.map(({ id, updates }) => updateCategory(id, updates)))
-    return results
-  } catch (error) {
-    console.error("Error in bulkUpdateCategories:", error)
-    throw error
-  }
-}
-
-// Import categories from CSV or JSON
-export async function importCategories(categories: Array<Omit<CreateCategoryData, "display_order">>): Promise<{
-  success: TreatmentCategory[]
-  errors: Array<{ category: any; error: string }>
+// Legacy compatibility function
+export async function getTreatmentCategories(): Promise<{
+  success: boolean
+  categories?: TreatmentCategory[]
+  error?: string
 }> {
-  const success: TreatmentCategory[] = []
-  const errors: Array<{ category: any; error: string }> = []
-
-  for (const categoryData of categories) {
-    try {
-      const validationErrors = await validateCategoryData(categoryData)
-      if (validationErrors.length > 0) {
-        errors.push({
-          category: categoryData,
-          error: validationErrors.join(", "),
-        })
-        continue
-      }
-
-      const newCategory = await createCategory(categoryData)
-      success.push(newCategory)
-    } catch (error) {
-      errors.push({
-        category: categoryData,
-        error: error instanceof Error ? error.message : "Unknown error",
-      })
-    }
-  }
-
-  return { success, errors }
-}
-
-// Get next available color
-export async function getNextAvailableColor(): Promise<string> {
   try {
-    const categories = await getCategories(true)
-    const usedColors = categories.map((cat) => cat.color)
-
-    for (const color of CATEGORY_COLORS) {
-      if (!usedColors.includes(color)) {
-        return color
-      }
-    }
-
-    // If all default colors are used, return a random one
-    return CATEGORY_COLORS[Math.floor(Math.random() * CATEGORY_COLORS.length)]
+    const categories = await getCategories(false)
+    return { success: true, categories }
   } catch (error) {
-    console.error("Error getting next available color:", error)
-    return CATEGORY_COLORS[0]
-  }
-}
-
-// Get next available icon
-export async function getNextAvailableIcon(): Promise<string> {
-  try {
-    const categories = await getCategories(true)
-    const usedIcons = categories.map((cat) => cat.icon).filter(Boolean)
-
-    for (const icon of CATEGORY_ICONS) {
-      if (!usedIcons.includes(icon)) {
-        return icon
-      }
-    }
-
-    // If all default icons are used, return a random one
-    return CATEGORY_ICONS[Math.floor(Math.random() * CATEGORY_ICONS.length)]
-  } catch (error) {
-    console.error("Error getting next available icon:", error)
-    return CATEGORY_ICONS[0]
+    return { success: false, error: error instanceof Error ? error.message : "Failed to fetch categories" }
   }
 }

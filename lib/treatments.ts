@@ -5,9 +5,8 @@ export interface Treatment {
   name: string
   description: string | null
   duration: number
-  price: number
+  base_price: number
   treatment_categories: string | null
-  location_id: string | null
   is_active: boolean
   created_at: string
   updated_at: string
@@ -17,11 +16,6 @@ export interface Treatment {
     name: string
     color: string
     icon: string | null
-  }
-  location?: {
-    id: string
-    name: string
-    slug: string
   }
 }
 
@@ -30,9 +24,8 @@ export interface TreatmentAddon {
   name: string
   description: string | null
   duration: number
-  price: number
+  base_price: number
   treatment_categories: string | null
-  location_id: string | null
   is_active: boolean
   created_at: string
   updated_at: string
@@ -43,29 +36,22 @@ export interface TreatmentAddon {
     color: string
     icon: string | null
   }
-  location?: {
-    id: string
-    name: string
-    slug: string
-  }
 }
 
 export interface CreateTreatmentData {
   name: string
   description?: string
   duration: number
-  price: number
+  base_price: number
   treatment_categories?: string
-  location_id?: string
 }
 
 export interface UpdateTreatmentData {
   name?: string
   description?: string
   duration?: number
-  price?: number
+  base_price?: number
   treatment_categories?: string
-  location_id?: string
   is_active?: boolean
 }
 
@@ -73,18 +59,16 @@ export interface CreateAddonData {
   name: string
   description?: string
   duration: number
-  price: number
+  base_price: number
   treatment_categories?: string
-  location_id?: string
 }
 
 export interface UpdateAddonData {
   name?: string
   description?: string
   duration?: number
-  price?: number
+  base_price?: number
   treatment_categories?: string
-  location_id?: string
   is_active?: boolean
 }
 
@@ -186,10 +170,11 @@ export interface FormAnalyticsData {
 // Get all treatments with optional filters
 export async function getTreatments(filters: TreatmentFilters = {}): Promise<Treatment[]> {
   try {
+    console.log("getTreatments called with filters:", filters)
+
     let query = supabase.from("treatments").select(`
         *,
-        category:treatment_categories(id, name, color, icon),
-        location:locations(id, name, slug)
+        category:treatment_categories(id, name, color, icon)
       `)
 
     // Apply filters
@@ -199,14 +184,6 @@ export async function getTreatments(filters: TreatmentFilters = {}): Promise<Tre
 
     if (filters.categoryId) {
       query = query.eq("treatment_categories", filters.categoryId)
-    }
-
-    if (filters.locationId) {
-      if (filters.locationId === "global") {
-        query = query.is("location_id", null)
-      } else {
-        query = query.eq("location_id", filters.locationId)
-      }
     }
 
     if (filters.search) {
@@ -220,6 +197,7 @@ export async function getTreatments(filters: TreatmentFilters = {}): Promise<Tre
       throw error
     }
 
+    console.log("Treatments fetched successfully:", data?.length || 0)
     return data || []
   } catch (error) {
     console.error("Error in getTreatments:", error)
@@ -234,8 +212,7 @@ export async function getTreatmentById(id: string): Promise<Treatment | null> {
       .from("treatments")
       .select(`
         *,
-        category:treatment_categories(id, name, color, icon),
-        location:locations(id, name, slug)
+        category:treatment_categories(id, name, color, icon)
       `)
       .eq("id", id)
       .single()
@@ -267,7 +244,7 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
       throw new Error("Treatment duration must be greater than 0")
     }
 
-    if (treatmentData.price === undefined || treatmentData.price < 0) {
+    if (treatmentData.base_price === undefined || treatmentData.base_price < 0) {
       throw new Error("Treatment price must be 0 or greater")
     }
 
@@ -277,17 +254,15 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
         name: treatmentData.name.trim(),
         description: treatmentData.description?.trim() || null,
         duration: treatmentData.duration,
-        price: treatmentData.price,
+        base_price: treatmentData.base_price,
         treatment_categories: treatmentData.treatment_categories || null,
-        location_id: treatmentData.location_id || null,
         is_active: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
       .select(`
         *,
-        category:treatment_categories(id, name, color, icon),
-        location:locations(id, name, slug)
+        category:treatment_categories(id, name, color, icon)
       `)
       .single()
 
@@ -315,7 +290,7 @@ export async function updateTreatment(id: string, updates: UpdateTreatmentData):
       throw new Error("Treatment duration must be greater than 0")
     }
 
-    if (updates.price !== undefined && updates.price < 0) {
+    if (updates.base_price !== undefined && updates.base_price < 0) {
       throw new Error("Treatment price must be 0 or greater")
     }
 
@@ -326,10 +301,9 @@ export async function updateTreatment(id: string, updates: UpdateTreatmentData):
     if (updates.name !== undefined) updateData.name = updates.name.trim()
     if (updates.description !== undefined) updateData.description = updates.description?.trim() || null
     if (updates.duration !== undefined) updateData.duration = updates.duration
-    if (updates.price !== undefined) updateData.price = updates.price
+    if (updates.base_price !== undefined) updateData.base_price = updates.base_price
     if (updates.treatment_categories !== undefined)
       updateData.treatment_categories = updates.treatment_categories || null
-    if (updates.location_id !== undefined) updateData.location_id = updates.location_id || null
     if (updates.is_active !== undefined) updateData.is_active = updates.is_active
 
     const { data, error } = await supabase
@@ -338,8 +312,7 @@ export async function updateTreatment(id: string, updates: UpdateTreatmentData):
       .eq("id", id)
       .select(`
         *,
-        category:treatment_categories(id, name, color, icon),
-        location:locations(id, name, slug)
+        category:treatment_categories(id, name, color, icon)
       `)
       .single()
 
@@ -379,10 +352,11 @@ export async function deleteTreatment(id: string): Promise<void> {
 // Get all treatment add-ons with optional filters
 export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promise<TreatmentAddon[]> {
   try {
+    console.log("getTreatmentAddons called with filters:", filters)
+
     let query = supabase.from("treatment_addons").select(`
         *,
-        category:treatment_categories(id, name, color, icon),
-        location:locations(id, name, slug)
+        category:treatment_categories(id, name, color, icon)
       `)
 
     // Apply filters
@@ -392,14 +366,6 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
 
     if (filters.categoryId) {
       query = query.eq("treatment_categories", filters.categoryId)
-    }
-
-    if (filters.locationId) {
-      if (filters.locationId === "global") {
-        query = query.is("location_id", null)
-      } else {
-        query = query.eq("location_id", filters.locationId)
-      }
     }
 
     if (filters.search) {
@@ -413,6 +379,7 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
       throw error
     }
 
+    console.log("Treatment addons fetched successfully:", data?.length || 0)
     return data || []
   } catch (error) {
     console.error("Error in getTreatmentAddons:", error)
@@ -427,8 +394,7 @@ export async function getTreatmentAddonById(id: string): Promise<TreatmentAddon 
       .from("treatment_addons")
       .select(`
         *,
-        category:treatment_categories(id, name, color, icon),
-        location:locations(id, name, slug)
+        category:treatment_categories(id, name, color, icon)
       `)
       .eq("id", id)
       .single()
@@ -460,7 +426,7 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
       throw new Error("Add-on duration must be 0 or greater")
     }
 
-    if (addonData.price === undefined || addonData.price < 0) {
+    if (addonData.base_price === undefined || addonData.base_price < 0) {
       throw new Error("Add-on price must be 0 or greater")
     }
 
@@ -470,17 +436,15 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
         name: addonData.name.trim(),
         description: addonData.description?.trim() || null,
         duration: addonData.duration,
-        price: addonData.price,
+        base_price: addonData.base_price,
         treatment_categories: addonData.treatment_categories || null,
-        location_id: addonData.location_id || null,
         is_active: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
       .select(`
         *,
-        category:treatment_categories(id, name, color, icon),
-        location:locations(id, name, slug)
+        category:treatment_categories(id, name, color, icon)
       `)
       .single()
 
@@ -508,7 +472,7 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
       throw new Error("Add-on duration must be 0 or greater")
     }
 
-    if (updates.price !== undefined && updates.price < 0) {
+    if (updates.base_price !== undefined && updates.base_price < 0) {
       throw new Error("Add-on price must be 0 or greater")
     }
 
@@ -519,10 +483,9 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
     if (updates.name !== undefined) updateData.name = updates.name.trim()
     if (updates.description !== undefined) updateData.description = updates.description?.trim() || null
     if (updates.duration !== undefined) updateData.duration = updates.duration
-    if (updates.price !== undefined) updateData.price = updates.price
+    if (updates.base_price !== undefined) updateData.base_price = updates.base_price
     if (updates.treatment_categories !== undefined)
       updateData.treatment_categories = updates.treatment_categories || null
-    if (updates.location_id !== undefined) updateData.location_id = updates.location_id || null
     if (updates.is_active !== undefined) updateData.is_active = updates.is_active
 
     const { data, error } = await supabase
@@ -531,8 +494,7 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
       .eq("id", id)
       .select(`
         *,
-        category:treatment_categories(id, name, color, icon),
-        location:locations(id, name, slug)
+        category:treatment_categories(id, name, color, icon)
       `)
       .single()
 
@@ -604,24 +566,6 @@ export async function getTreatmentsByCategory(categoryId: string): Promise<{
     return { treatments, addons }
   } catch (error) {
     console.error("Error in getTreatmentsByCategory:", error)
-    throw error
-  }
-}
-
-// Get treatments by location
-export async function getTreatmentsByLocation(locationId: string): Promise<{
-  treatments: Treatment[]
-  addons: TreatmentAddon[]
-}> {
-  try {
-    const [treatments, addons] = await Promise.all([
-      getTreatments({ locationId, isActive: true }),
-      getTreatmentAddons({ locationId, isActive: true }),
-    ])
-
-    return { treatments, addons }
-  } catch (error) {
-    console.error("Error in getTreatmentsByLocation:", error)
     throw error
   }
 }
@@ -746,57 +690,33 @@ export async function createFirstVisitForm(formData: FirstVisitFormData): Promis
   }
 }
 
-// Create location first visit form
+// Create location-specific first visit form
 export async function createLocationFirstVisitForm(formData: LocationFirstVisitFormData): Promise<{
   success: boolean
   formId?: string
+  clientId?: string
   error?: string
 }> {
   try {
-    let baseAmount = 0
-    let locationAdjustments = 0
+    const { client: existingClient } = await findClient(formData.clientInfo.email)
 
-    for (const treatmentId of formData.selectedTreatments) {
-      const { data: locationTreatment } = await supabase
-        .from("location_treatments")
-        .select(`
-          price_adjustment,
-          treatments:treatment_id (price)
-        `)
-        .eq("location_id", formData.locationId)
-        .eq("treatment_id", treatmentId)
-        .single()
+    let clientId: string
 
-      if (locationTreatment?.treatments) {
-        const price = locationTreatment.treatments.price || 0
-        baseAmount += price
-        locationAdjustments += locationTreatment.price_adjustment || 0
+    if (existingClient) {
+      clientId = existingClient.id
+    } else {
+      const { client: newClient, error: clientError } = await createClient(formData.clientInfo)
+      if (clientError || !newClient) {
+        return { success: false, error: clientError || "Failed to create client" }
       }
-    }
-
-    for (const addonId of formData.selectedAddons) {
-      const { data: locationAddon } = await supabase
-        .from("location_addons")
-        .select(`
-          price_adjustment,
-          treatment_addons:addon_id (price)
-        `)
-        .eq("location_id", formData.locationId)
-        .eq("addon_id", addonId)
-        .single()
-
-      if (locationAddon?.treatment_addons) {
-        const price = locationAddon.treatment_addons.price || 0
-        baseAmount += price
-        locationAdjustments += locationAddon.price_adjustment || 0
-      }
+      clientId = newClient.id
     }
 
     const { data: form, error: formError } = await supabase
       .from("first_visit_forms")
       .insert({
+        client_id: clientId,
         location_id: formData.locationId,
-        location_slug: formData.locationSlug,
         client_first_name: formData.clientInfo.firstName,
         client_last_name: formData.clientInfo.lastName,
         client_email: formData.clientInfo.email,
@@ -817,10 +737,8 @@ export async function createLocationFirstVisitForm(formData: LocationFirstVisitF
         selected_treatments: formData.selectedTreatments,
         selected_addons: formData.selectedAddons,
         total_amount: formData.totalAmount,
-        base_amount: baseAmount,
-        location_adjustments: locationAdjustments,
-        started_at: formData.startedAt,
         time_to_complete: formData.timeToComplete,
+        started_at: formData.startedAt,
         status: "completed",
       })
       .select()
@@ -830,14 +748,7 @@ export async function createLocationFirstVisitForm(formData: LocationFirstVisitF
       return { success: false, error: formError.message }
     }
 
-    await trackFormAnalytics({
-      locationId: formData.locationId,
-      locationSlug: formData.locationSlug,
-      actionType: "viewed",
-      formId: form.id,
-    })
-
-    return { success: true, formId: form.id }
+    return { success: true, formId: form.id, clientId }
   } catch (error) {
     console.error("Error creating location first visit form:", error)
     return { success: false, error: "Failed to create form" }
@@ -845,110 +756,33 @@ export async function createLocationFirstVisitForm(formData: LocationFirstVisitF
 }
 
 // Track form analytics
-export async function trackFormAnalytics(data: FormAnalyticsData): Promise<{
+export async function trackFormAnalytics(analyticsData: FormAnalyticsData): Promise<{
   success: boolean
   error?: string
 }> {
   try {
-    await supabase.from("form_analytics").insert({
-      form_id: data.formId || null,
-      location_id: data.locationId,
-      location_slug: data.locationSlug,
-      treatment_id: data.treatmentId || null,
-      addon_id: data.addonId || null,
-      action_type: data.actionType,
-      base_price: data.basePrice || null,
-      adjusted_price: data.adjustedPrice || null,
+    const { error } = await supabase.from("form_analytics").insert({
+      location_id: analyticsData.locationId,
+      location_slug: analyticsData.locationSlug,
+      treatment_id: analyticsData.treatmentId || null,
+      addon_id: analyticsData.addonId || null,
+      action_type: analyticsData.actionType,
+      base_price: analyticsData.basePrice || null,
+      adjusted_price: analyticsData.adjustedPrice || null,
+      form_id: analyticsData.formId || null,
+      created_at: new Date().toISOString(),
     })
+
+    if (error) {
+      console.error("Error tracking form analytics:", error)
+      return { success: false, error: error.message }
+    }
 
     return { success: true }
   } catch (error) {
-    console.error("Error tracking form analytics:", error)
+    console.error("Error in trackFormAnalytics:", error)
     return { success: false, error: "Failed to track analytics" }
   }
-}
-
-// Validate treatment data
-export async function validateTreatmentData(
-  treatmentData: Partial<CreateTreatmentData>,
-  excludeId?: string,
-): Promise<string[]> {
-  const errors: string[] = []
-
-  // Check required fields
-  if (!treatmentData.name || treatmentData.name.trim().length === 0) {
-    errors.push("Treatment name is required")
-  }
-
-  if (!treatmentData.duration || treatmentData.duration <= 0) {
-    errors.push("Treatment duration must be greater than 0")
-  }
-
-  if (treatmentData.price === undefined || treatmentData.price < 0) {
-    errors.push("Treatment price must be 0 or greater")
-  }
-
-  // Check name length
-  if (treatmentData.name && treatmentData.name.trim().length > 200) {
-    errors.push("Treatment name must be 200 characters or less")
-  }
-
-  // Check description length
-  if (treatmentData.description && treatmentData.description.trim().length > 1000) {
-    errors.push("Treatment description must be 1000 characters or less")
-  }
-
-  // Check duration range
-  if (treatmentData.duration && (treatmentData.duration < 5 || treatmentData.duration > 480)) {
-    errors.push("Treatment duration must be between 5 and 480 minutes")
-  }
-
-  // Check price range
-  if (treatmentData.price && treatmentData.price > 10000) {
-    errors.push("Treatment price must be less than $10,000")
-  }
-
-  return errors
-}
-
-// Validate addon data
-export async function validateAddonData(addonData: Partial<CreateAddonData>, excludeId?: string): Promise<string[]> {
-  const errors: string[] = []
-
-  // Check required fields
-  if (!addonData.name || addonData.name.trim().length === 0) {
-    errors.push("Add-on name is required")
-  }
-
-  if (addonData.duration === undefined || addonData.duration < 0) {
-    errors.push("Add-on duration must be 0 or greater")
-  }
-
-  if (addonData.price === undefined || addonData.price < 0) {
-    errors.push("Add-on price must be 0 or greater")
-  }
-
-  // Check name length
-  if (addonData.name && addonData.name.trim().length > 200) {
-    errors.push("Add-on name must be 200 characters or less")
-  }
-
-  // Check description length
-  if (addonData.description && addonData.description.trim().length > 1000) {
-    errors.push("Add-on description must be 1000 characters or less")
-  }
-
-  // Check duration range
-  if (addonData.duration && addonData.duration > 240) {
-    errors.push("Add-on duration must be less than 240 minutes")
-  }
-
-  // Check price range
-  if (addonData.price && addonData.price > 1000) {
-    errors.push("Add-on price must be less than $1,000")
-  }
-
-  return errors
 }
 
 // Legacy compatibility functions for backward compatibility

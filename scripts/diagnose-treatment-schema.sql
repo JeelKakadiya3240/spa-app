@@ -1,64 +1,108 @@
--- Diagnostic script to check current database structure
--- This will help us understand what columns exist and what data we have
+-- Comprehensive diagnosis of treatment-related tables and data
 
--- Check treatment_categories table structure
-SELECT 'treatment_categories structure' as info;
-SELECT column_name, data_type, is_nullable, column_default
-FROM information_schema.columns 
-WHERE table_name = 'treatment_categories'
-ORDER BY ordinal_position;
+-- Check if tables exist
+SELECT 
+  schemaname,
+  tablename,
+  tableowner
+FROM pg_tables 
+WHERE tablename IN ('treatments', 'treatment_addons', 'treatment_categories', 'locations')
+ORDER BY tablename;
 
--- Check treatments table structure  
-SELECT 'treatments structure' as info;
-SELECT column_name, data_type, is_nullable, column_default
-FROM information_schema.columns 
-WHERE table_name = 'treatments'
-ORDER BY ordinal_position;
+-- Check table structures
+\d treatments;
+\d treatment_addons;
+\d treatment_categories;
+\d locations;
 
--- Check treatment_addons table structure
-SELECT 'treatment_addons structure' as info;
-SELECT column_name, data_type, is_nullable, column_default
-FROM information_schema.columns 
-WHERE table_name = 'treatment_addons'
-ORDER BY ordinal_position;
-
--- Check existing categories
-SELECT 'existing categories' as info, id, name, 
-       COALESCE(color, 'no color') as color,
-       COALESCE(icon, 'no icon') as icon,
-       COALESCE(is_active, false) as is_active,
-       COALESCE(display_order, 0) as display_order
-FROM treatment_categories
-ORDER BY display_order NULLS LAST, name;
-
--- Check existing treatments
-SELECT 'existing treatments' as info, id, name, 
-       COALESCE(price, 0) as price,
-       COALESCE(base_price, 0) as base_price,
-       COALESCE(duration, 0) as duration,
-       treatment_categories,
-       COALESCE(is_active, false) as is_active
+-- Check for data in each table
+SELECT 'treatments' as table_name, COUNT(*) as total_count, COUNT(*) FILTER (WHERE is_active = true) as active_count
 FROM treatments
-ORDER BY name
-LIMIT 10;
-
--- Check existing treatment addons
-SELECT 'existing addons' as info, id, name,
-       COALESCE(price, 0) as price, 
-       COALESCE(base_price, 0) as base_price,
-       COALESCE(duration, 0) as duration,
-       treatment_categories,
-       COALESCE(is_active, false) as is_active
+UNION ALL
+SELECT 'treatment_addons' as table_name, COUNT(*) as total_count, COUNT(*) FILTER (WHERE is_active = true) as active_count
 FROM treatment_addons
-ORDER BY name
-LIMIT 10;
+UNION ALL
+SELECT 'treatment_categories' as table_name, COUNT(*) as total_count, COUNT(*) FILTER (WHERE is_active = true) as active_count
+FROM treatment_categories
+UNION ALL
+SELECT 'locations' as table_name, COUNT(*) as total_count, COUNT(*) FILTER (WHERE is_active = true) as active_count
+FROM locations;
 
--- Check for any treatments without categories
-SELECT 'treatments without categories' as info, COUNT(*) as count
-FROM treatments 
-WHERE treatment_categories IS NULL AND COALESCE(is_active, false) = true;
+-- Check for foreign key relationships
+SELECT 
+  tc.table_name,
+  tc.column_name,
+  tc.constraint_name,
+  tc.constraint_type,
+  kcu.referenced_table_name,
+  kcu.referenced_column_name
+FROM information_schema.table_constraints tc
+JOIN information_schema.key_column_usage kcu 
+  ON tc.constraint_name = kcu.constraint_name
+WHERE tc.table_name IN ('treatments', 'treatment_addons', 'treatment_categories')
+  AND tc.constraint_type = 'FOREIGN KEY';
 
--- Check for any addons without categories
-SELECT 'addons without categories' as info, COUNT(*) as count
-FROM treatment_addons 
-WHERE treatment_categories IS NULL AND COALESCE(is_active, false) = true;
+-- Check for any data inconsistencies
+SELECT 
+  'treatments_with_invalid_categories' as issue,
+  COUNT(*) as count
+FROM treatments t
+LEFT JOIN treatment_categories tc ON t.treatment_categories = tc.id
+WHERE t.treatment_categories IS NOT NULL 
+  AND tc.id IS NULL
+
+UNION ALL
+
+SELECT 
+  'addons_with_invalid_categories' as issue,
+  COUNT(*) as count
+FROM treatment_addons ta
+LEFT JOIN treatment_categories tc ON ta.treatment_categories = tc.id
+WHERE ta.treatment_categories IS NOT NULL 
+  AND tc.id IS NULL
+
+UNION ALL
+
+SELECT 
+  'treatments_with_invalid_locations' as issue,
+  COUNT(*) as count
+FROM treatments t
+LEFT JOIN locations l ON t.location_id = l.id
+WHERE t.location_id IS NOT NULL 
+  AND l.id IS NULL
+
+UNION ALL
+
+SELECT 
+  'addons_with_invalid_locations' as issue,
+  COUNT(*) as count
+FROM treatment_addons ta
+LEFT JOIN locations l ON ta.location_id = l.id
+WHERE ta.location_id IS NOT NULL 
+  AND l.id IS NULL;
+
+-- Sample data from each table
+SELECT 'TREATMENT_CATEGORIES' as table_name;
+SELECT id, name, color, is_active, created_at FROM treatment_categories ORDER BY display_order LIMIT 5;
+
+SELECT 'LOCATIONS' as table_name;
+SELECT id, name, slug, is_active FROM locations ORDER BY name LIMIT 5;
+
+SELECT 'TREATMENTS' as table_name;
+SELECT id, name, price, duration, treatment_categories, location_id, is_active FROM treatments ORDER BY name LIMIT 5;
+
+SELECT 'TREATMENT_ADDONS' as table_name;
+SELECT id, name, price, duration, treatment_categories, location_id, is_active FROM treatment_addons ORDER BY name LIMIT 5;
+
+-- Check RLS policies
+SELECT 
+  schemaname,
+  tablename,
+  policyname,
+  permissive,
+  roles,
+  cmd,
+  qual
+FROM pg_policies 
+WHERE tablename IN ('treatments', 'treatment_addons', 'treatment_categories', 'locations')
+ORDER BY tablename, policyname;
