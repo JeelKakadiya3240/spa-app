@@ -1,8 +1,4 @@
-"use client"
-
-import { supabase } from "./supabase"
-
-export type UserRole = "admin" | "office" | "aesthetician" | "consultant"
+import { supabase } from "./supabaseClient"
 
 export interface UserProfile {
   id: string
@@ -10,76 +6,33 @@ export interface UserProfile {
   first_name: string
   last_name: string
   full_name: string
-  role: UserRole
-  location_id?: string
+  role: string
   is_active: boolean
+  location_ids: string[]
+  current_location_id?: string
   created_at: string
   updated_at: string
-  location?: {
-    id: string
-    name: string
-    city: string
-    state: string
-    address: string
-    phone: string
-    is_active: boolean
-  }
-}
-
-export interface UserWithLocationContext {
-  profile: UserProfile
-  currentLocation: {
-    id: string
-    name: string
-    city?: string
-    isAllLocations?: boolean
-  } | null
-  availableLocations: Array<{
-    id: string
-    name: string
-    city: string
-    state: string
-  }>
-  needsLocationSelection: boolean
 }
 
 export interface CreateUserData {
   email: string
   first_name: string
   last_name: string
-  role: UserRole
-  password: string
-  location_id?: string
+  role: string
+  location_ids?: string[]
 }
 
 export interface UpdateUserData {
   first_name?: string
   last_name?: string
-  role?: UserRole
+  role?: string
   is_active?: boolean
-  location_id?: string
+  location_ids?: string[]
+  current_location_id?: string
 }
 
-export async function getCurrentUser() {
-  try {
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser()
-
-    if (authError) {
-      console.error("getCurrentUser error:", authError)
-      return null
-    }
-
-    return user
-  } catch (error) {
-    console.error("getCurrentUser exception:", error)
-    return null
-  }
-}
-
-export async function getCurrentUserWithProfile(): Promise<UserWithLocationContext | null> {
+// Get current user with profile
+export async function getCurrentUserWithProfile(): Promise<UserProfile | null> {
   try {
     const {
       data: { user },
@@ -91,365 +44,186 @@ export async function getCurrentUserWithProfile(): Promise<UserWithLocationConte
       return null
     }
 
-    // Get user profile
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
-      .select(`
-        *,
-        location:locations(*)
-      `)
+      .select("*")
       .eq("id", user.id)
       .single()
 
-    if (profileError || !profile) {
+    if (profileError) {
       console.error("Profile error:", profileError)
       return null
     }
 
-    // Get available locations based on role
-    let availableLocations = []
-    let currentLocation = null
-    let needsLocationSelection = false
-
-    if (profile.role === "admin" || profile.role === "office") {
-      // Admin and office users can see all locations
-      const { data: locations } = await supabase
-        .from("locations")
-        .select("id, name, city, state")
-        .eq("is_active", true)
-        .order("name")
-
-      availableLocations = locations || []
-
-      // Add "All Locations" option for admin/office
-      availableLocations.unshift({
-        id: "all",
-        name: "All Locations",
-        city: "System-wide",
-        state: "",
-      })
-
-      // Default to "All Locations" for admin/office users
-      currentLocation = {
-        id: "all",
-        name: "All Locations",
-        isAllLocations: true,
-      }
-    } else if (profile.role === "aesthetician" || profile.role === "consultant") {
-      // Location staff can only see their assigned location
-      if (profile.location) {
-        availableLocations = [profile.location]
-        currentLocation = {
-          id: profile.location.id,
-          name: profile.location.name,
-          city: profile.location.city,
-        }
-      } else {
-        needsLocationSelection = true
-      }
-    }
-
-    return {
-      profile,
-      currentLocation,
-      availableLocations,
-      needsLocationSelection,
-    }
+    return profile
   } catch (error) {
-    console.error("Error getting user with profile:", error)
+    console.error("Error getting current user with profile:", error)
     return null
   }
 }
 
-export async function setCurrentLocation(locationId: string) {
+// Create user
+export async function createUser(userData: CreateUserData): Promise<UserProfile> {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return { error: "Not authenticated" }
-    }
-
-    // Get user profile to check role
-    const { data: profile } = await supabase.from("user_profiles").select("role").eq("id", user.id).single()
-
-    if (!profile) {
-      return { error: "User profile not found" }
-    }
-
-    // Use the new function to handle location context
-    const { data: result, error } = await supabase.rpc("set_user_location_context", {
-      target_user_id: user.id,
-      target_location_id: locationId,
-      user_role: profile.role,
-    })
-
-    if (error) {
-      console.error("Error setting location context:", error)
-      return { error: error.message }
-    }
-
-    if (!result?.success) {
-      return { error: result?.error || "Failed to set location" }
-    }
-
-    console.log("Location context set successfully")
-    return { success: true }
-  } catch (error) {
-    console.error("Exception in setCurrentLocation:", error)
-    return { error: "Failed to set current location" }
-  }
-}
-
-export async function getUserProfile(
-  userId?: string,
-): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
-  try {
-    let targetUserId = userId
-
-    if (!targetUserId) {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser()
-      if (authError || !user) {
-        return { success: false, error: "Not authenticated" }
-      }
-      targetUserId = user.id
-    }
-
-    const { data: profile, error } = await supabase
+    const { data, error } = await supabase
       .from("user_profiles")
-      .select(`
-        *,
-        location:locations(*)
-      `)
-      .eq("id", targetUserId)
-      .single()
-
-    if (error) {
-      console.error("Error fetching user profile:", error)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true, user: profile }
-  } catch (error) {
-    console.error("Error in getUserProfile:", error)
-    return { success: false, error: "Failed to fetch user profile" }
-  }
-}
-
-export async function updateUserProfile(
-  userId: string,
-  updates: Partial<UserProfile>,
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const { error } = await supabase.from("user_profiles").update(updates).eq("id", userId)
-
-    if (error) {
-      console.error("Error updating user profile:", error)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true }
-  } catch (error) {
-    console.error("Error in updateUserProfile:", error)
-    return { success: false, error: "Failed to update user profile" }
-  }
-}
-
-export async function createUserProfile(userData: {
-  email: string
-  first_name: string
-  last_name: string
-  role: string
-  location_id?: string
-}): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
-  try {
-    const { data: profile, error } = await supabase.from("user_profiles").insert([userData]).select().single()
-
-    if (error) {
-      console.error("Error creating user profile:", error)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true, user: profile }
-  } catch (error) {
-    console.error("Error in createUserProfile:", error)
-    return { success: false, error: "Failed to create user profile" }
-  }
-}
-
-export async function createUser(userData: CreateUserData) {
-  try {
-    console.log("🔄 Creating user:", userData.email)
-
-    // Create auth user
-    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-      email: userData.email,
-      password: userData.password,
-      email_confirm: true,
-    })
-
-    if (authError) {
-      console.error("❌ Auth creation error:", authError)
-      return { success: false, error: authError.message }
-    }
-
-    if (!authData.user) {
-      return { success: false, error: "Failed to create auth user" }
-    }
-
-    // Create user profile
-    const { data: profileData, error: profileError } = await supabase
-      .from("user_profiles")
-      .insert({
-        id: authData.user.id,
-        email: userData.email,
-        first_name: userData.first_name,
-        last_name: userData.last_name,
-        full_name: `${userData.first_name} ${userData.last_name}`,
-        role: userData.role,
-        is_active: true,
-        location_id: userData.location_id,
-      })
+      .insert([
+        {
+          ...userData,
+          full_name: `${userData.first_name} ${userData.last_name}`,
+          is_active: true,
+          location_ids: userData.location_ids || [],
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ])
       .select()
       .single()
 
-    if (profileError) {
-      console.error("❌ Profile creation error:", profileError)
-      // Clean up auth user if profile creation fails
-      await supabase.auth.admin.deleteUser(authData.user.id)
-      return { success: false, error: profileError.message }
+    if (error) {
+      console.error("Error creating user:", error)
+      throw error
     }
 
-    console.log("✅ User created successfully:", profileData)
-    return { success: true, user: profileData }
+    return data
   } catch (error) {
-    console.error("❌ Unexpected error creating user:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unexpected error occurred",
-    }
+    console.error("Error in createUser:", error)
+    throw error
   }
 }
 
-export async function updateUser(userId: string, updates: UpdateUserData) {
+// Update user
+export async function updateUser(userId: string, updates: UpdateUserData): Promise<UserProfile> {
   try {
-    console.log("🔄 Updating user:", userId, updates)
+    const updateData: any = {
+      ...updates,
+      updated_at: new Date().toISOString(),
+    }
 
-    const updateData: any = { ...updates }
-
-    // Update full_name if first_name or last_name changed
     if (updates.first_name || updates.last_name) {
+      // Get current user data to build full_name
       const { data: currentUser } = await supabase
         .from("user_profiles")
         .select("first_name, last_name")
         .eq("id", userId)
         .single()
 
-      if (currentUser) {
-        const firstName = updates.first_name || currentUser.first_name
-        const lastName = updates.last_name || currentUser.last_name
-        updateData.full_name = `${firstName} ${lastName}`
-      }
+      const firstName = updates.first_name || currentUser?.first_name || ""
+      const lastName = updates.last_name || currentUser?.last_name || ""
+      updateData.full_name = `${firstName} ${lastName}`
     }
 
     const { data, error } = await supabase.from("user_profiles").update(updateData).eq("id", userId).select().single()
 
     if (error) {
-      console.error("❌ User update error:", error)
-      return { success: false, error: error.message }
+      console.error("Error updating user:", error)
+      throw error
     }
 
-    console.log("✅ User updated successfully:", data)
-    return { success: true, user: data }
+    return data
   } catch (error) {
-    console.error("❌ Unexpected error updating user:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unexpected error occurred",
-    }
+    console.error("Error in updateUser:", error)
+    throw error
   }
 }
 
-export async function getUserById(userId: string) {
+// Set current location for user
+export async function setCurrentLocation(userId: string, locationId: string): Promise<void> {
+  try {
+    const { error } = await supabase
+      .from("user_profiles")
+      .update({
+        current_location_id: locationId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", userId)
+
+    if (error) {
+      console.error("Error setting current location:", error)
+      throw error
+    }
+  } catch (error) {
+    console.error("Error in setCurrentLocation:", error)
+    throw error
+  }
+}
+
+// Get user by ID
+export async function getUserById(userId: string): Promise<UserProfile | null> {
   try {
     const { data, error } = await supabase.from("user_profiles").select("*").eq("id", userId).single()
 
     if (error) {
-      console.error("❌ Error fetching user:", error)
-      return { success: false, error: error.message }
+      if (error.code === "PGRST116") {
+        return null // Not found
+      }
+      console.error("Error fetching user:", error)
+      throw error
     }
 
-    return { success: true, user: data }
+    return data
   } catch (error) {
-    console.error("❌ Unexpected error fetching user:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unexpected error occurred",
-    }
+    console.error("Error in getUserById:", error)
+    throw error
   }
 }
 
-export async function getAllUsers() {
+// Get all users
+export async function getAllUsers(): Promise<UserProfile[]> {
   try {
-    const { data, error } = await supabase.from("user_profiles").select("*").order("created_at", { ascending: false })
+    const { data, error } = await supabase.from("user_profiles").select("*").order("first_name")
 
     if (error) {
-      console.error("❌ Error fetching users:", error)
-      return { success: false, error: error.message, users: [] }
+      console.error("Error fetching users:", error)
+      throw error
     }
 
-    return { success: true, users: data || [] }
+    return data || []
   } catch (error) {
-    console.error("❌ Unexpected error fetching users:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unexpected error occurred",
-      users: [],
-    }
+    console.error("Error in getAllUsers:", error)
+    throw error
   }
 }
 
-export async function deleteUser(userId: string) {
+// Delete user (soft delete)
+export async function deleteUser(userId: string): Promise<void> {
   try {
-    console.log("🔄 Deleting user:", userId)
+    const { error } = await supabase
+      .from("user_profiles")
+      .update({
+        is_active: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", userId)
 
-    // Delete user profile first
-    const { error: profileError } = await supabase.from("user_profiles").delete().eq("id", userId)
-
-    if (profileError) {
-      console.error("❌ Profile deletion error:", profileError)
-      return { success: false, error: profileError.message }
+    if (error) {
+      console.error("Error deleting user:", error)
+      throw error
     }
-
-    // Delete auth user
-    const { error: authError } = await supabase.auth.admin.deleteUser(userId)
-
-    if (authError) {
-      console.error("❌ Auth deletion error:", authError)
-      return { success: false, error: authError.message }
-    }
-
-    console.log("✅ User deleted successfully")
-    return { success: true }
   } catch (error) {
-    console.error("❌ Unexpected error deleting user:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unexpected error occurred",
-    }
+    console.error("Error in deleteUser:", error)
+    throw error
   }
 }
 
-// Hook for using user data in components
-export function useUser() {
-  return {
-    user: null,
-    profile: null,
-    loading: false,
-    error: null,
+// Search users
+export async function searchUsers(query: string): Promise<UserProfile[]> {
+  try {
+    const { data, error } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .or(`first_name.ilike.%${query}%,last_name.ilike.%${query}%,email.ilike.%${query}%`)
+      .eq("is_active", true)
+      .order("first_name")
+
+    if (error) {
+      console.error("Error searching users:", error)
+      throw error
+    }
+
+    return data || []
+  } catch (error) {
+    console.error("Error in searchUsers:", error)
+    throw error
   }
 }
