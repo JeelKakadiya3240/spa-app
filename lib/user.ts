@@ -10,7 +10,7 @@ export interface UserProfile {
   last_name: string
   full_name: string
   is_active: boolean
-  current_location_id: string | null
+  location_id: string | null
   view_all_locations: boolean
   created_at: string
   updated_at: string
@@ -34,18 +34,27 @@ export interface UpdateUserData {
   current_location_id?: string
 }
 
-export interface UserWithLocationAccess extends UserProfile {
-  effective_locations: Array<{
+export interface UserWithLocationContext {
+  user: any
+  profile: UserProfile
+  currentLocation: {
+    id: string
+    name: string
+    city?: string
+    state?: string
+    isAllLocations?: boolean
+  } | null
+  availableLocations: Array<{
     id: string
     name: string
     city: string
     state: string
   }>
-  has_all_location_access: boolean
+  needsLocationSelection: boolean
 }
 
-// Get current user with profile
-export async function getCurrentUserWithProfile(): Promise<UserWithLocationAccess | null> {
+// Get current user with profile and location context
+export async function getCurrentUserWithProfile(): Promise<UserWithLocationContext | null> {
   try {
     const {
       data: { user },
@@ -53,9 +62,11 @@ export async function getCurrentUserWithProfile(): Promise<UserWithLocationAcces
     } = await supabase.auth.getUser()
 
     if (authError || !user) {
-      console.error("Auth error:", authError)
+      console.log("No authenticated user found:", authError?.message)
       return null
     }
+
+    console.log("Getting profile for user:", user.id, user.email)
 
     // Get user profile
     const { data: profile, error: profileError } = await supabase
@@ -74,9 +85,12 @@ export async function getCurrentUserWithProfile(): Promise<UserWithLocationAcces
       return null
     }
 
-    // Get user's accessible locations
-    let effectiveLocations = []
-    let hasAllLocationAccess = false
+    console.log("Profile found:", profile.role, profile.email)
+
+    // Get available locations based on role
+    let availableLocations = []
+    let currentLocation = null
+    let needsLocationSelection = false
 
     if (profile.role === "admin" || profile.role === "office" || profile.view_all_locations) {
       // Admin and office users can see all locations
@@ -86,42 +100,84 @@ export async function getCurrentUserWithProfile(): Promise<UserWithLocationAcces
         .eq("is_active", true)
         .order("name")
 
-      effectiveLocations = locations || []
-      hasAllLocationAccess = true
-    } else {
-      // Get locations from assignments
-      const { data: assignments } = await supabase
-        .from("user_location_assignments")
-        .select(`
-          locations (
-            id,
-            name,
-            city,
-            state
-          )
-        `)
-        .eq("user_id", user.id)
+      availableLocations = locations || []
 
-      effectiveLocations = assignments?.map((a) => a.locations).filter(Boolean) || []
+      // Add "All Locations" option for admin/office
+      availableLocations.unshift({
+        id: "all",
+        name: "All Locations",
+        city: "System-wide",
+        state: "",
+      })
+
+      // Default to "All Locations" for admin/office users
+      currentLocation = {
+        id: "all",
+        name: "All Locations",
+        isAllLocations: true,
+      }
+    } else if (profile.role === "aesthetician" || profile.role === "consultant") {
+      // Location staff - get their assigned locations
+      if (profile.location_id) {
+        // Single location assignment (legacy)
+        const { data: location } = await supabase
+          .from("locations")
+          .select("id, name, city, state")
+          .eq("id", profile.location_id)
+          .eq("is_active", true)
+          .single()
+
+        if (location) {
+          availableLocations = [location]
+          currentLocation = {
+            id: location.id,
+            name: location.name,
+            city: location.city,
+            state: location.state,
+          }
+        }
+      } else {
+        // Check for multi-location assignments
+        const { data: assignments } = await supabase
+          .from("user_location_assignments")
+          .select(`
+            locations (
+              id,
+              name,
+              city,
+              state
+            )
+          `)
+          .eq("user_id", user.id)
+
+        const locations = assignments?.map((a) => a.locations).filter(Boolean) || []
+
+        if (locations.length > 0) {
+          availableLocations = locations
+          currentLocation = {
+            id: locations[0].id,
+            name: locations[0].name,
+            city: locations[0].city,
+            state: locations[0].state,
+          }
+        } else {
+          needsLocationSelection = true
+        }
+      }
     }
 
     return {
-      id: profile.id,
-      email: profile.email,
-      role: profile.role,
-      first_name: profile.first_name,
-      last_name: profile.last_name,
-      full_name: `${profile.first_name} ${profile.last_name}`,
-      is_active: profile.is_active,
-      current_location_id: profile.current_location_id,
-      view_all_locations: profile.view_all_locations,
-      created_at: profile.created_at,
-      updated_at: profile.updated_at,
-      effective_locations: effectiveLocations,
-      has_all_location_access: hasAllLocationAccess,
+      user,
+      profile: {
+        ...profile,
+        full_name: `${profile.first_name || ""} ${profile.last_name || ""}`.trim(),
+      },
+      currentLocation,
+      availableLocations,
+      needsLocationSelection,
     }
   } catch (error) {
-    console.error("Error getting current user with profile:", error)
+    console.error("Error getting user with profile:", error)
     return null
   }
 }
@@ -138,7 +194,7 @@ export async function getUserProfile(userId: string): Promise<UserProfile | null
 
     return {
       ...data,
-      full_name: `${data.first_name} ${data.last_name}`,
+      full_name: `${data.first_name || ""} ${data.last_name || ""}`.trim(),
     }
   } catch (error) {
     console.error("Error in getUserProfile:", error)
@@ -179,8 +235,7 @@ export async function createUser(
         last_name: userData.last_name,
         role: userData.role,
         is_active: true,
-        current_location_id:
-          userData.location_ids && userData.location_ids.length > 0 ? userData.location_ids[0] : null,
+        location_id: userData.location_ids && userData.location_ids.length > 0 ? userData.location_ids[0] : null,
         view_all_locations: userData.role === "admin" || userData.role === "office",
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -296,24 +351,11 @@ export async function setCurrentLocation(locationId: string): Promise<{ success:
       return { success: false, error: "Not authenticated" }
     }
 
-    // Verify user has access to this location
-    const userProfile = await getCurrentUserWithProfile()
-    if (!userProfile) {
-      return { success: false, error: "User profile not found" }
-    }
-
-    const hasAccess =
-      userProfile.has_all_location_access || userProfile.effective_locations.some((loc) => loc.id === locationId)
-
-    if (!hasAccess) {
-      return { success: false, error: "User does not have access to this location" }
-    }
-
     // Update the user's current location
     const { error } = await supabase
       .from("user_profiles")
       .update({
-        current_location_id: locationId,
+        location_id: locationId,
         updated_at: new Date().toISOString(),
       })
       .eq("id", user.id)
@@ -328,122 +370,6 @@ export async function setCurrentLocation(locationId: string): Promise<{ success:
   } catch (error) {
     console.error("Exception in setCurrentLocation:", error)
     return { success: false, error: "Failed to set current location" }
-  }
-}
-
-// Update user profile
-export async function updateUserProfile(
-  userId: string,
-  updates: Partial<Omit<UserProfile, "id" | "created_at" | "updated_at" | "full_name">>,
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const { error } = await supabase
-      .from("user_profiles")
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", userId)
-
-    if (error) {
-      console.error("Error updating user profile:", error)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true }
-  } catch (error) {
-    console.error("Error in updateUserProfile:", error)
-    return { success: false, error: "Failed to update profile" }
-  }
-}
-
-// Switch user's current location
-export async function switchCurrentLocation(
-  userId: string,
-  locationId: string,
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    // Update current location
-    const { error } = await supabase
-      .from("user_profiles")
-      .update({
-        current_location_id: locationId,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", userId)
-
-    if (error) {
-      console.error("Error switching location:", error)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true }
-  } catch (error) {
-    console.error("Error in switchCurrentLocation:", error)
-    return { success: false, error: "Failed to switch location" }
-  }
-}
-
-// Get user's accessible locations
-export async function getUserAccessibleLocations(userId: string): Promise<
-  Array<{
-    id: string
-    name: string
-    city: string
-    state: string
-  }>
-> {
-  try {
-    const { data: assignments } = await supabase
-      .from("user_location_assignments")
-      .select(`
-        locations (
-          id,
-          name,
-          city,
-          state
-        )
-      `)
-      .eq("user_id", userId)
-
-    return assignments?.map((a) => a.locations).filter(Boolean) || []
-  } catch (error) {
-    console.error("Error in getUserAccessibleLocations:", error)
-    return []
-  }
-}
-
-// Check if user has access to location
-export async function userHasLocationAccess(userId: string, locationId: string): Promise<boolean> {
-  try {
-    const { data: assignment } = await supabase
-      .from("user_location_assignments")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("location_id", locationId)
-      .single()
-
-    return !!assignment
-  } catch (error) {
-    console.error("Error in userHasLocationAccess:", error)
-    return false
-  }
-}
-
-// Sign out user
-export async function signOut(): Promise<{ success: boolean; error?: string }> {
-  try {
-    const { error } = await supabase.auth.signOut()
-
-    if (error) {
-      console.error("Error signing out:", error)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true }
-  } catch (error) {
-    console.error("Error in signOut:", error)
-    return { success: false, error: "Failed to sign out" }
   }
 }
 
@@ -469,35 +395,102 @@ export async function getAllUsers(): Promise<UserProfile[]> {
   }
 }
 
-// Create user profile (admin only)
-export async function createUserProfile(
-  userData: Omit<UserProfile, "id" | "created_at" | "updated_at" | "full_name">,
-): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+// Delete user (soft delete)
+export async function deleteUser(userId: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const { data, error } = await supabase
-      .from("user_profiles")
-      .insert({
-        ...userData,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .select()
-      .single()
+    const { error } = await supabase.from("user_profiles").update({ is_active: false }).eq("id", userId)
 
     if (error) {
-      console.error("Error creating user profile:", error)
+      console.error("Error deleting user:", error)
       return { success: false, error: error.message }
     }
 
-    return {
-      success: true,
-      user: {
-        ...data,
-        full_name: `${data.first_name} ${data.last_name}`,
-      },
-    }
+    return { success: true }
   } catch (error) {
-    console.error("Error in createUserProfile:", error)
-    return { success: false, error: "Failed to create user profile" }
+    console.error("Error in deleteUser:", error)
+    return { success: false, error: "Failed to delete user" }
+  }
+}
+
+// Search users
+export async function searchUsers(query: string): Promise<UserProfile[]> {
+  try {
+    const { data, error } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .or(`first_name.ilike.%${query}%,last_name.ilike.%${query}%,email.ilike.%${query}%`)
+      .eq("is_active", true)
+      .order("first_name")
+
+    if (error) {
+      console.error("Error searching users:", error)
+      return []
+    }
+
+    return (
+      data?.map((user) => ({
+        ...user,
+        full_name: `${user.first_name} ${user.last_name}`,
+      })) || []
+    )
+  } catch (error) {
+    console.error("Error in searchUsers:", error)
+    return []
+  }
+}
+
+// Get users by role
+export async function getUsersByRole(role: string): Promise<UserProfile[]> {
+  try {
+    const { data, error } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("role", role)
+      .eq("is_active", true)
+      .order("first_name")
+
+    if (error) {
+      console.error("Error fetching users by role:", error)
+      return []
+    }
+
+    return (
+      data?.map((user) => ({
+        ...user,
+        full_name: `${user.first_name} ${user.last_name}`,
+      })) || []
+    )
+  } catch (error) {
+    console.error("Error in getUsersByRole:", error)
+    return []
+  }
+}
+
+// Get users by location
+export async function getUsersByLocation(locationId: string): Promise<UserProfile[]> {
+  try {
+    const { data, error } = await supabase
+      .from("user_location_assignments")
+      .select(`
+        user_profiles (*)
+      `)
+      .eq("location_id", locationId)
+
+    if (error) {
+      console.error("Error fetching users by location:", error)
+      return []
+    }
+
+    return (
+      data
+        ?.map((assignment) => ({
+          ...assignment.user_profiles,
+          full_name: `${assignment.user_profiles.first_name} ${assignment.user_profiles.last_name}`,
+        }))
+        .filter(Boolean) || []
+    )
+  } catch (error) {
+    console.error("Error in getUsersByLocation:", error)
+    return []
   }
 }
