@@ -10,7 +10,8 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { UserPlus, Loader2, CheckCircle, MapPin } from "lucide-react"
+import { Separator } from "@/components/ui/separator"
+import { UserPlus, Loader2, CheckCircle } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { createUser, type UserRole } from "@/lib/user"
 
@@ -91,15 +92,6 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
       return
     }
 
-    if (formData.password.length < 6) {
-      toast({
-        title: "Validation Error",
-        description: "Password must be at least 6 characters long",
-        variant: "destructive",
-      })
-      return
-    }
-
     // Validate location assignments for non-admin users
     if (formData.role !== "admin" && formData.location_ids.length === 0) {
       toast({
@@ -112,15 +104,13 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
 
     try {
       setSaving(true)
-      console.log("👤 Creating user with data:", formData)
+      console.log("👤 Creating user:", formData)
 
       const result = await createUser(formData)
 
       if (!result.success) {
         throw new Error(result.error || "Failed to create user")
       }
-
-      console.log("✅ User created successfully:", result.profile)
 
       toast({
         title: "User Created",
@@ -138,7 +128,6 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
         current_location_id: null,
       })
 
-      // Call onSuccess to trigger parent refresh
       onSuccess?.()
     } catch (error) {
       console.error("❌ Error creating user:", error)
@@ -174,9 +163,10 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
     if (formData.location_ids.length === 0) {
       return "No locations assigned"
     }
-    const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id)).map((loc) => loc.name)
-
-    return assignedLocations.length > 0 ? assignedLocations.join(", ") : "No matching locations found"
+    return locations
+      .filter((loc) => formData.location_ids.includes(loc.id))
+      .map((loc) => loc.name)
+      .join(", ")
   }
 
   return (
@@ -237,7 +227,6 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                       required
                       className="w-full"
                     />
-                    <p className="text-xs text-muted-foreground">This will be used for login and notifications</p>
                   </div>
 
                   <div className="space-y-2">
@@ -251,7 +240,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                       required
                       className="w-full"
                     />
-                    <p className="text-xs text-muted-foreground">Must be at least 6 characters long</p>
+                    <p className="text-xs text-muted-foreground">Password should be at least 8 characters long</p>
                   </div>
                 </CardContent>
               </Card>
@@ -301,15 +290,9 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                   {/* Current Location Access Summary */}
                   <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
                     <div className="flex items-center gap-2 mb-1">
-                      <MapPin className="h-4 w-4 text-blue-600" />
                       <span className="text-sm font-medium text-blue-900">Location Access</span>
                     </div>
                     <p className="text-sm text-blue-700">{getAssignedLocationNames()}</p>
-                    <p className="text-xs text-blue-600 mt-1">
-                      {formData.role === "admin"
-                        ? "Admin users have access to all locations"
-                        : `${formData.location_ids.length} location${formData.location_ids.length !== 1 ? "s" : ""} assigned`}
-                    </p>
                   </div>
                 </CardContent>
               </Card>
@@ -392,32 +375,31 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
       </div>
 
       {/* Fixed Footer with Buttons */}
-      <div className="flex-shrink-0 border-t bg-white">
-        <div className="p-4 sm:p-6">
-          <div className="flex flex-col sm:flex-row justify-end gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onSuccess?.()}
-              disabled={saving}
-              className="w-full sm:w-auto order-2 sm:order-1"
-            >
-              Cancel
-            </Button>
-            <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto order-1 sm:order-2">
-              {saving ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Creating...
-                </>
-              ) : (
-                <>
-                  <CheckCircle className="h-4 w-4 mr-2" />
-                  Create User
-                </>
-              )}
-            </Button>
-          </div>
+      <Separator />
+      <div className="flex-shrink-0 p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row justify-end gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onSuccess?.()}
+            disabled={saving}
+            className="w-full sm:w-auto order-2 sm:order-1"
+          >
+            Cancel
+          </Button>
+          <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto order-1 sm:order-2">
+            {saving ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Creating...
+              </>
+            ) : (
+              <>
+                <CheckCircle className="h-4 w-4 mr-2" />
+                Create User
+              </>
+            )}
+          </Button>
         </div>
       </div>
     </div>
