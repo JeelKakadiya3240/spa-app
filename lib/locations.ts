@@ -50,6 +50,8 @@ export interface Location {
   zip_code: string
   phone: string
   email: string
+  website?: string
+  description?: string
   is_active: boolean
   created_at: string
   updated_at: string
@@ -59,8 +61,9 @@ export interface LocationTreatment {
   id: string
   location_id: string
   treatment_id: string
-  is_available: boolean
-  price_adjustment: number
+  price?: number
+  duration_minutes?: number
+  is_active: boolean
   created_at: string
   updated_at: string
   treatments?: {
@@ -83,8 +86,8 @@ export interface LocationAddon {
   id: string
   location_id: string
   addon_id: string
-  is_available: boolean
-  price_adjustment: number
+  price?: number
+  is_active: boolean
   created_at: string
   updated_at: string
   treatment_addons?: {
@@ -298,7 +301,7 @@ export async function getAvailableLocationTreatments(locationId: string): Promis
         )
       `)
       .eq("location_id", locationId)
-      .eq("is_available", true)
+      .eq("is_active", true)
       .order("treatments.name")
 
     if (error) {
@@ -330,7 +333,7 @@ export async function getAvailableLocationAddons(locationId: string): Promise<{
         )
       `)
       .eq("location_id", locationId)
-      .eq("is_available", true)
+      .eq("is_active", true)
       .order("treatment_addons.name")
 
     if (error) {
@@ -412,8 +415,8 @@ export async function updateLocationTreatment(
   locationId: string,
   treatmentId: string,
   updates: {
-    is_available?: boolean
-    price_adjustment?: number
+    is_active?: boolean
+    price?: number
   },
 ): Promise<{
   success: boolean
@@ -455,8 +458,8 @@ export async function updateLocationTreatment(
         .insert({
           location_id: locationId,
           treatment_id: treatmentId,
-          is_available: updates.is_available ?? false,
-          price_adjustment: updates.price_adjustment ?? 0,
+          is_active: updates.is_active ?? false,
+          price: updates.price ?? 0,
         })
         .select(`
           *,
@@ -485,8 +488,8 @@ export async function updateLocationAddon(
   locationId: string,
   addonId: string,
   updates: {
-    is_available?: boolean
-    price_adjustment?: number
+    is_active?: boolean
+    price?: number
   },
 ): Promise<{
   success: boolean
@@ -528,8 +531,8 @@ export async function updateLocationAddon(
         .insert({
           location_id: locationId,
           addon_id: addonId,
-          is_available: updates.is_available ?? false,
-          price_adjustment: updates.price_adjustment ?? 0,
+          is_active: updates.is_active ?? false,
+          price: updates.price ?? 0,
         })
         .select(`
           *,
@@ -578,8 +581,8 @@ export async function copyTreatmentsToLocation(
       const { error } = await supabaseAdmin.from("location_treatments").upsert({
         location_id: targetLocationId,
         treatment_id: treatment.treatment_id,
-        is_available: treatment.is_available,
-        price_adjustment: treatment.price_adjustment,
+        is_active: treatment.is_active,
+        price: treatment.price,
       })
 
       if (error) {
@@ -593,8 +596,8 @@ export async function copyTreatmentsToLocation(
       const { error } = await supabaseAdmin.from("location_addons").upsert({
         location_id: targetLocationId,
         addon_id: addon.addon_id,
-        is_available: addon.is_available,
-        price_adjustment: addon.price_adjustment,
+        is_active: addon.is_active,
+        price: addon.price,
       })
 
       if (error) {
@@ -719,7 +722,7 @@ export async function getAllUsersWithAssignments(): Promise<{
         is_active,
         user_location_assignments(
           location_id,
-          assigned_at,
+          created_at,
           locations(name)
         )
       `)
@@ -763,7 +766,7 @@ export async function getLocationStaff(locationId: string): Promise<{
       .select(`
         id,
         user_id,
-        assigned_at,
+        created_at,
         user_profiles!inner(
           email,
           first_name,
@@ -787,7 +790,7 @@ export async function getLocationStaff(locationId: string): Promise<{
       last_name: assignment.user_profiles?.last_name || "",
       role: assignment.user_profiles?.role || "",
       is_active: assignment.user_profiles?.is_active ?? true,
-      assigned_at: assignment.assigned_at,
+      assigned_at: assignment.created_at,
     }))
 
     return { success: true, staff }

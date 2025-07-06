@@ -1,73 +1,48 @@
--- Create sample locations for testing
--- This script will insert test location data
+-- Create Sample JSO Spa Locations
+-- This script will insert sample location data for testing
 
--- First, let's check if the locations table exists and see its structure
-DO $$
-BEGIN
-    -- Check if locations table exists
-    IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'locations') THEN
-        RAISE NOTICE 'locations table exists';
-    ELSE
-        RAISE NOTICE 'locations table does not exist - creating it';
-        
-        -- Create locations table if it doesn't exist
-        CREATE TABLE locations (
-            id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-            name VARCHAR(255) NOT NULL,
-            slug VARCHAR(255) UNIQUE NOT NULL,
-            address TEXT NOT NULL,
-            city VARCHAR(100) NOT NULL,
-            state VARCHAR(50) NOT NULL,
-            zip_code VARCHAR(20) NOT NULL,
-            phone VARCHAR(20),
-            email VARCHAR(255),
-            is_active BOOLEAN DEFAULT true,
-            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-            updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-        );
-        
-        -- Create index on slug for faster lookups
-        CREATE INDEX idx_locations_slug ON locations(slug);
-        CREATE INDEX idx_locations_active ON locations(is_active);
-    END IF;
-END $$;
+-- Insert sample locations only if the table is empty
+INSERT INTO locations (name, slug, address, city, state, zip_code, phone, email, website, description, is_active)
+SELECT * FROM (VALUES
+    ('JSO Spa Downtown', 'jso-spa-downtown', '123 Main Street', 'Jacksonville', 'FL', '32202', '(904) 555-0101', 'downtown@jsospa.com', 'https://jsospa.com/downtown', 'Our flagship location in the heart of downtown Jacksonville', true),
+    ('JSO Spa Beaches', 'jso-spa-beaches', '456 Ocean Boulevard', 'Jacksonville Beach', 'FL', '32250', '(904) 555-0102', 'beaches@jsospa.com', 'https://jsospa.com/beaches', 'Relaxing spa treatments with ocean views', true),
+    ('JSO Spa Southside', 'jso-spa-southside', '789 Southside Drive', 'Jacksonville', 'FL', '32207', '(904) 555-0103', 'southside@jsospa.com', 'https://jsospa.com/southside', 'Modern spa facility in the Southside district', true),
+    ('JSO Spa Riverside', 'jso-spa-riverside', '321 Park Street', 'Jacksonville', 'FL', '32204', '(904) 555-0104', 'riverside@jsospa.com', 'https://jsospa.com/riverside', 'Historic charm meets modern wellness', true),
+    ('JSO Spa Mandarin', 'jso-spa-mandarin', '654 San Jose Boulevard', 'Jacksonville', 'FL', '32223', '(904) 555-0105', 'mandarin@jsospa.com', 'https://jsospa.com/mandarin', 'Tranquil spa in the Mandarin area', true),
+    ('JSO Spa Orange Park', 'jso-spa-orange-park', '987 Kingsley Avenue', 'Orange Park', 'FL', '32073', '(904) 555-0106', 'orangepark@jsospa.com', 'https://jsospa.com/orange-park', 'Serving the Orange Park community', true),
+    ('JSO Spa Ponte Vedra', 'jso-spa-ponte-vedra', '147 A1A North', 'Ponte Vedra Beach', 'FL', '32082', '(904) 555-0107', 'pontevedra@jsospa.com', 'https://jsospa.com/ponte-vedra', 'Luxury spa experience in Ponte Vedra', true),
+    ('JSO Spa Fleming Island', 'jso-spa-fleming-island', '258 Town Center Parkway', 'Fleming Island', 'FL', '32003', '(904) 555-0108', 'flemingisland@jsospa.com', 'https://jsospa.com/fleming-island', 'Full-service spa in Fleming Island', true)
+) AS sample_data(name, slug, address, city, state, zip_code, phone, email, website, description, is_active)
+WHERE NOT EXISTS (SELECT 1 FROM locations LIMIT 1);
 
--- Clear existing sample data (optional - comment out if you want to keep existing data)
-DELETE FROM locations WHERE name LIKE '%Sample%' OR name LIKE '%Test%';
-
--- Insert sample locations
-INSERT INTO locations (name, slug, address, city, state, zip_code, phone, email, is_active) VALUES
-('JSO Spa Downtown Phoenix', 'jso-spa-downtown-phoenix', '123 Central Ave', 'Phoenix', 'AZ', '85004', '(602) 555-0101', 'downtown@jsospa.com', true),
-('JSO Spa Scottsdale', 'jso-spa-scottsdale', '456 Fashion Square Dr', 'Scottsdale', 'AZ', '85251', '(480) 555-0102', 'scottsdale@jsospa.com', true),
-('JSO Spa Tempe', 'jso-spa-tempe', '789 Mill Ave', 'Tempe', 'AZ', '85281', '(480) 555-0103', 'tempe@jsospa.com', true),
-('JSO Spa Chandler', 'jso-spa-chandler', '321 Chandler Blvd', 'Chandler', 'AZ', '85225', '(480) 555-0104', 'chandler@jsospa.com', true),
-('JSO Spa Glendale', 'jso-spa-glendale', '654 Westgate Dr', 'Glendale', 'AZ', '85305', '(623) 555-0105', 'glendale@jsospa.com', true);
-
--- Verify the data was inserted
+-- Show results
 DO $$
 DECLARE
     location_count INTEGER;
+    active_count INTEGER;
 BEGIN
     SELECT COUNT(*) INTO location_count FROM locations;
-    RAISE NOTICE 'Total locations in database: %', location_count;
+    SELECT COUNT(*) INTO active_count FROM locations WHERE is_active = true;
     
-    -- Show sample of inserted data
-    FOR location_record IN 
-        SELECT name, city, state, is_active 
-        FROM locations 
-        ORDER BY name 
-        LIMIT 5
-    LOOP
-        RAISE NOTICE 'Location: % - %, % (Active: %)', 
-            location_record.name, 
-            location_record.city, 
-            location_record.state, 
-            location_record.is_active;
-    END LOOP;
+    RAISE NOTICE '📊 SAMPLE DATA RESULTS:';
+    RAISE NOTICE '   📍 Total locations: %', location_count;
+    RAISE NOTICE '   ✅ Active locations: %', active_count;
+    
+    IF location_count > 0 THEN
+        RAISE NOTICE '   ✅ Sample data created successfully!';
+        RAISE NOTICE '   🔄 You can now refresh your locations page';
+    ELSE
+        RAISE NOTICE '   ⚠️  No data was inserted - table may already have data';
+    END IF;
 END $$;
 
--- Grant necessary permissions (adjust as needed for your setup)
--- GRANT SELECT, INSERT, UPDATE, DELETE ON locations TO anon;
--- GRANT SELECT, INSERT, UPDATE, DELETE ON locations TO authenticated;
-
-RAISE NOTICE 'Sample locations created successfully!';
+-- Show the created locations
+SELECT 
+    'Created Locations:' as info_type,
+    name,
+    slug,
+    city,
+    state,
+    is_active
+FROM locations 
+ORDER BY name;
