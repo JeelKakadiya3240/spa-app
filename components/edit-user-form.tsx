@@ -13,27 +13,33 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { UserCog, Loader2, CheckCircle } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
-import { updateUser, type UserProfile } from "@/lib/user"
+import { updateUser, type UserProfile, type UserRole } from "@/lib/user"
 
 interface EditUserFormProps {
   user: UserProfile
-  onUserUpdated?: () => void
-  onCancel?: () => void
+  locations?: any[]
+  onSuccess?: () => void
 }
 
 interface UserFormData {
-  email: string
-  full_name: string
-  role: "admin" | "staff" | "user"
+  first_name: string
+  last_name: string
+  role: UserRole
   is_active: boolean
+  location_ids: string[]
+  current_location_id: string | null
+  view_all_locations: boolean
 }
 
-export function EditUserForm({ user, onUserUpdated, onCancel }: EditUserFormProps) {
+export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormProps) {
   const [formData, setFormData] = useState<UserFormData>({
-    email: "",
-    full_name: "",
-    role: "staff",
+    first_name: "",
+    last_name: "",
+    role: "consultant",
     is_active: true,
+    location_ids: [],
+    current_location_id: null,
+    view_all_locations: false,
   })
   const [saving, setSaving] = useState(false)
 
@@ -41,10 +47,13 @@ export function EditUserForm({ user, onUserUpdated, onCancel }: EditUserFormProp
   useEffect(() => {
     if (user) {
       setFormData({
-        email: user.email,
-        full_name: user.full_name,
-        role: user.role as "admin" | "staff" | "user",
+        first_name: user.first_name,
+        last_name: user.last_name,
+        role: user.role,
         is_active: user.is_active,
+        location_ids: user.location_ids || [],
+        current_location_id: user.current_location_id,
+        view_all_locations: user.view_all_locations,
       })
     }
   }, [user])
@@ -53,24 +62,29 @@ export function EditUserForm({ user, onUserUpdated, onCancel }: EditUserFormProp
     setFormData((prev) => ({ ...prev, ...updates }))
   }
 
+  const handleLocationToggle = (locationId: string, checked: boolean) => {
+    if (checked) {
+      updateFormData({
+        location_ids: [...formData.location_ids, locationId],
+        current_location_id: formData.current_location_id || locationId,
+      })
+    } else {
+      const newLocationIds = formData.location_ids.filter((id) => id !== locationId)
+      updateFormData({
+        location_ids: newLocationIds,
+        current_location_id:
+          formData.current_location_id === locationId ? newLocationIds[0] || null : formData.current_location_id,
+      })
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!formData.email.trim() || !formData.full_name.trim()) {
+    if (!formData.first_name.trim() || !formData.last_name.trim()) {
       toast({
         title: "Validation Error",
         description: "Please fill in all required fields",
-        variant: "destructive",
-      })
-      return
-    }
-
-    // Basic email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(formData.email)) {
-      toast({
-        title: "Validation Error",
-        description: "Please enter a valid email address",
         variant: "destructive",
       })
       return
@@ -80,14 +94,18 @@ export function EditUserForm({ user, onUserUpdated, onCancel }: EditUserFormProp
       setSaving(true)
       console.log("👤 Updating user:", formData)
 
-      await updateUser(user.id, formData)
+      const result = await updateUser(user.id, formData)
+
+      if (!result.success) {
+        throw new Error(result.error || "Failed to update user")
+      }
 
       toast({
         title: "User Updated",
-        description: `${formData.full_name} has been updated successfully`,
+        description: `${formData.first_name} ${formData.last_name} has been updated successfully`,
       })
 
-      onUserUpdated?.()
+      onSuccess?.()
     } catch (error) {
       console.error("❌ Error updating user:", error)
       toast({
@@ -100,71 +118,115 @@ export function EditUserForm({ user, onUserUpdated, onCancel }: EditUserFormProp
     }
   }
 
+  const getRoleDescription = (role: UserRole) => {
+    switch (role) {
+      case "admin":
+        return "Full system access, can manage all locations and users"
+      case "office":
+        return "Office staff with administrative access to assigned locations"
+      case "aesthetician":
+        return "Treatment provider with access to client and appointment management"
+      case "consultant":
+        return "Sales consultant with client interaction and booking capabilities"
+      default:
+        return ""
+    }
+  }
+
   return (
     <div className="h-full flex flex-col">
-      <div className="flex-shrink-0 p-6 border-b">
+      <div className="flex-shrink-0 p-4 sm:p-6 border-b">
         <div className="flex items-center gap-2">
           <UserCog className="h-5 w-5" />
-          <h2 className="text-xl font-semibold">Edit User</h2>
+          <h2 className="text-lg sm:text-xl font-semibold">Edit User</h2>
         </div>
-        <p className="text-sm text-muted-foreground mt-1">Update the details for {user.full_name}</p>
+        <p className="text-sm text-muted-foreground mt-1">
+          Update the details for {user.first_name} {user.last_name}
+        </p>
       </div>
 
       <ScrollArea className="flex-1">
-        <form onSubmit={handleSubmit} className="p-6">
-          <div className="space-y-6">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6">
+          <div className="space-y-4 sm:space-y-6">
             <Card>
-              <CardHeader>
-                <CardTitle>User Information</CardTitle>
-                <CardDescription>Update the basic details for this user</CardDescription>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base sm:text-lg">User Information</CardTitle>
+                <CardDescription className="text-sm">Update the basic details for this user</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="full_name">Full Name *</Label>
-                  <Input
-                    id="full_name"
-                    value={formData.full_name}
-                    onChange={(e) => updateFormData({ full_name: e.target.value })}
-                    placeholder="John Doe"
-                    required
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="first_name">First Name *</Label>
+                    <Input
+                      id="first_name"
+                      value={formData.first_name}
+                      onChange={(e) => updateFormData({ first_name: e.target.value })}
+                      placeholder="John"
+                      required
+                      className="w-full"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="last_name">Last Name *</Label>
+                    <Input
+                      id="last_name"
+                      value={formData.last_name}
+                      onChange={(e) => updateFormData({ last_name: e.target.value })}
+                      placeholder="Doe"
+                      required
+                      className="w-full"
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="email">Email Address *</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    value={formData.email}
-                    onChange={(e) => updateFormData({ email: e.target.value })}
-                    placeholder="john@example.com"
-                    required
-                  />
+                  <Label htmlFor="email">Email Address</Label>
+                  <Input id="email" type="email" value={user.email} disabled className="w-full bg-gray-50" />
+                  <p className="text-xs text-muted-foreground">Email cannot be changed after account creation</p>
                 </div>
               </CardContent>
             </Card>
 
             <Card>
-              <CardHeader>
-                <CardTitle>Role & Permissions</CardTitle>
-                <CardDescription>Update the user's role and access level</CardDescription>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base sm:text-lg">Role & Permissions</CardTitle>
+                <CardDescription className="text-sm">Update the user's role and access level</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="role">Role</Label>
-                  <Select
-                    value={formData.role}
-                    onValueChange={(value: "admin" | "staff" | "user") => updateFormData({ role: value })}
-                  >
-                    <SelectTrigger>
+                  <Label htmlFor="role">Role *</Label>
+                  <Select value={formData.role} onValueChange={(value: UserRole) => updateFormData({ role: value })}>
+                    <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="admin">Admin - Full system access</SelectItem>
-                      <SelectItem value="staff">Staff - Location-specific access</SelectItem>
-                      <SelectItem value="user">User - Limited access</SelectItem>
+                      <SelectItem value="admin">
+                        <div className="flex flex-col items-start">
+                          <span className="font-medium">Admin</span>
+                          <span className="text-xs text-muted-foreground">Full system access</span>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="office">
+                        <div className="flex flex-col items-start">
+                          <span className="font-medium">Office Staff</span>
+                          <span className="text-xs text-muted-foreground">Administrative access</span>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="aesthetician">
+                        <div className="flex flex-col items-start">
+                          <span className="font-medium">Aesthetician</span>
+                          <span className="text-xs text-muted-foreground">Treatment provider</span>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="consultant">
+                        <div className="flex flex-col items-start">
+                          <span className="font-medium">Consultant</span>
+                          <span className="text-xs text-muted-foreground">Sales and booking</span>
+                        </div>
+                      </SelectItem>
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-muted-foreground">{getRoleDescription(formData.role)}</p>
                 </div>
 
                 <div className="flex items-center space-x-2">
@@ -173,16 +235,82 @@ export function EditUserForm({ user, onUserUpdated, onCancel }: EditUserFormProp
                     checked={formData.is_active}
                     onCheckedChange={(checked) => updateFormData({ is_active: checked })}
                   />
-                  <Label htmlFor="active">User is active</Label>
+                  <Label htmlFor="active" className="text-sm">
+                    User is active
+                  </Label>
                 </div>
-                <p className="text-sm text-muted-foreground">Active users can log in and access the system</p>
+                <p className="text-xs text-muted-foreground">Active users can log in and access the system</p>
+
+                {formData.role === "admin" && (
+                  <div className="flex items-center space-x-2">
+                    <Switch
+                      id="view_all_locations"
+                      checked={formData.view_all_locations}
+                      onCheckedChange={(checked) => updateFormData({ view_all_locations: checked })}
+                    />
+                    <Label htmlFor="view_all_locations" className="text-sm">
+                      Access to all locations
+                    </Label>
+                  </div>
+                )}
               </CardContent>
             </Card>
 
+            {formData.role !== "admin" && !formData.view_all_locations && locations.length > 0 && (
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base sm:text-lg">Location Access</CardTitle>
+                  <CardDescription className="text-sm">Select which locations this user can access</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-3">
+                    {locations.map((location) => (
+                      <div key={location.id} className="flex items-center space-x-2">
+                        <Switch
+                          id={`location-${location.id}`}
+                          checked={formData.location_ids.includes(location.id)}
+                          onCheckedChange={(checked) => handleLocationToggle(location.id, checked)}
+                        />
+                        <Label htmlFor={`location-${location.id}`} className="text-sm flex-1">
+                          {location.name}
+                        </Label>
+                      </div>
+                    ))}
+                  </div>
+
+                  {formData.location_ids.length > 1 && (
+                    <div className="space-y-2">
+                      <Label htmlFor="current_location">Default Location</Label>
+                      <Select
+                        value={formData.current_location_id || ""}
+                        onValueChange={(value) => updateFormData({ current_location_id: value || null })}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select default location" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {locations
+                            .filter((loc) => formData.location_ids.includes(loc.id))
+                            .map((location) => (
+                              <SelectItem key={location.id} value={location.id}>
+                                {location.name}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        The location the user will see by default when they log in
+                      </p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
             <Card>
-              <CardHeader>
-                <CardTitle>Account Information</CardTitle>
-                <CardDescription>Current account status and details</CardDescription>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base sm:text-lg">Account Information</CardTitle>
+                <CardDescription className="text-sm">Current account status and details</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
@@ -206,21 +334,29 @@ export function EditUserForm({ user, onUserUpdated, onCancel }: EditUserFormProp
       </ScrollArea>
 
       <Separator />
-      <div className="flex-shrink-0 p-6">
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" onClick={onCancel} disabled={saving}>
+      <div className="flex-shrink-0 p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row justify-end gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onSuccess?.()}
+            disabled={saving}
+            className="w-full sm:w-auto"
+          >
             Cancel
           </Button>
-          <Button onClick={handleSubmit} disabled={saving}>
+          <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto">
             {saving ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Updating...
+                <span className="hidden sm:inline">Updating...</span>
+                <span className="sm:hidden">Updating...</span>
               </>
             ) : (
               <>
                 <CheckCircle className="h-4 w-4 mr-2" />
-                Update User
+                <span className="hidden sm:inline">Update User</span>
+                <span className="sm:hidden">Update</span>
               </>
             )}
           </Button>

@@ -324,7 +324,7 @@ export default function TreatmentsPage() {
   if (loading) {
     return (
       <DashboardLayout currentPath="/treatments">
-        <div className="container mx-auto p-6">
+        <div className="container mx-auto p-4 sm:p-6">
           <div className="flex items-center justify-center h-64">
             <div className="text-lg">Loading treatments...</div>
           </div>
@@ -335,64 +335,84 @@ export default function TreatmentsPage() {
 
   return (
     <DashboardLayout currentPath="/treatments">
-      <div className="container mx-auto p-6 space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold">Treatments Management</h1>
-            <p className="text-muted-foreground">Manage your spa treatments, add-ons, and categories</p>
+      <div className="container mx-auto p-4 sm:p-6 space-y-4 sm:space-y-6">
+        {/* Header - Responsive */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-2xl sm:text-3xl font-bold">Treatments Management</h1>
+            <p className="text-sm sm:text-base text-muted-foreground">
+              Manage your spa treatments, add-ons, and categories
+            </p>
           </div>
         </div>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="treatments">Treatments</TabsTrigger>
-            <TabsTrigger value="addons">Add-ons</TabsTrigger>
-            <TabsTrigger value="categories">Categories</TabsTrigger>
+        {/* Tabs - Responsive */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 sm:space-y-6">
+          <TabsList className="grid w-full grid-cols-3 h-auto">
+            <TabsTrigger value="treatments" className="text-xs sm:text-sm px-2 sm:px-4 py-2">
+              Treatments
+            </TabsTrigger>
+            <TabsTrigger value="addons" className="text-xs sm:text-sm px-2 sm:px-4 py-2">
+              Add-ons
+            </TabsTrigger>
+            <TabsTrigger value="categories" className="text-xs sm:text-sm px-2 sm:px-4 py-2">
+              Categories
+            </TabsTrigger>
           </TabsList>
 
           {/* Treatments Tab */}
-          <TabsContent value="treatments" className="space-y-6">
+          <TabsContent value="treatments" className="space-y-4 sm:space-y-6">
             <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle>Treatments</CardTitle>
-                    <CardDescription>Manage your spa treatments and their consent requirements</CardDescription>
+              <CardHeader className="p-4 sm:p-6">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1">
+                    <CardTitle className="text-lg sm:text-xl">Treatments</CardTitle>
+                    <CardDescription className="text-sm">
+                      Manage your spa treatments and their consent requirements
+                    </CardDescription>
                   </div>
                   <Dialog open={showTreatmentDialog} onOpenChange={setShowTreatmentDialog}>
                     <DialogTrigger asChild>
-                      <Button onClick={openNewTreatmentDialog}>
+                      <Button onClick={openNewTreatmentDialog} className="w-full sm:w-auto">
                         <Plus className="h-4 w-4 mr-2" />
-                        Add Treatment
+                        <span className="hidden sm:inline">Add Treatment</span>
+                        <span className="sm:hidden">Add</span>
                       </Button>
                     </DialogTrigger>
-                    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                    <DialogContent className="w-[95vw] max-w-2xl max-h-[90vh] overflow-y-auto mx-auto">
                       <DialogHeader>
-                        <DialogTitle>{editingTreatment ? "Edit Treatment" : "Add New Treatment"}</DialogTitle>
-                        <DialogDescription>
+                        <DialogTitle className="text-lg sm:text-xl">
+                          {editingTreatment ? "Edit Treatment" : "Add New Treatment"}
+                        </DialogTitle>
+                        <DialogDescription className="text-sm">
                           {editingTreatment ? "Update treatment details" : "Create a new treatment for your spa"}
                         </DialogDescription>
                       </DialogHeader>
                       <div className="grid gap-4 py-4">
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div className="space-y-2">
-                            <Label htmlFor="name">Name</Label>
+                            <Label htmlFor="name" className="text-sm font-medium">
+                              Name
+                            </Label>
                             <Input
                               id="name"
                               value={treatmentForm.name}
                               onChange={(e) => setTreatmentForm({ ...treatmentForm, name: e.target.value })}
                               placeholder="Treatment name"
+                              className="w-full"
                             />
                           </div>
                           <div className="space-y-2">
-                            <Label htmlFor="category">Category</Label>
+                            <Label htmlFor="category" className="text-sm font-medium">
+                              Category
+                            </Label>
                             <Select
                               value={treatmentForm.treatment_categories}
                               onValueChange={(value) =>
                                 setTreatmentForm({ ...treatmentForm, treatment_categories: value })
                               }
                             >
-                              <SelectTrigger>
+                              <SelectTrigger className="w-full">
                                 <SelectValue placeholder="Select category" />
                               </SelectTrigger>
                               <SelectContent>
@@ -406,18 +426,23 @@ export default function TreatmentsPage() {
                           </div>
                         </div>
                         <div className="space-y-2">
-                          <Label htmlFor="description">Description</Label>
+                          <Label htmlFor="description" className="text-sm font-medium">
+                            Description
+                          </Label>
                           <Textarea
                             id="description"
                             value={treatmentForm.description}
                             onChange={(e) => setTreatmentForm({ ...treatmentForm, description: e.target.value })}
                             placeholder="Treatment description"
                             rows={3}
+                            className="w-full resize-none"
                           />
                         </div>
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div className="space-y-2">
-                            <Label htmlFor="duration">Duration (minutes)</Label>
+                            <Label htmlFor="duration" className="text-sm font-medium">
+                              Duration (minutes)
+                            </Label>
                             <Input
                               id="duration"
                               type="number"
@@ -426,10 +451,13 @@ export default function TreatmentsPage() {
                                 setTreatmentForm({ ...treatmentForm, duration: Number.parseInt(e.target.value) || 0 })
                               }
                               min="1"
+                              className="w-full"
                             />
                           </div>
                           <div className="space-y-2">
-                            <Label htmlFor="price">Price ($)</Label>
+                            <Label htmlFor="price" className="text-sm font-medium">
+                              Price ($)
+                            </Label>
                             <Input
                               id="price"
                               type="number"
@@ -442,6 +470,7 @@ export default function TreatmentsPage() {
                                 })
                               }
                               min="0"
+                              className="w-full"
                             />
                           </div>
                         </div>
@@ -451,7 +480,9 @@ export default function TreatmentsPage() {
                             checked={treatmentForm.is_active}
                             onCheckedChange={(checked) => setTreatmentForm({ ...treatmentForm, is_active: checked })}
                           />
-                          <Label htmlFor="is_active">Active</Label>
+                          <Label htmlFor="is_active" className="text-sm font-medium">
+                            Active
+                          </Label>
                         </div>
                         <div className="space-y-4 border-t pt-4">
                           <div className="flex items-center space-x-2">
@@ -462,27 +493,36 @@ export default function TreatmentsPage() {
                                 setTreatmentForm({ ...treatmentForm, consent_required: checked })
                               }
                             />
-                            <Label htmlFor="consent_required">Requires Special Consent</Label>
+                            <Label htmlFor="consent_required" className="text-sm font-medium">
+                              Requires Special Consent
+                            </Label>
                           </div>
                           {treatmentForm.consent_required && (
                             <div className="space-y-2">
-                              <Label htmlFor="consent_text">Consent Text</Label>
+                              <Label htmlFor="consent_text" className="text-sm font-medium">
+                                Consent Text
+                              </Label>
                               <Textarea
                                 id="consent_text"
                                 value={treatmentForm.consent_text}
                                 onChange={(e) => setTreatmentForm({ ...treatmentForm, consent_text: e.target.value })}
                                 placeholder="Enter the consent text that clients will need to agree to..."
                                 rows={4}
+                                className="w-full resize-none"
                               />
                             </div>
                           )}
                         </div>
                       </div>
-                      <div className="flex justify-end space-x-2">
-                        <Button variant="outline" onClick={() => setShowTreatmentDialog(false)}>
+                      <div className="flex flex-col sm:flex-row justify-end space-y-2 sm:space-y-0 sm:space-x-2">
+                        <Button
+                          variant="outline"
+                          onClick={() => setShowTreatmentDialog(false)}
+                          className="w-full sm:w-auto"
+                        >
                           Cancel
                         </Button>
-                        <Button onClick={handleSaveTreatment}>
+                        <Button onClick={handleSaveTreatment} className="w-full sm:w-auto">
                           {editingTreatment ? "Update" : "Create"} Treatment
                         </Button>
                       </div>
@@ -490,7 +530,7 @@ export default function TreatmentsPage() {
                   </Dialog>
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="p-4 sm:p-6 pt-0">
                 <TreatmentsTable
                   treatments={treatments}
                   onEdit={handleEditTreatment}
@@ -503,51 +543,64 @@ export default function TreatmentsPage() {
           </TabsContent>
 
           {/* Add-ons Tab */}
-          <TabsContent value="addons" className="space-y-6">
+          <TabsContent value="addons" className="space-y-4 sm:space-y-6">
             <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle>Treatment Add-ons</CardTitle>
-                    <CardDescription>Manage add-on services and their consent requirements</CardDescription>
+              <CardHeader className="p-4 sm:p-6">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1">
+                    <CardTitle className="text-lg sm:text-xl">Treatment Add-ons</CardTitle>
+                    <CardDescription className="text-sm">
+                      Manage add-on services and their consent requirements
+                    </CardDescription>
                   </div>
                   <Dialog open={showAddonDialog} onOpenChange={setShowAddonDialog}>
                     <DialogTrigger asChild>
-                      <Button onClick={openNewAddonDialog}>
+                      <Button onClick={openNewAddonDialog} className="w-full sm:w-auto">
                         <Plus className="h-4 w-4 mr-2" />
-                        Add Add-on
+                        <span className="hidden sm:inline">Add Add-on</span>
+                        <span className="sm:hidden">Add</span>
                       </Button>
                     </DialogTrigger>
-                    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                    <DialogContent className="w-[95vw] max-w-2xl max-h-[90vh] overflow-y-auto mx-auto">
                       <DialogHeader>
-                        <DialogTitle>{editingAddon ? "Edit Add-on" : "Add New Add-on"}</DialogTitle>
-                        <DialogDescription>
+                        <DialogTitle className="text-lg sm:text-xl">
+                          {editingAddon ? "Edit Add-on" : "Add New Add-on"}
+                        </DialogTitle>
+                        <DialogDescription className="text-sm">
                           {editingAddon ? "Update add-on details" : "Create a new add-on service"}
                         </DialogDescription>
                       </DialogHeader>
                       <div className="grid gap-4 py-4">
                         <div className="space-y-2">
-                          <Label htmlFor="addon_name">Name</Label>
+                          <Label htmlFor="addon_name" className="text-sm font-medium">
+                            Name
+                          </Label>
                           <Input
                             id="addon_name"
                             value={addonForm.name}
                             onChange={(e) => setAddonForm({ ...addonForm, name: e.target.value })}
                             placeholder="Add-on name"
+                            className="w-full"
                           />
                         </div>
                         <div className="space-y-2">
-                          <Label htmlFor="addon_description">Description</Label>
+                          <Label htmlFor="addon_description" className="text-sm font-medium">
+                            Description
+                          </Label>
                           <Textarea
                             id="addon_description"
                             value={addonForm.description}
                             onChange={(e) => setAddonForm({ ...addonForm, description: e.target.value })}
                             placeholder="Add-on description"
                             rows={3}
+                            className="w-full resize-none"
                           />
                         </div>
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div className="space-y-2">
-                            <Label htmlFor="addon_duration">Duration (minutes)</Label>
+                            <Label htmlFor="addon_duration" className="text-sm font-medium">
+                              Duration (minutes)
+                            </Label>
                             <Input
                               id="addon_duration"
                               type="number"
@@ -556,10 +609,13 @@ export default function TreatmentsPage() {
                                 setAddonForm({ ...addonForm, duration: Number.parseInt(e.target.value) || 0 })
                               }
                               min="1"
+                              className="w-full"
                             />
                           </div>
                           <div className="space-y-2">
-                            <Label htmlFor="addon_price">Price ($)</Label>
+                            <Label htmlFor="addon_price" className="text-sm font-medium">
+                              Price ($)
+                            </Label>
                             <Input
                               id="addon_price"
                               type="number"
@@ -569,6 +625,7 @@ export default function TreatmentsPage() {
                                 setAddonForm({ ...addonForm, base_price: Number.parseFloat(e.target.value) || 0 })
                               }
                               min="0"
+                              className="w-full"
                             />
                           </div>
                         </div>
@@ -578,7 +635,9 @@ export default function TreatmentsPage() {
                             checked={addonForm.is_active}
                             onCheckedChange={(checked) => setAddonForm({ ...addonForm, is_active: checked })}
                           />
-                          <Label htmlFor="addon_is_active">Active</Label>
+                          <Label htmlFor="addon_is_active" className="text-sm font-medium">
+                            Active
+                          </Label>
                         </div>
                         <div className="space-y-4 border-t pt-4">
                           <div className="flex items-center space-x-2">
@@ -587,33 +646,44 @@ export default function TreatmentsPage() {
                               checked={addonForm.consent_required}
                               onCheckedChange={(checked) => setAddonForm({ ...addonForm, consent_required: checked })}
                             />
-                            <Label htmlFor="addon_consent_required">Requires Special Consent</Label>
+                            <Label htmlFor="addon_consent_required" className="text-sm font-medium">
+                              Requires Special Consent
+                            </Label>
                           </div>
                           {addonForm.consent_required && (
                             <div className="space-y-2">
-                              <Label htmlFor="addon_consent_text">Consent Text</Label>
+                              <Label htmlFor="addon_consent_text" className="text-sm font-medium">
+                                Consent Text
+                              </Label>
                               <Textarea
                                 id="addon_consent_text"
                                 value={addonForm.consent_text}
                                 onChange={(e) => setAddonForm({ ...addonForm, consent_text: e.target.value })}
                                 placeholder="Enter the consent text that clients will need to agree to..."
                                 rows={4}
+                                className="w-full resize-none"
                               />
                             </div>
                           )}
                         </div>
                       </div>
-                      <div className="flex justify-end space-x-2">
-                        <Button variant="outline" onClick={() => setShowAddonDialog(false)}>
+                      <div className="flex flex-col sm:flex-row justify-end space-y-2 sm:space-y-0 sm:space-x-2">
+                        <Button
+                          variant="outline"
+                          onClick={() => setShowAddonDialog(false)}
+                          className="w-full sm:w-auto"
+                        >
                           Cancel
                         </Button>
-                        <Button onClick={handleSaveAddon}>{editingAddon ? "Update" : "Create"} Add-on</Button>
+                        <Button onClick={handleSaveAddon} className="w-full sm:w-auto">
+                          {editingAddon ? "Update" : "Create"} Add-on
+                        </Button>
                       </div>
                     </DialogContent>
                   </Dialog>
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="p-4 sm:p-6 pt-0">
                 <TreatmentAddonManager
                   addons={addons}
                   onEdit={handleEditAddon}
@@ -625,7 +695,7 @@ export default function TreatmentsPage() {
           </TabsContent>
 
           {/* Categories Tab */}
-          <TabsContent value="categories" className="space-y-6">
+          <TabsContent value="categories" className="space-y-4 sm:space-y-6">
             <CategoryManagement />
           </TabsContent>
         </Tabs>
