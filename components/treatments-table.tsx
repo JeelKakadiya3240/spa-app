@@ -22,7 +22,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/hooks/use-toast"
-import { Plus, Edit2, Trash2, Clock, DollarSign, Search, CheckCircle, XCircle, Link } from "lucide-react"
+import { Plus, Edit2, Trash2, Clock, DollarSign, Search, CheckCircle, XCircle } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 
 interface Treatment {
@@ -105,8 +105,7 @@ export function TreatmentsTable() {
         .from("treatments")
         .select(`
           *,
-          category:treatment_categories(id, name, color),
-          addons:treatment_addons(id, name, description, base_price, duration)
+          category:treatment_categories(id, name, color)
         `)
         .order("name")
 
@@ -511,7 +510,6 @@ export function TreatmentsTable() {
                 <TableHead>Category</TableHead>
                 <TableHead>Price</TableHead>
                 <TableHead>Duration</TableHead>
-                <TableHead>Add-ons</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -554,18 +552,6 @@ export function TreatmentsTable() {
                       <Clock className="h-3 w-3" />
                       {treatment.duration} min
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    {treatment.addons && treatment.addons.length > 0 ? (
-                      <div className="flex items-center gap-1">
-                        <Link className="h-3 w-3" />
-                        <span className="text-sm">
-                          {treatment.addons.length} addon{treatment.addons.length !== 1 ? "s" : ""}
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground text-sm">No addons</span>
-                    )}
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
