@@ -264,6 +264,93 @@ export async function createUserProfile(userData: {
   }
 }
 
+// New createUser function for the missing export
+export async function createUser(userData: {
+  email: string
+  first_name: string
+  last_name: string
+  role: UserRole
+  location_id?: string
+  password?: string
+}): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+  try {
+    // First create the auth user if password is provided
+    if (userData.password) {
+      const { data: authUser, error: authError } = await supabase.auth.signUp({
+        email: userData.email,
+        password: userData.password,
+      })
+
+      if (authError) {
+        console.error("Error creating auth user:", authError)
+        return { success: false, error: authError.message }
+      }
+
+      if (!authUser.user) {
+        return { success: false, error: "Failed to create auth user" }
+      }
+
+      // Create the user profile with the auth user ID
+      const profileData = {
+        id: authUser.user.id,
+        email: userData.email,
+        first_name: userData.first_name,
+        last_name: userData.last_name,
+        role: userData.role,
+        location_id: userData.location_id,
+        is_active: true,
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("user_profiles")
+        .insert([profileData])
+        .select()
+        .single()
+
+      if (profileError) {
+        console.error("Error creating user profile:", profileError)
+        return { success: false, error: profileError.message }
+      }
+
+      return { success: true, user: profile }
+    } else {
+      // Just create the profile without auth user (for invitations)
+      return await createUserProfile(userData)
+    }
+  } catch (error) {
+    console.error("Error in createUser:", error)
+    return { success: false, error: "Failed to create user" }
+  }
+}
+
+// New updateUser function for the missing export
+export async function updateUser(
+  userId: string,
+  updates: Partial<UserProfile>,
+): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+  try {
+    const { data: profile, error } = await supabase
+      .from("user_profiles")
+      .update(updates)
+      .eq("id", userId)
+      .select(`
+        *,
+        location:locations(*)
+      `)
+      .single()
+
+    if (error) {
+      console.error("Error updating user:", error)
+      return { success: false, error: error.message }
+    }
+
+    return { success: true, user: profile }
+  } catch (error) {
+    console.error("Error in updateUser:", error)
+    return { success: false, error: "Failed to update user" }
+  }
+}
+
 // Hook for using user data in components
 export function useUser() {
   const [user, setUser] = useState<any>(null)

@@ -1,278 +1,232 @@
 "use client"
 
 import type React from "react"
+
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Switch } from "@/components/ui/switch"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
-import { MapPin, Phone, Mail, Clock, Building, AlertCircle, CheckCircle } from "lucide-react"
+import { MapPin, Loader2, CheckCircle } from "lucide-react"
+import { toast } from "@/hooks/use-toast"
 import { createLocation } from "@/lib/locations"
 
 interface CreateLocationFormProps {
-  onSuccess: () => void
+  onLocationCreated?: () => void
+  onCancel?: () => void
 }
 
-const timezones = [
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Los_Angeles",
-  "America/Phoenix",
-  "America/Anchorage",
-  "Pacific/Honolulu",
-]
+interface LocationFormData {
+  name: string
+  address: string
+  city: string
+  state: string
+  zip_code: string
+  phone: string
+  email: string
+  is_active: boolean
+}
 
-export function CreateLocationForm({ onSuccess }: CreateLocationFormProps) {
-  const [isLoading, setIsLoading] = useState(false)
-  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
-  const [formData, setFormData] = useState({
+export function CreateLocationForm({ onLocationCreated, onCancel }: CreateLocationFormProps) {
+  const [formData, setFormData] = useState<LocationFormData>({
     name: "",
-    timezone: "America/New_York",
     address: "",
     city: "",
     state: "",
-    zipCode: "",
+    zip_code: "",
     phone: "",
     email: "",
+    is_active: true,
   })
+  const [saving, setSaving] = useState(false)
+
+  const updateFormData = (updates: Partial<LocationFormData>) => {
+    setFormData((prev) => ({ ...prev, ...updates }))
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setIsLoading(true)
-    setMessage(null)
+
+    if (!formData.name.trim() || !formData.address.trim() || !formData.city.trim() || !formData.state.trim()) {
+      toast({
+        title: "Validation Error",
+        description: "Please fill in all required fields",
+        variant: "destructive",
+      })
+      return
+    }
 
     try {
-      const result = await createLocation(formData)
+      setSaving(true)
+      console.log("🏢 Creating location:", formData)
 
-      if (result.error) {
-        setMessage({ type: "error", text: result.error })
-        return
-      }
+      await createLocation(formData)
 
-      setMessage({ type: "success", text: "Location created successfully!" })
-      setTimeout(() => {
-        onSuccess()
-      }, 1000)
+      toast({
+        title: "Location Created",
+        description: `${formData.name} has been created successfully`,
+      })
+
+      onLocationCreated?.()
     } catch (error) {
-      setMessage({ type: "error", text: "An unexpected error occurred" })
+      console.error("❌ Error creating location:", error)
+      toast({
+        title: "Error Creating Location",
+        description: error instanceof Error ? error.message : "Failed to create location",
+        variant: "destructive",
+      })
     } finally {
-      setIsLoading(false)
+      setSaving(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      <div className="flex-1 p-4 overflow-y-auto">
-        <div className="w-full max-w-2xl mx-auto">
-          <Card className="border-0 shadow-lg bg-white">
-            <CardHeader className="space-y-1 pb-6 px-4 sm:px-6">
-              <CardTitle className="text-xl font-semibold flex items-center gap-2">
-                <Building className="h-5 w-5 text-blue-600" />
-                Create New Location
-              </CardTitle>
-              <p className="text-sm text-muted-foreground">Add a new location to your JSO Spa network</p>
-            </CardHeader>
-
-            <CardContent className="px-4 sm:px-6 pb-6">
-              <form onSubmit={handleSubmit} className="space-y-6">
-                {/* Basic Information */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Building className="h-4 w-4 text-gray-500" />
-                    <h3 className="text-sm font-medium text-gray-900">Basic Information</h3>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="name" className="text-sm font-medium">
-                        Location Name *
-                      </Label>
-                      <Input
-                        id="name"
-                        value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                        required
-                        disabled={isLoading}
-                        placeholder="JSO Spa Downtown"
-                        className="h-12 text-base"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="timezone" className="text-sm font-medium">
-                        Timezone
-                      </Label>
-                      <Select
-                        value={formData.timezone}
-                        onValueChange={(value) => setFormData({ ...formData, timezone: value })}
-                        disabled={isLoading}
-                      >
-                        <SelectTrigger className="h-12 text-base">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {timezones.map((tz) => (
-                            <SelectItem key={tz} value={tz}>
-                              {tz.replace("_", " ")}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                </div>
-
-                <Separator />
-
-                {/* Address Information */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <MapPin className="h-4 w-4 text-gray-500" />
-                    <h3 className="text-sm font-medium text-gray-900">Address Information</h3>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="address" className="text-sm font-medium">
-                        Street Address
-                      </Label>
-                      <div className="relative">
-                        <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                        <Input
-                          id="address"
-                          value={formData.address}
-                          onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                          disabled={isLoading}
-                          placeholder="123 Main Street"
-                          className="pl-10 h-12 text-base"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="city" className="text-sm font-medium">
-                          City
-                        </Label>
-                        <Input
-                          id="city"
-                          value={formData.city}
-                          onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                          disabled={isLoading}
-                          placeholder="Beverly Hills"
-                          className="h-12 text-base"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="state" className="text-sm font-medium">
-                          State
-                        </Label>
-                        <Input
-                          id="state"
-                          value={formData.state}
-                          onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                          disabled={isLoading}
-                          placeholder="CA"
-                          className="h-12 text-base"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="zipCode" className="text-sm font-medium">
-                          ZIP Code
-                        </Label>
-                        <Input
-                          id="zipCode"
-                          value={formData.zipCode}
-                          onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })}
-                          disabled={isLoading}
-                          placeholder="90210"
-                          className="h-12 text-base"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <Separator />
-
-                {/* Contact Information */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Phone className="h-4 w-4 text-gray-500" />
-                    <h3 className="text-sm font-medium text-gray-900">Contact Information</h3>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="phone" className="text-sm font-medium">
-                        Phone Number
-                      </Label>
-                      <div className="relative">
-                        <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                        <Input
-                          id="phone"
-                          type="tel"
-                          value={formData.phone}
-                          onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                          disabled={isLoading}
-                          placeholder="(555) 123-4567"
-                          className="pl-10 h-12 text-base"
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="email" className="text-sm font-medium">
-                        Email Address
-                      </Label>
-                      <div className="relative">
-                        <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                        <Input
-                          id="email"
-                          type="email"
-                          value={formData.email}
-                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                          disabled={isLoading}
-                          placeholder="location@jsospa.com"
-                          className="pl-10 h-12 text-base"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Message Display */}
-                {message && (
-                  <Alert variant={message.type === "error" ? "destructive" : "default"} className="mt-6">
-                    {message.type === "success" ? (
-                      <CheckCircle className="h-4 w-4" />
-                    ) : (
-                      <AlertCircle className="h-4 w-4" />
-                    )}
-                    <AlertDescription>{message.text}</AlertDescription>
-                  </Alert>
-                )}
-              </form>
-            </CardContent>
-          </Card>
+    <div className="h-full flex flex-col">
+      <div className="flex-shrink-0 p-6 border-b">
+        <div className="flex items-center gap-2">
+          <MapPin className="h-5 w-5" />
+          <h2 className="text-xl font-semibold">Create New Location</h2>
         </div>
+        <p className="text-sm text-muted-foreground mt-1">Add a new business location to your system</p>
       </div>
 
-      {/* Fixed Bottom Submit Button */}
-      <div className="flex-shrink-0 bg-white border-t p-4 safe-area-pb">
-        <div className="w-full max-w-2xl mx-auto">
-          <Button onClick={handleSubmit} className="w-full h-12 text-base font-medium" disabled={isLoading}>
-            {isLoading ? (
+      <ScrollArea className="flex-1">
+        <form onSubmit={handleSubmit} className="p-6">
+          <div className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Basic Information</CardTitle>
+                <CardDescription>Enter the basic details for the new location</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="name">Location Name *</Label>
+                    <Input
+                      id="name"
+                      value={formData.name}
+                      onChange={(e) => updateFormData({ name: e.target.value })}
+                      placeholder="e.g., Downtown Spa"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="phone">Phone Number</Label>
+                    <Input
+                      id="phone"
+                      type="tel"
+                      value={formData.phone}
+                      onChange={(e) => updateFormData({ phone: e.target.value })}
+                      placeholder="(555) 123-4567"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email Address</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => updateFormData({ email: e.target.value })}
+                    placeholder="location@example.com"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Address Information</CardTitle>
+                <CardDescription>Enter the physical address of the location</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="address">Street Address *</Label>
+                  <Input
+                    id="address"
+                    value={formData.address}
+                    onChange={(e) => updateFormData({ address: e.target.value })}
+                    placeholder="123 Main Street"
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="city">City *</Label>
+                    <Input
+                      id="city"
+                      value={formData.city}
+                      onChange={(e) => updateFormData({ city: e.target.value })}
+                      placeholder="New York"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="state">State *</Label>
+                    <Input
+                      id="state"
+                      value={formData.state}
+                      onChange={(e) => updateFormData({ state: e.target.value })}
+                      placeholder="NY"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="zip">ZIP Code</Label>
+                    <Input
+                      id="zip"
+                      value={formData.zip_code}
+                      onChange={(e) => updateFormData({ zip_code: e.target.value })}
+                      placeholder="10001"
+                    />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Settings</CardTitle>
+                <CardDescription>Configure the initial settings for this location</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="active"
+                    checked={formData.is_active}
+                    onCheckedChange={(checked) => updateFormData({ is_active: checked })}
+                  />
+                  <Label htmlFor="active">Location is active</Label>
+                </div>
+                <p className="text-sm text-muted-foreground mt-2">
+                  Active locations are available for appointments and staff assignments
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+        </form>
+      </ScrollArea>
+
+      <Separator />
+      <div className="flex-shrink-0 p-6">
+        <div className="flex justify-end gap-3">
+          <Button variant="outline" onClick={onCancel} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={handleSubmit} disabled={saving}>
+            {saving ? (
               <>
-                <Clock className="mr-2 h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                 Creating...
               </>
             ) : (
               <>
-                <Building className="mr-2 h-4 w-4" />
+                <CheckCircle className="h-4 w-4 mr-2" />
                 Create Location
               </>
             )}
