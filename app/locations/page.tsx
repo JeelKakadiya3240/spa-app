@@ -334,12 +334,17 @@ export default function LocationsPage() {
         )}
 
         {/* Location Management Dialog */}
-        <LocationManagementDialog
-          open={managementDialogOpen}
-          onOpenChange={setManagementDialogOpen}
-          locationId={selectedLocationId}
-          onLocationUpdated={handleLocationUpdated}
-        />
+        {selectedLocationId && (
+          <LocationManagementDialog
+            location={locations.find((loc) => loc.id === selectedLocationId) || null}
+            isOpen={managementDialogOpen}
+            onClose={() => {
+              setManagementDialogOpen(false)
+              setSelectedLocationId(null)
+            }}
+            onLocationUpdated={handleLocationUpdated}
+          />
+        )}
       </div>
     </DashboardLayout>
   )
