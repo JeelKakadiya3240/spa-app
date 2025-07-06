@@ -5,7 +5,9 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,14 +15,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import {
   LayoutDashboard,
   Users,
   Calendar,
+  UserCheck,
   Scissors,
   MapPin,
-  UserCheck,
   BarChart3,
   Settings,
   Menu,
@@ -36,57 +37,55 @@ interface SidebarProps {
     last_name: string
     full_name: string
     role: string
-    is_active: boolean
-    location_ids?: string[]
   }
   onLogout: () => void
 }
 
 const navigationItems = [
   {
-    name: "Dashboard",
+    title: "Dashboard",
     href: "/dashboard",
     icon: LayoutDashboard,
     roles: ["admin", "office", "aesthetician", "consultant"],
   },
   {
-    name: "Clients",
+    title: "Clients",
     href: "/clients",
-    icon: Users,
+    icon: UserCheck,
     roles: ["admin", "office", "aesthetician", "consultant"],
   },
   {
-    name: "Appointments",
+    title: "Appointments",
     href: "/appointments",
     icon: Calendar,
     roles: ["admin", "office", "aesthetician", "consultant"],
   },
   {
-    name: "Treatments",
+    title: "Treatments",
     href: "/treatments",
     icon: Scissors,
     roles: ["admin", "office", "aesthetician", "consultant"],
   },
   {
-    name: "Locations",
+    title: "Locations",
     href: "/locations",
     icon: MapPin,
     roles: ["admin", "office"],
   },
   {
-    name: "Users",
+    title: "Users",
     href: "/users",
-    icon: UserCheck,
+    icon: Users,
     roles: ["admin", "office"],
   },
   {
-    name: "Reports",
+    title: "Reports",
     href: "/reports",
     icon: BarChart3,
     roles: ["admin", "office"],
   },
   {
-    name: "Settings",
+    title: "Settings",
     href: "/settings",
     icon: Settings,
     roles: ["admin", "office"],
@@ -98,56 +97,65 @@ function SidebarContent({ profile, onLogout }: SidebarProps) {
 
   const filteredNavigation = navigationItems.filter((item) => item.roles.includes(profile.role))
 
-  const getInitials = (firstName: string, lastName: string) => {
-    return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase()
+  const getInitials = (name: string) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
   }
 
   return (
     <div className="flex h-full flex-col">
       {/* Logo */}
       <div className="flex h-16 items-center border-b px-6">
-        <Link href="/dashboard" className="flex items-center space-x-2">
-          <div className="h-8 w-8 rounded bg-primary flex items-center justify-center">
-            <span className="text-primary-foreground font-bold text-sm">JS</span>
+        <div className="flex items-center space-x-2">
+          <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center">
+            <span className="text-white font-bold text-sm">JSO</span>
           </div>
-          <span className="font-semibold">JSO Spa</span>
-        </Link>
+          <span className="font-semibold text-lg">JSO Spa</span>
+        </div>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-1 px-3 py-4">
-        {filteredNavigation.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
-          return (
-            <Link
-              key={item.name}
-              href={item.href}
-              className={cn(
-                "flex items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                isActive
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-              )}
-            >
-              <item.icon className="mr-3 h-4 w-4" />
-              {item.name}
-            </Link>
-          )
-        })}
-      </nav>
+      <ScrollArea className="flex-1 px-3 py-4">
+        <nav className="space-y-1">
+          {filteredNavigation.map((item) => {
+            const Icon = item.icon
+            const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "flex items-center space-x-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                  isActive ? "bg-indigo-100 text-indigo-700" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
+                )}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{item.title}</span>
+              </Link>
+            )
+          })}
+        </nav>
+      </ScrollArea>
 
       {/* User Profile */}
       <div className="border-t p-4">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="w-full justify-start p-2">
-              <Avatar className="h-8 w-8 mr-3">
-                <AvatarImage src={`/placeholder-user.jpg`} alt={profile.full_name} />
-                <AvatarFallback>{getInitials(profile.first_name, profile.last_name)}</AvatarFallback>
+            <Button variant="ghost" className="w-full justify-start space-x-3 px-3 py-2 h-auto">
+              <Avatar className="h-8 w-8">
+                <AvatarFallback className="bg-indigo-100 text-indigo-700 text-sm">
+                  {getInitials(profile.full_name || profile.first_name + " " + profile.last_name)}
+                </AvatarFallback>
               </Avatar>
-              <div className="flex flex-col items-start">
-                <span className="text-sm font-medium">{profile.full_name}</span>
-                <span className="text-xs text-muted-foreground capitalize">{profile.role}</span>
+              <div className="flex flex-col items-start text-left">
+                <span className="text-sm font-medium">
+                  {profile.full_name || `${profile.first_name} ${profile.last_name}`}
+                </span>
+                <span className="text-xs text-gray-500 capitalize">{profile.role}</span>
               </div>
             </Button>
           </DropdownMenuTrigger>
@@ -157,9 +165,9 @@ function SidebarContent({ profile, onLogout }: SidebarProps) {
               Profile
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onLogout}>
+            <DropdownMenuItem onClick={onLogout} className="text-red-600">
               <LogOut className="mr-2 h-4 w-4" />
-              Sign out
+              Sign Out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -174,8 +182,8 @@ export function Sidebar({ profile, onLogout }: SidebarProps) {
   return (
     <>
       {/* Desktop Sidebar */}
-      <div className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0">
-        <div className="flex flex-col flex-grow border-r bg-card">
+      <div className="hidden lg:fixed lg:inset-y-0 lg:z-50 lg:flex lg:w-72 lg:flex-col">
+        <div className="flex grow flex-col gap-y-5 overflow-y-auto border-r border-gray-200 bg-white">
           <SidebarContent profile={profile} onLogout={onLogout} />
         </div>
       </div>
@@ -183,11 +191,12 @@ export function Sidebar({ profile, onLogout }: SidebarProps) {
       {/* Mobile Sidebar */}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
-          <Button variant="ghost" size="icon" className="md:hidden">
+          <Button variant="ghost" size="icon" className="lg:hidden">
             <Menu className="h-6 w-6" />
+            <span className="sr-only">Open sidebar</span>
           </Button>
         </SheetTrigger>
-        <SheetContent side="left" className="p-0 w-64">
+        <SheetContent side="left" className="w-72 p-0">
           <SidebarContent profile={profile} onLogout={onLogout} />
         </SheetContent>
       </Sheet>
