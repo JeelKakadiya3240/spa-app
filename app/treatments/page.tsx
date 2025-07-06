@@ -820,7 +820,7 @@ export default function TreatmentsPage() {
                     <div className="grid gap-2">
                       <Label htmlFor="category">Category</Label>
                       <Select
-                        value={formData.treatment_categories || "default"}
+                        value={formData.treatment_categories || "none"}
                         onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
                       >
                         <SelectTrigger>
@@ -1029,14 +1029,16 @@ export default function TreatmentsPage() {
                     <div className="grid gap-2">
                       <Label htmlFor="addon-treatment">Related Treatment (Optional)</Label>
                       <Select
-                        value={formData.treatment_id || "default"}
-                        onValueChange={(value) => setFormData({ ...formData, treatment_id: value })}
+                        value={formData.treatment_id || "none"}
+                        onValueChange={(value) =>
+                          setFormData({ ...formData, treatment_id: value === "none" ? "" : value })
+                        }
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="Select treatment (optional)" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="">No specific treatment</SelectItem>
+                          <SelectItem value="none">No specific treatment</SelectItem>
                           {treatments.map((treatment) => (
                             <SelectItem key={treatment.id} value={treatment.id}>
                               {treatment.name}
@@ -1205,7 +1207,7 @@ export default function TreatmentsPage() {
                 <div className="grid gap-2">
                   <Label htmlFor="edit-category">Category</Label>
                   <Select
-                    value={formData.treatment_categories || "default"}
+                    value={formData.treatment_categories || "none"}
                     onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
                   >
                     <SelectTrigger>
@@ -1227,14 +1229,14 @@ export default function TreatmentsPage() {
                 <div className="grid gap-2">
                   <Label htmlFor="edit-treatment">Related Treatment (Optional)</Label>
                   <Select
-                    value={formData.treatment_id || "default"}
-                    onValueChange={(value) => setFormData({ ...formData, treatment_id: value })}
+                    value={formData.treatment_id || "none"}
+                    onValueChange={(value) => setFormData({ ...formData, treatment_id: value === "none" ? "" : value })}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select treatment (optional)" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="">No specific treatment</SelectItem>
+                      <SelectItem value="none">No specific treatment</SelectItem>
                       {treatments.map((treatment) => (
                         <SelectItem key={treatment.id} value={treatment.id}>
                           {treatment.name}
