@@ -87,275 +87,277 @@ export function EditLocationForm({ location, onSuccess }: EditLocationFormProps)
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4 pb-safe">
-      <div className="w-full max-w-2xl mx-auto">
-        <Card className="border-0 shadow-lg bg-white">
-          <CardHeader className="space-y-1 pb-6 px-4 sm:px-6">
-            <CardTitle className="text-xl font-semibold flex items-center gap-2">
-              <Building className="h-5 w-5 text-blue-600" />
-              Edit Location
-            </CardTitle>
-            <p className="text-sm text-muted-foreground">Update location information and settings</p>
-          </CardHeader>
+    <div className="min-h-screen bg-gray-50 flex flex-col">
+      <div className="flex-1 p-4 overflow-y-auto">
+        <div className="w-full max-w-2xl mx-auto">
+          <Card className="border-0 shadow-lg bg-white">
+            <CardHeader className="space-y-1 pb-6 px-4 sm:px-6">
+              <CardTitle className="text-xl font-semibold flex items-center gap-2">
+                <Building className="h-5 w-5 text-blue-600" />
+                Edit Location
+              </CardTitle>
+              <p className="text-sm text-muted-foreground">Update location information and settings</p>
+            </CardHeader>
 
-          <CardContent className="px-4 sm:px-6 pb-6">
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Status Toggle */}
-              <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                <div className="space-y-1 flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    {formData.isActive ? (
-                      <ToggleRight className="h-4 w-4 text-green-600" />
+            <CardContent className="px-4 sm:px-6 pb-6">
+              <form onSubmit={handleSubmit} className="space-y-6">
+                {/* Status Toggle */}
+                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                  <div className="space-y-1 flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      {formData.isActive ? (
+                        <ToggleRight className="h-4 w-4 text-green-600" />
+                      ) : (
+                        <ToggleLeft className="h-4 w-4 text-gray-400" />
+                      )}
+                      <Label htmlFor="isActive" className="text-sm font-medium">
+                        Location Status
+                      </Label>
+                    </div>
+                    <p className="text-xs text-gray-600">
+                      {formData.isActive ? "Location is active and accepting appointments" : "Location is disabled"}
+                    </p>
+                  </div>
+                  <Switch
+                    id="isActive"
+                    checked={formData.isActive}
+                    onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
+                    disabled={isLoading}
+                  />
+                </div>
+
+                <Separator />
+
+                {/* Basic Information */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Building className="h-4 w-4 text-gray-500" />
+                    <h3 className="text-sm font-medium text-gray-900">Basic Information</h3>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="name" className="text-sm font-medium">
+                        Location Name *
+                      </Label>
+                      <Input
+                        id="name"
+                        value={formData.name}
+                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                        required
+                        disabled={isLoading}
+                        className="h-12 text-base"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="timezone" className="text-sm font-medium">
+                        Timezone
+                      </Label>
+                      <Select
+                        value={formData.timezone}
+                        onValueChange={(value) => setFormData({ ...formData, timezone: value })}
+                        disabled={isLoading}
+                      >
+                        <SelectTrigger className="h-12 text-base">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {timezones.map((tz) => (
+                            <SelectItem key={tz} value={tz}>
+                              {tz.replace("_", " ")}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                {/* Address Information */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <MapPin className="h-4 w-4 text-gray-500" />
+                    <h3 className="text-sm font-medium text-gray-900">Address Information</h3>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="address" className="text-sm font-medium">
+                        Street Address
+                      </Label>
+                      <div className="relative">
+                        <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                        <Input
+                          id="address"
+                          value={formData.address}
+                          onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                          disabled={isLoading}
+                          className="pl-10 h-12 text-base"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="city" className="text-sm font-medium">
+                          City
+                        </Label>
+                        <Input
+                          id="city"
+                          value={formData.city}
+                          onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                          disabled={isLoading}
+                          className="h-12 text-base"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="state" className="text-sm font-medium">
+                          State
+                        </Label>
+                        <Input
+                          id="state"
+                          value={formData.state}
+                          onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                          disabled={isLoading}
+                          className="h-12 text-base"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="zipCode" className="text-sm font-medium">
+                          ZIP Code
+                        </Label>
+                        <Input
+                          id="zipCode"
+                          value={formData.zipCode}
+                          onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })}
+                          disabled={isLoading}
+                          className="h-12 text-base"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                {/* Contact Information */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Phone className="h-4 w-4 text-gray-500" />
+                    <h3 className="text-sm font-medium text-gray-900">Contact Information</h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="phone" className="text-sm font-medium">
+                        Phone Number
+                      </Label>
+                      <div className="relative">
+                        <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                        <Input
+                          id="phone"
+                          type="tel"
+                          value={formData.phone}
+                          onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                          disabled={isLoading}
+                          className="pl-10 h-12 text-base"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="email" className="text-sm font-medium">
+                        Email Address
+                      </Label>
+                      <div className="relative">
+                        <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                        <Input
+                          id="email"
+                          type="email"
+                          value={formData.email}
+                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                          disabled={isLoading}
+                          className="pl-10 h-12 text-base"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                {/* Location Statistics */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Calendar className="h-4 w-4 text-gray-500" />
+                    <h3 className="text-sm font-medium text-gray-900">Location Information</h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="p-3 bg-blue-50 rounded-lg">
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-blue-600" />
+                        <span className="text-sm font-medium text-blue-900">Created</span>
+                      </div>
+                      <p className="text-sm text-blue-700 mt-1">{new Date(location.created_at).toLocaleDateString()}</p>
+                    </div>
+
+                    <div className="p-3 bg-green-50 rounded-lg">
+                      <div className="flex items-center gap-2">
+                        <Users className="h-4 w-4 text-green-600" />
+                        <span className="text-sm font-medium text-green-900">Staff Count</span>
+                      </div>
+                      <p className="text-sm text-green-700 mt-1">{location.staff_count} staff members</p>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-gray-50 rounded-lg">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Clock className="h-4 w-4 text-gray-600" />
+                      <span className="text-sm font-medium text-gray-900">Last Updated</span>
+                    </div>
+                    <p className="text-sm text-gray-700">
+                      {new Date(location.updated_at).toLocaleDateString()} at{" "}
+                      {new Date(location.updated_at).toLocaleTimeString()}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Message Display */}
+                {message && (
+                  <Alert variant={message.type === "error" ? "destructive" : "default"} className="mt-6">
+                    {message.type === "success" ? (
+                      <CheckCircle className="h-4 w-4" />
                     ) : (
-                      <ToggleLeft className="h-4 w-4 text-gray-400" />
+                      <AlertCircle className="h-4 w-4" />
                     )}
-                    <Label htmlFor="isActive" className="text-sm font-medium">
-                      Location Status
-                    </Label>
-                  </div>
-                  <p className="text-xs text-gray-600">
-                    {formData.isActive ? "Location is active and accepting appointments" : "Location is disabled"}
-                  </p>
-                </div>
-                <Switch
-                  id="isActive"
-                  checked={formData.isActive}
-                  onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
-                  disabled={isLoading}
-                />
-              </div>
+                    <AlertDescription>{message.text}</AlertDescription>
+                  </Alert>
+                )}
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
 
-              <Separator />
-
-              {/* Basic Information */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <Building className="h-4 w-4 text-gray-500" />
-                  <h3 className="text-sm font-medium text-gray-900">Basic Information</h3>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="name" className="text-sm font-medium">
-                      Location Name *
-                    </Label>
-                    <Input
-                      id="name"
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      required
-                      disabled={isLoading}
-                      className="h-12 text-base"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="timezone" className="text-sm font-medium">
-                      Timezone
-                    </Label>
-                    <Select
-                      value={formData.timezone}
-                      onValueChange={(value) => setFormData({ ...formData, timezone: value })}
-                      disabled={isLoading}
-                    >
-                      <SelectTrigger className="h-12 text-base">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {timezones.map((tz) => (
-                          <SelectItem key={tz} value={tz}>
-                            {tz.replace("_", " ")}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-
-              <Separator />
-
-              {/* Address Information */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <MapPin className="h-4 w-4 text-gray-500" />
-                  <h3 className="text-sm font-medium text-gray-900">Address Information</h3>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="address" className="text-sm font-medium">
-                      Street Address
-                    </Label>
-                    <div className="relative">
-                      <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                      <Input
-                        id="address"
-                        value={formData.address}
-                        onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                        disabled={isLoading}
-                        className="pl-10 h-12 text-base"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="city" className="text-sm font-medium">
-                        City
-                      </Label>
-                      <Input
-                        id="city"
-                        value={formData.city}
-                        onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                        disabled={isLoading}
-                        className="h-12 text-base"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="state" className="text-sm font-medium">
-                        State
-                      </Label>
-                      <Input
-                        id="state"
-                        value={formData.state}
-                        onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                        disabled={isLoading}
-                        className="h-12 text-base"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="zipCode" className="text-sm font-medium">
-                        ZIP Code
-                      </Label>
-                      <Input
-                        id="zipCode"
-                        value={formData.zipCode}
-                        onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })}
-                        disabled={isLoading}
-                        className="h-12 text-base"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <Separator />
-
-              {/* Contact Information */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <Phone className="h-4 w-4 text-gray-500" />
-                  <h3 className="text-sm font-medium text-gray-900">Contact Information</h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="phone" className="text-sm font-medium">
-                      Phone Number
-                    </Label>
-                    <div className="relative">
-                      <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                      <Input
-                        id="phone"
-                        type="tel"
-                        value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                        disabled={isLoading}
-                        className="pl-10 h-12 text-base"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="email" className="text-sm font-medium">
-                      Email Address
-                    </Label>
-                    <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                      <Input
-                        id="email"
-                        type="email"
-                        value={formData.email}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                        disabled={isLoading}
-                        className="pl-10 h-12 text-base"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <Separator />
-
-              {/* Location Statistics */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <Calendar className="h-4 w-4 text-gray-500" />
-                  <h3 className="text-sm font-medium text-gray-900">Location Information</h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="p-3 bg-blue-50 rounded-lg">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-blue-600" />
-                      <span className="text-sm font-medium text-blue-900">Created</span>
-                    </div>
-                    <p className="text-sm text-blue-700 mt-1">{new Date(location.created_at).toLocaleDateString()}</p>
-                  </div>
-
-                  <div className="p-3 bg-green-50 rounded-lg">
-                    <div className="flex items-center gap-2">
-                      <Users className="h-4 w-4 text-green-600" />
-                      <span className="text-sm font-medium text-green-900">Staff Count</span>
-                    </div>
-                    <p className="text-sm text-green-700 mt-1">{location.staff_count} staff members</p>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-gray-50 rounded-lg">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Clock className="h-4 w-4 text-gray-600" />
-                    <span className="text-sm font-medium text-gray-900">Last Updated</span>
-                  </div>
-                  <p className="text-sm text-gray-700">
-                    {new Date(location.updated_at).toLocaleDateString()} at{" "}
-                    {new Date(location.updated_at).toLocaleTimeString()}
-                  </p>
-                </div>
-              </div>
-
-              {/* Message Display */}
-              {message && (
-                <Alert variant={message.type === "error" ? "destructive" : "default"} className="mt-6">
-                  {message.type === "success" ? (
-                    <CheckCircle className="h-4 w-4" />
-                  ) : (
-                    <AlertCircle className="h-4 w-4" />
-                  )}
-                  <AlertDescription>{message.text}</AlertDescription>
-                </Alert>
-              )}
-            </form>
-          </CardContent>
-        </Card>
-
-        {/* Fixed Bottom Submit Button */}
-        <div className="fixed bottom-0 left-0 right-0 bg-white border-t p-4 safe-area-pb sm:relative sm:bg-transparent sm:border-t-0 sm:p-0 sm:mt-6">
-          <div className="w-full max-w-2xl mx-auto">
-            <Button onClick={handleSubmit} className="w-full h-12 text-base font-medium" disabled={isLoading}>
-              {isLoading ? (
-                <>
-                  <Clock className="mr-2 h-4 w-4 animate-spin" />
-                  Updating...
-                </>
-              ) : (
-                <>
-                  <CheckCircle className="mr-2 h-4 w-4" />
-                  Update Location
-                </>
-              )}
-            </Button>
-          </div>
+      {/* Fixed Bottom Submit Button */}
+      <div className="flex-shrink-0 bg-white border-t p-4 safe-area-pb">
+        <div className="w-full max-w-2xl mx-auto">
+          <Button onClick={handleSubmit} className="w-full h-12 text-base font-medium" disabled={isLoading}>
+            {isLoading ? (
+              <>
+                <Clock className="mr-2 h-4 w-4 animate-spin" />
+                Updating...
+              </>
+            ) : (
+              <>
+                <CheckCircle className="mr-2 h-4 w-4" />
+                Update Location
+              </>
+            )}
+          </Button>
         </div>
       </div>
     </div>

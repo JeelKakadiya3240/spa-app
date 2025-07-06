@@ -300,6 +300,94 @@
   .form-button {
     @apply w-full sm:w-auto min-w-[120px] h-12 text-base font-medium;
   }
+
+  /* Dialog and form scrolling fixes */
+  .dialog-content-scrollable {
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog-header-fixed {
+    flex-shrink: 0;
+    border-bottom: 1px solid hsl(var(--border));
+    padding-bottom: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .dialog-body-scrollable {
+    flex: 1;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .dialog-footer-fixed {
+    flex-shrink: 0;
+    border-top: 1px solid hsl(var(--border));
+    padding-top: 1rem;
+    margin-top: 1rem;
+    background: white;
+  }
+
+  /* Form layout fixes */
+  .form-container-scrollable {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .form-content-scrollable {
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 80px; /* Space for fixed button */
+  }
+
+  .form-submit-fixed {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: white;
+    border-top: 1px solid hsl(var(--border));
+    padding: 1rem;
+    z-index: 50;
+  }
+
+  /* Mobile safe area support */
+  .form-submit-fixed {
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0));
+  }
+
+  /* Ensure dialogs don't overflow on mobile */
+  @media (max-width: 768px) {
+    .dialog-content-scrollable {
+      max-height: 95vh;
+      margin: 2.5vh auto;
+    }
+
+    .form-content-scrollable {
+      padding-bottom: 100px; /* More space on mobile */
+    }
+  }
+
+  /* Custom scrollbar for dialog content */
+  .dialog-body-scrollable::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .dialog-body-scrollable::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 3px;
+  }
+
+  .dialog-body-scrollable::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 3px;
+  }
+
+  .dialog-body-scrollable::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
 }
 
 /* Custom scrollbar for better mobile experience */
