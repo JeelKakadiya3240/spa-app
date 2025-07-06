@@ -4,30 +4,24 @@ import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
   LayoutDashboard,
   Users,
+  MapPin,
   Calendar,
   UserCheck,
   Scissors,
-  MapPin,
   BarChart3,
   Settings,
-  Menu,
   LogOut,
-  User,
+  Menu,
+  ChevronDown,
+  Building2,
 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
 interface SidebarProps {
   profile: {
@@ -37,65 +31,150 @@ interface SidebarProps {
     last_name: string
     full_name: string
     role: string
+    is_active: boolean
   }
   onLogout: () => void
 }
 
-const navigationItems = [
+const navigation = [
   {
-    title: "Dashboard",
+    name: "Dashboard",
     href: "/dashboard",
     icon: LayoutDashboard,
     roles: ["admin", "office", "aesthetician", "consultant"],
   },
   {
-    title: "Clients",
-    href: "/clients",
-    icon: UserCheck,
-    roles: ["admin", "office", "aesthetician", "consultant"],
-  },
-  {
-    title: "Appointments",
+    name: "Appointments",
     href: "/appointments",
     icon: Calendar,
     roles: ["admin", "office", "aesthetician", "consultant"],
   },
   {
-    title: "Treatments",
+    name: "Clients",
+    href: "/clients",
+    icon: UserCheck,
+    roles: ["admin", "office", "aesthetician", "consultant"],
+  },
+  {
+    name: "Treatments",
     href: "/treatments",
     icon: Scissors,
     roles: ["admin", "office", "aesthetician", "consultant"],
   },
   {
-    title: "Locations",
-    href: "/locations",
-    icon: MapPin,
-    roles: ["admin", "office"],
-  },
-  {
-    title: "Users",
-    href: "/users",
-    icon: Users,
-    roles: ["admin", "office"],
-  },
-  {
-    title: "Reports",
+    name: "Reports",
     href: "/reports",
     icon: BarChart3,
     roles: ["admin", "office"],
   },
   {
-    title: "Settings",
+    name: "Management",
+    icon: Building2,
+    roles: ["admin", "office"],
+    children: [
+      {
+        name: "Users",
+        href: "/users",
+        icon: Users,
+        roles: ["admin"],
+      },
+      {
+        name: "Locations",
+        href: "/locations",
+        icon: MapPin,
+        roles: ["admin", "office"],
+      },
+    ],
+  },
+  {
+    name: "Settings",
     href: "/settings",
     icon: Settings,
-    roles: ["admin", "office"],
+    roles: ["admin", "office", "aesthetician", "consultant"],
   },
 ]
 
-function SidebarContent({ profile, onLogout }: SidebarProps) {
+function NavigationItems({ profile, onItemClick }: { profile: SidebarProps["profile"]; onItemClick?: () => void }) {
   const pathname = usePathname()
+  const [openSections, setOpenSections] = useState<string[]>(["Management"])
 
-  const filteredNavigation = navigationItems.filter((item) => item.roles.includes(profile.role))
+  const toggleSection = (sectionName: string) => {
+    setOpenSections((prev) =>
+      prev.includes(sectionName) ? prev.filter((name) => name !== sectionName) : [...prev, sectionName],
+    )
+  }
+
+  const filteredNavigation = navigation.filter((item) => item.roles.includes(profile.role))
+
+  return (
+    <nav className="flex-1 space-y-1 px-2 py-4">
+      {filteredNavigation.map((item) => {
+        if (item.children) {
+          const filteredChildren = item.children.filter((child) => child.roles.includes(profile.role))
+
+          if (filteredChildren.length === 0) return null
+
+          const isOpen = openSections.includes(item.name)
+          const hasActiveChild = filteredChildren.some((child) => pathname === child.href)
+
+          return (
+            <Collapsible key={item.name} open={isOpen} onOpenChange={() => toggleSection(item.name)}>
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  className={cn(
+                    "w-full justify-between text-gray-600 hover:bg-gray-100 hover:text-gray-900",
+                    (isOpen || hasActiveChild) && "bg-gray-100 text-gray-900",
+                  )}
+                >
+                  <div className="flex items-center">
+                    <item.icon className="mr-3 h-5 w-5 flex-shrink-0" />
+                    <span className="truncate">{item.name}</span>
+                  </div>
+                  <ChevronDown className={cn("h-4 w-4 transition-transform", isOpen && "rotate-180")} />
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-1">
+                {filteredChildren.map((child) => (
+                  <Link key={child.name} href={child.href} onClick={onItemClick}>
+                    <Button
+                      variant="ghost"
+                      className={cn(
+                        "w-full justify-start pl-9 text-gray-600 hover:bg-gray-100 hover:text-gray-900",
+                        pathname === child.href && "bg-blue-50 text-blue-700 hover:bg-blue-50 hover:text-blue-700",
+                      )}
+                    >
+                      <child.icon className="mr-3 h-4 w-4 flex-shrink-0" />
+                      <span className="truncate">{child.name}</span>
+                    </Button>
+                  </Link>
+                ))}
+              </CollapsibleContent>
+            </Collapsible>
+          )
+        }
+
+        return (
+          <Link key={item.name} href={item.href} onClick={onItemClick}>
+            <Button
+              variant="ghost"
+              className={cn(
+                "w-full justify-start text-gray-600 hover:bg-gray-100 hover:text-gray-900",
+                pathname === item.href && "bg-blue-50 text-blue-700 hover:bg-blue-50 hover:text-blue-700",
+              )}
+            >
+              <item.icon className="mr-3 h-5 w-5 flex-shrink-0" />
+              <span className="truncate">{item.name}</span>
+            </Button>
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
+export function Sidebar({ profile, onLogout }: SidebarProps) {
+  const [mobileOpen, setMobileOpen] = useState(false)
 
   const getInitials = (name: string) => {
     return name
@@ -103,103 +182,71 @@ function SidebarContent({ profile, onLogout }: SidebarProps) {
       .map((n) => n[0])
       .join("")
       .toUpperCase()
+      .slice(0, 2)
   }
 
-  return (
+  const SidebarContent = () => (
     <div className="flex h-full flex-col">
-      {/* Logo */}
-      <div className="flex h-16 items-center border-b px-6">
+      {/* Logo/Brand */}
+      <div className="flex h-16 items-center px-4 border-b">
         <div className="flex items-center space-x-2">
-          <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center">
-            <span className="text-white font-bold text-sm">JSO</span>
+          <div className="h-8 w-8 rounded bg-blue-600 flex items-center justify-center">
+            <span className="text-white font-bold text-sm">JS</span>
           </div>
-          <span className="font-semibold text-lg">JSO Spa</span>
+          <span className="font-semibold text-gray-900">JSO Spa</span>
         </div>
       </div>
 
       {/* Navigation */}
-      <ScrollArea className="flex-1 px-3 py-4">
-        <nav className="space-y-1">
-          {filteredNavigation.map((item) => {
-            const Icon = item.icon
-            const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center space-x-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                  isActive ? "bg-indigo-100 text-indigo-700" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
-                )}
-              >
-                <Icon className="h-5 w-5" />
-                <span>{item.title}</span>
-              </Link>
-            )
-          })}
-        </nav>
-      </ScrollArea>
+      <NavigationItems profile={profile} onItemClick={() => setMobileOpen(false)} />
 
       {/* User Profile */}
       <div className="border-t p-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="w-full justify-start space-x-3 px-3 py-2 h-auto">
-              <Avatar className="h-8 w-8">
-                <AvatarFallback className="bg-indigo-100 text-indigo-700 text-sm">
-                  {getInitials(profile.full_name || profile.first_name + " " + profile.last_name)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex flex-col items-start text-left">
-                <span className="text-sm font-medium">
-                  {profile.full_name || `${profile.first_name} ${profile.last_name}`}
-                </span>
-                <span className="text-xs text-gray-500 capitalize">{profile.role}</span>
-              </div>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuItem>
-              <User className="mr-2 h-4 w-4" />
-              Profile
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onLogout} className="text-red-600">
-              <LogOut className="mr-2 h-4 w-4" />
-              Sign Out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex items-center space-x-3 mb-3">
+          <Avatar className="h-8 w-8">
+            <AvatarFallback className="bg-gray-200 text-gray-700 text-xs">
+              {getInitials(profile.full_name || `${profile.first_name} ${profile.last_name}`)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-gray-900 truncate">
+              {profile.full_name || `${profile.first_name} ${profile.last_name}`}
+            </p>
+            <p className="text-xs text-gray-500 truncate capitalize">{profile.role}</p>
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onLogout}
+          className="w-full justify-start text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+        >
+          <LogOut className="mr-2 h-4 w-4" />
+          Sign out
+        </Button>
       </div>
     </div>
   )
-}
-
-export function Sidebar({ profile, onLogout }: SidebarProps) {
-  const [open, setOpen] = useState(false)
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <div className="hidden lg:fixed lg:inset-y-0 lg:z-50 lg:flex lg:w-72 lg:flex-col">
-        <div className="flex grow flex-col gap-y-5 overflow-y-auto border-r border-gray-200 bg-white">
-          <SidebarContent profile={profile} onLogout={onLogout} />
-        </div>
-      </div>
-
       {/* Mobile Sidebar */}
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetTrigger asChild>
-          <Button variant="ghost" size="icon" className="lg:hidden">
-            <Menu className="h-6 w-6" />
+          <Button variant="ghost" size="icon" className="lg:hidden fixed top-4 left-4 z-40">
+            <Menu className="h-5 w-5" />
             <span className="sr-only">Open sidebar</span>
           </Button>
         </SheetTrigger>
-        <SheetContent side="left" className="w-72 p-0">
-          <SidebarContent profile={profile} onLogout={onLogout} />
+        <SheetContent side="left" className="w-64 p-0">
+          <SidebarContent />
         </SheetContent>
       </Sheet>
+
+      {/* Desktop Sidebar */}
+      <div className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:border-r lg:bg-white">
+        <SidebarContent />
+      </div>
     </>
   )
 }

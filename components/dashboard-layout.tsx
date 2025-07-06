@@ -9,15 +9,44 @@ import { LocationSelectorModal } from "./location-selector-modal"
 import { LocationSwitcher } from "./location-switcher"
 import { supabase } from "@/lib/supabase"
 import { getCurrentUserWithProfile } from "@/lib/user"
-import type { UserWithLocationContext } from "@/lib/user"
 
 interface DashboardLayoutProps {
   children: React.ReactNode
   currentPath?: string
 }
 
+interface UserProfile {
+  id: string
+  email: string
+  first_name: string
+  last_name: string
+  full_name: string
+  role: string
+  is_active: boolean
+  current_location_id: string | null
+  view_all_locations: boolean
+  location_ids: string[]
+  created_at: string
+  updated_at: string
+}
+
+interface Location {
+  id: string
+  name: string
+  city: string
+  state: string
+}
+
+interface UserContext {
+  user: any
+  profile: UserProfile
+  currentLocation: Location | null
+  availableLocations: Location[]
+  needsLocationSelection: boolean
+}
+
 export function DashboardLayout({ children, currentPath }: DashboardLayoutProps) {
-  const [userContext, setUserContext] = useState<UserWithLocationContext | null>(null)
+  const [userContext, setUserContext] = useState<UserContext | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showLocationSelector, setShowLocationSelector] = useState(false)
@@ -29,11 +58,12 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
     async function loadUserData() {
       try {
         console.log("DashboardLayout: Loading user data for path:", currentPath)
+
         const result = await getCurrentUserWithProfile()
 
         if (!isMounted) return
 
-        if (!result) {
+        if (!result || !result.profile) {
           console.log("DashboardLayout: No user context found")
           setError("Authentication required")
           setLoading(false)
@@ -42,20 +72,40 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
 
         console.log("DashboardLayout: User context loaded successfully", {
           role: result.profile.role,
-          currentLocation: result.currentLocation?.name || "None",
-          needsLocationSelection: result.needsLocationSelection,
           path: currentPath,
         })
 
-        setUserContext(result)
-
-        // Show location selector if needed, but don't block the page
-        // Exception: Don't show for first-visit page as it has its own access control
-        if (result.needsLocationSelection && currentPath !== "/first-visit") {
-          console.log("DashboardLayout: User needs location selection")
-          setShowLocationSelector(true)
+        // Create a simplified user context
+        const context: UserContext = {
+          user: result.user,
+          profile: result.profile,
+          currentLocation: null,
+          availableLocations: [],
+          needsLocationSelection: false,
         }
 
+        // Set up locations based on role
+        if (result.profile.role === "admin" || result.profile.role === "office") {
+          // Admin users get all locations access
+          context.currentLocation = {
+            id: "all",
+            name: "All Locations",
+            city: "System-wide",
+            state: "",
+          }
+          context.availableLocations = [context.currentLocation]
+        } else {
+          // Regular users - for now just set a default
+          context.currentLocation = {
+            id: "default",
+            name: "Default Location",
+            city: "Main",
+            state: "Office",
+          }
+          context.availableLocations = [context.currentLocation]
+        }
+
+        setUserContext(context)
         setLoading(false)
       } catch (error) {
         console.error("DashboardLayout: Error loading user data:", error)
@@ -85,7 +135,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
     }
   }, [currentPath, router])
 
-  const handleLocationSelected = (location: any) => {
+  const handleLocationSelected = (location: Location) => {
     console.log("DashboardLayout: Location selected:", location.name, "for path:", currentPath)
     if (userContext) {
       setUserContext({
@@ -97,17 +147,13 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
     setShowLocationSelector(false)
   }
 
-  const handleLocationChange = (location: any) => {
+  const handleLocationChange = (location: Location) => {
     console.log("DashboardLayout: Location changed:", location.name, "for path:", currentPath)
     if (userContext) {
       setUserContext({
         ...userContext,
         currentLocation: location,
       })
-    }
-    // Only refresh if not on first-visit page to avoid losing form state
-    if (currentPath !== "/first-visit") {
-      window.location.reload()
     }
   }
 
@@ -117,11 +163,13 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
       await supabase.auth.signOut()
 
       // Clear cookies
-      document.cookie.split(";").forEach((c) => {
-        const eqPos = c.indexOf("=")
-        const name = eqPos > -1 ? c.substr(0, eqPos) : c
-        document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;"
-      })
+      if (typeof document !== "undefined") {
+        document.cookie.split(";").forEach((c) => {
+          const eqPos = c.indexOf("=")
+          const name = eqPos > -1 ? c.substr(0, eqPos) : c
+          document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;"
+        })
+      }
 
       router.push("/login")
     } catch (error) {
@@ -178,7 +226,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
       return null
     }
 
-    if (userContext.currentLocation.isAllLocations) {
+    if (userContext.currentLocation.id === "all") {
       return (
         <>
           <Globe className="h-3 w-3" />
