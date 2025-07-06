@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { UserCog, Loader2, CheckCircle, MapPin, RefreshCw, AlertTriangle } from "lucide-react"
+import { UserCog, Loader2, CheckCircle, MapPin, RefreshCw, AlertTriangle, Bug } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { updateUser, type UserProfile, type UserRole } from "@/lib/user"
 
@@ -43,11 +43,12 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
   })
   const [saving, setSaving] = useState(false)
   const [hasChanges, setHasChanges] = useState(false)
+  const [debugMode, setDebugMode] = useState(false)
 
   // Initialize form data when user changes
   useEffect(() => {
     if (user) {
-      console.log("🔍 Initializing form with user data:", user)
+      console.log("🔍 [DEBUG] Initializing form with user data:", user)
 
       // Handle different possible formats for location_ids
       let locationIds: string[] = []
@@ -66,7 +67,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
         locationIds = [user.current_location_id]
       }
 
-      console.log("📍 Processed location IDs:", locationIds)
+      console.log("📍 [DEBUG] Processed location IDs:", locationIds)
 
       const newFormData = {
         first_name: user.first_name || "",
@@ -78,7 +79,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
         view_all_locations: user.view_all_locations || false,
       }
 
-      console.log("📝 Setting form data:", newFormData)
+      console.log("📝 [DEBUG] Setting form data:", newFormData)
       setFormData(newFormData)
       setHasChanges(false)
     }
@@ -87,27 +88,27 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
   const updateFormData = (updates: Partial<UserFormData>) => {
     setFormData((prev) => {
       const newData = { ...prev, ...updates }
-      console.log("📝 Form data updated:", newData)
-      console.log("🔄 Updates applied:", updates)
+      console.log("📝 [DEBUG] Form data updated:", newData)
+      console.log("🔄 [DEBUG] Updates applied:", updates)
       setHasChanges(true)
       return newData
     })
   }
 
   const handleLocationToggle = (locationId: string, checked: boolean) => {
-    console.log("🏢 Location toggle:", locationId, checked)
-    console.log("🏢 Current location_ids before toggle:", formData.location_ids)
+    console.log("🏢 [DEBUG] Location toggle:", locationId, checked)
+    console.log("🏢 [DEBUG] Current location_ids before toggle:", formData.location_ids)
 
     if (checked) {
       const newLocationIds = [...formData.location_ids, locationId]
-      console.log("🏢 Adding location, new array:", newLocationIds)
+      console.log("🏢 [DEBUG] Adding location, new array:", newLocationIds)
       updateFormData({
         location_ids: newLocationIds,
         current_location_id: formData.current_location_id || locationId,
       })
     } else {
       const newLocationIds = formData.location_ids.filter((id) => id !== locationId)
-      console.log("🏢 Removing location, new array:", newLocationIds)
+      console.log("🏢 [DEBUG] Removing location, new array:", newLocationIds)
       updateFormData({
         location_ids: newLocationIds,
         current_location_id:
@@ -117,7 +118,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
   }
 
   const handleRoleChange = (newRole: UserRole) => {
-    console.log("👤 Role changed:", newRole)
+    console.log("👤 [DEBUG] Role changed:", newRole)
     const updates: Partial<UserFormData> = { role: newRole }
 
     // If changing to admin, enable view_all_locations and clear specific assignments
@@ -150,13 +151,14 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    console.log("🚀 FORM SUBMISSION STARTED")
-    console.log("📋 Current form data:", formData)
-    console.log("👤 Original user data:", user)
-    console.log("🏢 Available locations:", locations)
+    console.log("🚀 [DEBUG] FORM SUBMISSION STARTED")
+    console.log("📋 [DEBUG] Current form data:", JSON.stringify(formData, null, 2))
+    console.log("👤 [DEBUG] Original user data:", JSON.stringify(user, null, 2))
+    console.log("🏢 [DEBUG] Available locations:", JSON.stringify(locations, null, 2))
+    console.log("🔄 [DEBUG] Has changes:", hasChanges)
 
     if (!formData.first_name.trim() || !formData.last_name.trim()) {
-      console.log("❌ Validation failed: Missing required fields")
+      console.log("❌ [DEBUG] Validation failed: Missing required fields")
       toast({
         title: "Validation Error",
         description: "Please fill in all required fields",
@@ -167,7 +169,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
 
     // Validate location assignments for users without view_all_locations
     if (!formData.view_all_locations && formData.location_ids.length === 0) {
-      console.log("❌ Validation failed: No locations assigned for user without all-location access")
+      console.log("❌ [DEBUG] Validation failed: No locations assigned for user without all-location access")
       toast({
         title: "Validation Error",
         description: "Please assign at least one location to this user or enable 'Access to all locations'",
@@ -178,7 +180,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
 
     try {
       setSaving(true)
-      console.log("💾 Starting user update process...")
+      console.log("💾 [DEBUG] Starting user update process...")
 
       // Prepare the update data
       const updateData: UpdateUserData = {
@@ -191,19 +193,30 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
         location_ids: formData.location_ids,
       }
 
-      console.log("🔄 Prepared update data:", updateData)
-      console.log("🆔 User ID to update:", user.id)
+      console.log("🔄 [DEBUG] Prepared update data:", JSON.stringify(updateData, null, 2))
+      console.log("🆔 [DEBUG] User ID to update:", user.id)
+
+      // Log the exact function call
+      console.log("📞 [DEBUG] Calling updateUser function with:", {
+        userId: user.id,
+        updateData: updateData,
+      })
 
       const result = await updateUser(user.id, updateData)
 
-      console.log("📡 API Response:", result)
+      console.log("📡 [DEBUG] API Response received:", JSON.stringify(result, null, 2))
+      console.log("📡 [DEBUG] API Response type:", typeof result)
+      console.log("📡 [DEBUG] API Response success:", result?.success)
+      console.log("📡 [DEBUG] API Response error:", result?.error)
+      console.log("📡 [DEBUG] API Response profile:", result?.profile)
 
-      if (!result.success) {
-        console.log("❌ Update failed:", result.error)
-        throw new Error(result.error || "Failed to update user")
+      if (!result || !result.success) {
+        console.log("❌ [DEBUG] Update failed - result:", result)
+        console.log("❌ [DEBUG] Update failed - error:", result?.error)
+        throw new Error(result?.error || "Failed to update user - no response")
       }
 
-      console.log("✅ User updated successfully:", result.profile)
+      console.log("✅ [DEBUG] User updated successfully:", result.profile)
 
       toast({
         title: "User Updated",
@@ -213,10 +226,17 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
       setHasChanges(false)
 
       // Call onSuccess to trigger parent refresh
-      console.log("🔄 Calling onSuccess callback")
-      onSuccess?.()
+      console.log("🔄 [DEBUG] Calling onSuccess callback")
+      if (onSuccess) {
+        console.log("🔄 [DEBUG] onSuccess callback exists, calling it")
+        onSuccess()
+      } else {
+        console.log("⚠️ [DEBUG] onSuccess callback is undefined")
+      }
     } catch (error) {
-      console.error("❌ Error updating user:", error)
+      console.error("❌ [DEBUG] Error updating user:", error)
+      console.error("❌ [DEBUG] Error stack:", error instanceof Error ? error.stack : "No stack trace")
+      console.error("❌ [DEBUG] Error message:", error instanceof Error ? error.message : "Unknown error")
 
       toast({
         title: "Error Updating User",
@@ -225,7 +245,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
       })
     } finally {
       setSaving(false)
-      console.log("🏁 Form submission completed")
+      console.log("🏁 [DEBUG] Form submission completed")
     }
   }
 
@@ -278,6 +298,10 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
           <h2 className="text-lg sm:text-xl font-semibold">Edit User</h2>
           {hasChanges && <RefreshCw className="h-4 w-4 text-orange-500" />}
           {attentionMessage && <AlertTriangle className="h-4 w-4 text-yellow-500" />}
+          <Button variant="ghost" size="sm" onClick={() => setDebugMode(!debugMode)} className="ml-auto">
+            <Bug className="h-4 w-4" />
+            Debug
+          </Button>
         </div>
         <p className="text-sm text-muted-foreground mt-1">
           Update the details for {user.first_name} {user.last_name}
@@ -289,6 +313,33 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
               <AlertTriangle className="h-4 w-4" />
               {attentionMessage}
             </p>
+          </div>
+        )}
+
+        {/* Debug Panel */}
+        {debugMode && (
+          <div className="mt-4 p-3 bg-gray-50 border rounded-md">
+            <h3 className="text-sm font-semibold mb-2">Debug Information</h3>
+            <div className="space-y-2 text-xs">
+              <div>
+                <strong>User ID:</strong> {user.id}
+              </div>
+              <div>
+                <strong>Has Changes:</strong> {hasChanges ? "Yes" : "No"}
+              </div>
+              <div>
+                <strong>Form Data:</strong>
+                <pre className="mt-1 p-2 bg-white border rounded text-xs overflow-auto max-h-32">
+                  {JSON.stringify(formData, null, 2)}
+                </pre>
+              </div>
+              <div>
+                <strong>Original User:</strong>
+                <pre className="mt-1 p-2 bg-white border rounded text-xs overflow-auto max-h-32">
+                  {JSON.stringify(user, null, 2)}
+                </pre>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -310,7 +361,10 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                       <Input
                         id="first_name"
                         value={formData.first_name}
-                        onChange={(e) => updateFormData({ first_name: e.target.value })}
+                        onChange={(e) => {
+                          console.log("📝 [DEBUG] First name changed:", e.target.value)
+                          updateFormData({ first_name: e.target.value })
+                        }}
                         placeholder="John"
                         required
                         className="w-full"
@@ -321,7 +375,10 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                       <Input
                         id="last_name"
                         value={formData.last_name}
-                        onChange={(e) => updateFormData({ last_name: e.target.value })}
+                        onChange={(e) => {
+                          console.log("📝 [DEBUG] Last name changed:", e.target.value)
+                          updateFormData({ last_name: e.target.value })
+                        }}
                         placeholder="Doe"
                         required
                         className="w-full"
@@ -383,7 +440,10 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                     <Switch
                       id="active"
                       checked={formData.is_active}
-                      onCheckedChange={(checked) => updateFormData({ is_active: checked })}
+                      onCheckedChange={(checked) => {
+                        console.log("🔄 [DEBUG] Active status changed:", checked)
+                        updateFormData({ is_active: checked })
+                      }}
                     />
                     <Label htmlFor="active" className="text-sm">
                       User is active
