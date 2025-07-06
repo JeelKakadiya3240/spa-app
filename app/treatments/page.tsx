@@ -10,6 +10,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -17,7 +18,9 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Search, Edit, Trash2, Clock, DollarSign, Tag } from "lucide-react"
+import { Plus, Search, Edit, Trash2, Clock, DollarSign, Tag, AlertCircle, X } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { useToast } from "@/hooks/use-toast"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import {
   getTreatments,
@@ -37,11 +40,37 @@ import {
 } from "@/lib/treatments"
 import { getCategories, type TreatmentCategory } from "@/lib/categories"
 
+interface LoadingState {
+  treatments: boolean
+  addons: boolean
+  categories: boolean
+}
+
+interface ErrorState {
+  treatments: string | null
+  addons: string | null
+  categories: string | null
+  general: string | null
+}
+
 export default function TreatmentsPage() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
   const [categories, setCategories] = useState<TreatmentCategory[]>([])
-  const [loading, setLoading] = useState(true)
+
+  const [loading, setLoading] = useState<LoadingState>({
+    treatments: true,
+    addons: true,
+    categories: true,
+  })
+
+  const [errors, setErrors] = useState<ErrorState>({
+    treatments: null,
+    addons: null,
+    categories: null,
+    general: null,
+  })
+
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
@@ -49,6 +78,7 @@ export default function TreatmentsPage() {
   const [editingItem, setEditingItem] = useState<Treatment | TreatmentAddon | null>(null)
   const [editingType, setEditingType] = useState<"treatment" | "addon">("treatment")
   const [activeTab, setActiveTab] = useState("treatments")
+  const { toast } = useToast()
 
   // Form states
   const [formData, setFormData] = useState({
@@ -56,7 +86,7 @@ export default function TreatmentsPage() {
     description: "",
     duration: 60,
     base_price: 0,
-    treatment_categories: "default", // Updated default value to be a non-empty string
+    treatment_categories: "",
   })
 
   useEffect(() => {
@@ -64,21 +94,89 @@ export default function TreatmentsPage() {
   }, [])
 
   const loadData = async () => {
+    console.log("🔄 Starting data load...")
+
+    // Reset errors
+    setErrors({
+      treatments: null,
+      addons: null,
+      categories: null,
+      general: null,
+    })
+
+    // Load all data concurrently
+    await Promise.all([loadCategories(), loadTreatments(), loadAddons()])
+  }
+
+  const loadCategories = async () => {
     try {
-      setLoading(true)
-      const [treatmentsData, addonsData, categoriesData] = await Promise.all([
-        getTreatments({ isActive: true }),
-        getTreatmentAddons({ isActive: true }),
-        getCategories(false),
-      ])
+      console.log("📂 Loading categories...")
+      setLoading((prev) => ({ ...prev, categories: true }))
+
+      const categoriesData = await getCategories(true)
+      console.log("📂 Categories loaded:", categoriesData.length, "items")
+
+      setCategories(categoriesData)
+      setErrors((prev) => ({ ...prev, categories: null }))
+    } catch (error) {
+      console.error("❌ Error loading categories:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to load categories"
+      setErrors((prev) => ({ ...prev, categories: errorMessage }))
+      toast({
+        title: "Error Loading Categories",
+        description: errorMessage,
+        variant: "destructive",
+      })
+    } finally {
+      setLoading((prev) => ({ ...prev, categories: false }))
+    }
+  }
+
+  const loadTreatments = async () => {
+    try {
+      console.log("💊 Loading treatments...")
+      setLoading((prev) => ({ ...prev, treatments: true }))
+
+      const treatmentsData = await getTreatments({ isActive: true })
+      console.log("💊 Treatments loaded:", treatmentsData.length, "items")
 
       setTreatments(treatmentsData)
-      setAddons(addonsData)
-      setCategories(categoriesData)
+      setErrors((prev) => ({ ...prev, treatments: null }))
     } catch (error) {
-      console.error("Error loading data:", error)
+      console.error("❌ Error loading treatments:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to load treatments"
+      setErrors((prev) => ({ ...prev, treatments: errorMessage }))
+      toast({
+        title: "Error Loading Treatments",
+        description: errorMessage,
+        variant: "destructive",
+      })
     } finally {
-      setLoading(false)
+      setLoading((prev) => ({ ...prev, treatments: false }))
+    }
+  }
+
+  const loadAddons = async () => {
+    try {
+      console.log("➕ Loading add-ons...")
+      setLoading((prev) => ({ ...prev, addons: true }))
+
+      const addonsData = await getTreatmentAddons({ isActive: true })
+      console.log("➕ Add-ons loaded:", addonsData.length, "items")
+
+      setAddons(addonsData)
+      setErrors((prev) => ({ ...prev, addons: null }))
+    } catch (error) {
+      console.error("❌ Error loading add-ons:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to load add-ons"
+      setErrors((prev) => ({ ...prev, addons: errorMessage }))
+      toast({
+        title: "Error Loading Add-ons",
+        description: errorMessage,
+        variant: "destructive",
+      })
+    } finally {
+      setLoading((prev) => ({ ...prev, addons: false }))
     }
   }
 
@@ -108,7 +206,12 @@ export default function TreatmentsPage() {
           base_price: formData.base_price,
           treatment_categories: formData.treatment_categories || undefined,
         }
-        await createTreatment(treatmentData)
+        const newTreatment = await createTreatment(treatmentData)
+        setTreatments([...treatments, newTreatment])
+        toast({
+          title: "Success",
+          description: "Treatment created successfully",
+        })
       } else {
         const addonData: CreateAddonData = {
           name: formData.name,
@@ -117,14 +220,23 @@ export default function TreatmentsPage() {
           base_price: formData.base_price,
           treatment_categories: formData.treatment_categories || undefined,
         }
-        await createTreatmentAddon(addonData)
+        const newAddon = await createTreatmentAddon(addonData)
+        setAddons([...addons, newAddon])
+        toast({
+          title: "Success",
+          description: "Add-on created successfully",
+        })
       }
 
       setIsCreateDialogOpen(false)
       resetForm()
-      loadData()
     } catch (error) {
       console.error("Error creating item:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to create item",
+        variant: "destructive",
+      })
     }
   }
 
@@ -140,7 +252,12 @@ export default function TreatmentsPage() {
           base_price: formData.base_price,
           treatment_categories: formData.treatment_categories || undefined,
         }
-        await updateTreatment(editingItem.id, updateData)
+        const updatedTreatment = await updateTreatment(editingItem.id, updateData)
+        setTreatments(treatments.map((t) => (t.id === editingItem.id ? updatedTreatment : t)))
+        toast({
+          title: "Success",
+          description: "Treatment updated successfully",
+        })
       } else {
         const updateData: UpdateAddonData = {
           name: formData.name,
@@ -149,15 +266,24 @@ export default function TreatmentsPage() {
           base_price: formData.base_price,
           treatment_categories: formData.treatment_categories || undefined,
         }
-        await updateTreatmentAddon(editingItem.id, updateData)
+        const updatedAddon = await updateTreatmentAddon(editingItem.id, updateData)
+        setAddons(addons.map((a) => (a.id === editingItem.id ? updatedAddon : a)))
+        toast({
+          title: "Success",
+          description: "Add-on updated successfully",
+        })
       }
 
       setIsEditDialogOpen(false)
       setEditingItem(null)
       resetForm()
-      loadData()
     } catch (error) {
       console.error("Error updating item:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to update item",
+        variant: "destructive",
+      })
     }
   }
 
@@ -167,12 +293,26 @@ export default function TreatmentsPage() {
     try {
       if (type === "treatment") {
         await deleteTreatment(id)
+        setTreatments(treatments.filter((t) => t.id !== id))
+        toast({
+          title: "Success",
+          description: "Treatment deleted successfully",
+        })
       } else {
         await deleteTreatmentAddon(id)
+        setAddons(addons.filter((a) => a.id !== id))
+        toast({
+          title: "Success",
+          description: "Add-on deleted successfully",
+        })
       }
-      loadData()
     } catch (error) {
       console.error("Error deleting item:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to delete item",
+        variant: "destructive",
+      })
     }
   }
 
@@ -184,7 +324,7 @@ export default function TreatmentsPage() {
       description: item.description || "",
       duration: item.duration,
       base_price: item.base_price,
-      treatment_categories: item.treatment_categories || "default", // Updated default value to be a non-empty string
+      treatment_categories: item.treatment_categories || "",
     })
     setIsEditDialogOpen(true)
   }
@@ -195,7 +335,7 @@ export default function TreatmentsPage() {
       description: "",
       duration: 60,
       base_price: 0,
-      treatment_categories: "default", // Updated default value to be a non-empty string
+      treatment_categories: "",
     })
   }
 
@@ -211,11 +351,40 @@ export default function TreatmentsPage() {
     return category?.color || "#6b7280"
   }
 
-  if (loading) {
+  const clearFilters = () => {
+    setSearchQuery("")
+    setSelectedCategory("all")
+  }
+
+  const isLoading = loading.treatments || loading.addons || loading.categories
+  const hasErrors = Object.values(errors).some((error) => error !== null)
+
+  // Debug information
+  console.log("🔍 Debug Info:", {
+    treatments: treatments.length,
+    addons: addons.length,
+    categories: categories.length,
+    loading,
+    errors,
+    filteredTreatments: filteredTreatments.length,
+    filteredAddons: filteredAddons.length,
+  })
+
+  if (isLoading) {
     return (
       <DashboardLayout>
-        <div className="flex items-center justify-center h-64">
-          <div className="text-lg">Loading treatments...</div>
+        <div className="container mx-auto p-6">
+          <div className="flex items-center justify-center h-64">
+            <div className="text-center space-y-4">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto"></div>
+              <div className="text-lg">Loading treatments data...</div>
+              <div className="text-sm text-muted-foreground">
+                {loading.categories && "Loading categories..."}
+                {loading.treatments && "Loading treatments..."}
+                {loading.addons && "Loading add-ons..."}
+              </div>
+            </div>
+          </div>
         </div>
       </DashboardLayout>
     )
@@ -223,318 +392,521 @@ export default function TreatmentsPage() {
 
   return (
     <DashboardLayout>
-      <div className="space-y-6">
+      <div className="container mx-auto p-6 space-y-6">
         <div className="flex justify-between items-center">
           <div>
             <h1 className="text-3xl font-bold">Treatments & Add-ons</h1>
             <p className="text-muted-foreground">Manage your treatment services and add-on options</p>
           </div>
-          <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
-            <DialogTrigger asChild>
-              <Button onClick={resetForm}>
-                <Plus className="h-4 w-4 mr-2" />
-                Add {activeTab === "treatments" ? "Treatment" : "Add-on"}
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-md">
-              <DialogHeader>
-                <DialogTitle>Create New {activeTab === "treatments" ? "Treatment" : "Add-on"}</DialogTitle>
-                <DialogDescription>
-                  Add a new {activeTab === "treatments" ? "treatment" : "add-on"} to your service menu
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4">
-                <div>
-                  <Label htmlFor="name">Name</Label>
+        </div>
+
+        {/* Error Display */}
+        {hasErrors && (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>
+              <div className="space-y-1">
+                {errors.general && <div>General: {errors.general}</div>}
+                {errors.categories && <div>Categories: {errors.categories}</div>}
+                {errors.treatments && <div>Treatments: {errors.treatments}</div>}
+                {errors.addons && <div>Add-ons: {errors.addons}</div>}
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Debug Information */}
+        <Card className="bg-muted/50">
+          <CardHeader>
+            <CardTitle className="text-sm">Debug Information</CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs space-y-2">
+            <div>Categories: {categories.length} loaded</div>
+            <div>Treatments: {treatments.length} loaded</div>
+            <div>Add-ons: {addons.length} loaded</div>
+            <div>Filtered Treatments: {filteredTreatments.length}</div>
+            <div>Filtered Add-ons: {filteredAddons.length}</div>
+          </CardContent>
+        </Card>
+
+        {/* Search and Filters */}
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex flex-col sm:flex-row gap-4">
+              <div className="flex-1">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
                   <Input
-                    id="name"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Enter name"
+                    placeholder="Search treatments and add-ons..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-10"
                   />
-                </div>
-                <div>
-                  <Label htmlFor="description">Description</Label>
-                  <Textarea
-                    id="description"
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    placeholder="Enter description"
-                    rows={3}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="duration">Duration (minutes)</Label>
-                    <Input
-                      id="duration"
-                      type="number"
-                      value={formData.duration}
-                      onChange={(e) => setFormData({ ...formData, duration: Number.parseInt(e.target.value) || 0 })}
-                      min="0"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="price">Price ($)</Label>
-                    <Input
-                      id="price"
-                      type="number"
-                      step="0.01"
-                      value={formData.base_price}
-                      onChange={(e) => setFormData({ ...formData, base_price: Number.parseFloat(e.target.value) || 0 })}
-                      min="0"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <Label htmlFor="category">Category</Label>
-                  <Select
-                    value={formData.treatment_categories}
-                    onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="">No Category</SelectItem>
-                      {categories.map((category) => (
-                        <SelectItem key={category.id} value={category.id}>
-                          <div className="flex items-center gap-2">
-                            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                            {category.name}
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <Button variant="outline" onClick={() => setIsCreateDialogOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button onClick={handleCreate}>Create</Button>
                 </div>
               </div>
-            </DialogContent>
-          </Dialog>
-        </div>
+              <div className="flex gap-2">
+                <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                  <SelectTrigger className="w-[180px]">
+                    <SelectValue placeholder="All Categories" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Categories</SelectItem>
+                    {categories.map((category) => (
+                      <SelectItem key={category.id} value={category.id}>
+                        <div className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                          {category.name}
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {(searchQuery || selectedCategory !== "all") && (
+                  <Button variant="outline" size="icon" onClick={clearFilters}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
-        {/* Filters */}
-        <div className="flex gap-4 items-center">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-            <Input
-              placeholder="Search treatments and add-ons..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10"
-            />
-          </div>
-          <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-            <SelectTrigger className="w-48">
-              <SelectValue placeholder="Filter by category" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Categories</SelectItem>
-              {categories.map((category) => (
-                <SelectItem key={category.id} value={category.id}>
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                    {category.name}
-                  </div>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {/* Tabs */}
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
           <TabsList>
             <TabsTrigger value="treatments">Treatments ({filteredTreatments.length})</TabsTrigger>
             <TabsTrigger value="addons">Add-ons ({filteredAddons.length})</TabsTrigger>
+            <TabsTrigger value="categories">Categories ({categories.length})</TabsTrigger>
           </TabsList>
 
           <TabsContent value="treatments" className="space-y-4">
-            {filteredTreatments.length === 0 ? (
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-semibold">Treatments</h2>
+              <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button onClick={resetForm}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add Treatment
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="sm:max-w-[425px]">
+                  <DialogHeader>
+                    <DialogTitle>Create New Treatment</DialogTitle>
+                    <DialogDescription>Add a new treatment service to your offerings.</DialogDescription>
+                  </DialogHeader>
+                  <div className="grid gap-4 py-4">
+                    <div className="grid gap-2">
+                      <Label htmlFor="name">Name</Label>
+                      <Input
+                        id="name"
+                        value={formData.name}
+                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                        placeholder="Treatment name"
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="description">Description</Label>
+                      <Textarea
+                        id="description"
+                        value={formData.description}
+                        onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                        placeholder="Treatment description"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="grid gap-2">
+                        <Label htmlFor="duration">Duration (minutes)</Label>
+                        <Input
+                          id="duration"
+                          type="number"
+                          value={formData.duration}
+                          onChange={(e) => setFormData({ ...formData, duration: Number.parseInt(e.target.value) || 0 })}
+                          placeholder="60"
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="price">Price</Label>
+                        <Input
+                          id="price"
+                          type="number"
+                          step="0.01"
+                          value={formData.base_price}
+                          onChange={(e) =>
+                            setFormData({ ...formData, base_price: Number.parseFloat(e.target.value) || 0 })
+                          }
+                          placeholder="100.00"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="category">Category</Label>
+                      <Select
+                        value={formData.treatment_categories}
+                        onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select category" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {categories.map((category) => (
+                            <SelectItem key={category.id} value={category.id}>
+                              <div className="flex items-center gap-2">
+                                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                                {category.name}
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <DialogFooter>
+                    <Button type="submit" onClick={handleCreate}>
+                      Create Treatment
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {filteredTreatments.map((treatment) => (
+                <Card key={treatment.id}>
+                  <CardHeader className="pb-3">
+                    <div className="flex justify-between items-start">
+                      <div className="space-y-1">
+                        <CardTitle className="text-lg">{treatment.name}</CardTitle>
+                        {treatment.description && (
+                          <CardDescription className="text-sm">{treatment.description}</CardDescription>
+                        )}
+                      </div>
+                      <div className="flex gap-1">
+                        <Button variant="ghost" size="icon" onClick={() => openEditDialog(treatment, "treatment")}>
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDelete(treatment.id, "treatment")}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                      <div className="flex items-center gap-1">
+                        <Clock className="h-4 w-4" />
+                        {treatment.duration} min
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <DollarSign className="h-4 w-4" />${treatment.base_price.toFixed(2)}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {treatment.treatment_categories && (
+                        <Badge
+                          variant="secondary"
+                          style={{
+                            backgroundColor: `${getCategoryColor(treatment.treatment_categories)}20`,
+                            color: getCategoryColor(treatment.treatment_categories),
+                            borderColor: getCategoryColor(treatment.treatment_categories),
+                          }}
+                        >
+                          {getCategoryName(treatment.treatment_categories)}
+                        </Badge>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            {filteredTreatments.length === 0 && (
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-12">
                   <div className="text-muted-foreground text-center">
-                    <h3 className="text-lg font-medium mb-2">No treatments found</h3>
-                    <p>Get started by creating your first treatment</p>
+                    <p className="text-lg font-medium">No treatments found</p>
+                    <p className="text-sm">
+                      {searchQuery || selectedCategory !== "all"
+                        ? "Try adjusting your search or filters"
+                        : "Create your first treatment to get started"}
+                    </p>
                   </div>
                 </CardContent>
               </Card>
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {filteredTreatments.map((treatment) => (
-                  <Card key={treatment.id} className="hover:shadow-md transition-shadow">
-                    <CardHeader className="pb-3">
-                      <div className="flex justify-between items-start">
-                        <div className="flex-1">
-                          <CardTitle className="text-lg">{treatment.name}</CardTitle>
-                          {treatment.description && (
-                            <CardDescription className="mt-1">{treatment.description}</CardDescription>
-                          )}
-                        </div>
-                        <div className="flex gap-1 ml-2">
-                          <Button variant="ghost" size="sm" onClick={() => openEditDialog(treatment, "treatment")}>
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => handleDelete(treatment.id, "treatment")}>
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="pt-0">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Clock className="h-4 w-4" />
-                          {treatment.duration} minutes
-                        </div>
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <DollarSign className="h-4 w-4" />${treatment.base_price.toFixed(2)}
-                        </div>
-                        {treatment.treatment_categories && (
-                          <div className="flex items-center gap-2">
-                            <Tag className="h-4 w-4 text-muted-foreground" />
-                            <Badge
-                              variant="secondary"
-                              style={{
-                                backgroundColor: `${getCategoryColor(treatment.treatment_categories)}20`,
-                                color: getCategoryColor(treatment.treatment_categories),
-                                borderColor: getCategoryColor(treatment.treatment_categories),
-                              }}
-                            >
-                              {getCategoryName(treatment.treatment_categories)}
-                            </Badge>
-                          </div>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
             )}
           </TabsContent>
 
           <TabsContent value="addons" className="space-y-4">
-            {filteredAddons.length === 0 ? (
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-semibold">Add-ons</h2>
+              <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button onClick={resetForm}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add Add-on
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="sm:max-w-[425px]">
+                  <DialogHeader>
+                    <DialogTitle>Create New Add-on</DialogTitle>
+                    <DialogDescription>Add a new add-on service to enhance your treatments.</DialogDescription>
+                  </DialogHeader>
+                  <div className="grid gap-4 py-4">
+                    <div className="grid gap-2">
+                      <Label htmlFor="addon-name">Name</Label>
+                      <Input
+                        id="addon-name"
+                        value={formData.name}
+                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                        placeholder="Add-on name"
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="addon-description">Description</Label>
+                      <Textarea
+                        id="addon-description"
+                        value={formData.description}
+                        onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                        placeholder="Add-on description"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="grid gap-2">
+                        <Label htmlFor="addon-duration">Duration (minutes)</Label>
+                        <Input
+                          id="addon-duration"
+                          type="number"
+                          value={formData.duration}
+                          onChange={(e) => setFormData({ ...formData, duration: Number.parseInt(e.target.value) || 0 })}
+                          placeholder="0"
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="addon-price">Price</Label>
+                        <Input
+                          id="addon-price"
+                          type="number"
+                          step="0.01"
+                          value={formData.base_price}
+                          onChange={(e) =>
+                            setFormData({ ...formData, base_price: Number.parseFloat(e.target.value) || 0 })
+                          }
+                          placeholder="25.00"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="addon-category">Category</Label>
+                      <Select
+                        value={formData.treatment_categories}
+                        onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select category" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {categories.map((category) => (
+                            <SelectItem key={category.id} value={category.id}>
+                              <div className="flex items-center gap-2">
+                                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                                {category.name}
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <DialogFooter>
+                    <Button type="submit" onClick={handleCreate}>
+                      Create Add-on
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {filteredAddons.map((addon) => (
+                <Card key={addon.id}>
+                  <CardHeader className="pb-3">
+                    <div className="flex justify-between items-start">
+                      <div className="space-y-1">
+                        <CardTitle className="text-lg">{addon.name}</CardTitle>
+                        {addon.description && (
+                          <CardDescription className="text-sm">{addon.description}</CardDescription>
+                        )}
+                      </div>
+                      <div className="flex gap-1">
+                        <Button variant="ghost" size="icon" onClick={() => openEditDialog(addon, "addon")}>
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDelete(addon.id, "addon")}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                      <div className="flex items-center gap-1">
+                        <Clock className="h-4 w-4" />
+                        {addon.duration} min
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <DollarSign className="h-4 w-4" />${addon.base_price.toFixed(2)}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {addon.treatment_categories && (
+                        <Badge
+                          variant="secondary"
+                          style={{
+                            backgroundColor: `${getCategoryColor(addon.treatment_categories)}20`,
+                            color: getCategoryColor(addon.treatment_categories),
+                            borderColor: getCategoryColor(addon.treatment_categories),
+                          }}
+                        >
+                          {getCategoryName(addon.treatment_categories)}
+                        </Badge>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            {filteredAddons.length === 0 && (
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-12">
                   <div className="text-muted-foreground text-center">
-                    <h3 className="text-lg font-medium mb-2">No add-ons found</h3>
-                    <p>Get started by creating your first add-on</p>
+                    <p className="text-lg font-medium">No add-ons found</p>
+                    <p className="text-sm">
+                      {searchQuery || selectedCategory !== "all"
+                        ? "Try adjusting your search or filters"
+                        : "Create your first add-on to get started"}
+                    </p>
                   </div>
                 </CardContent>
               </Card>
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {filteredAddons.map((addon) => (
-                  <Card key={addon.id} className="hover:shadow-md transition-shadow">
+            )}
+          </TabsContent>
+
+          <TabsContent value="categories" className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-semibold">Categories Overview</h2>
+              <Button onClick={() => (window.location.href = "/admin/categories")}>
+                <Tag className="h-4 w-4 mr-2" />
+                Manage Categories
+              </Button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {categories.map((category) => {
+                const treatmentCount = treatments.filter((t) => t.treatment_categories === category.id).length
+                const addonCount = addons.filter((a) => a.treatment_categories === category.id).length
+                const totalCount = treatmentCount + addonCount
+
+                return (
+                  <Card key={category.id}>
                     <CardHeader className="pb-3">
-                      <div className="flex justify-between items-start">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="w-6 h-6 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: category.color }}
+                        />
                         <div className="flex-1">
-                          <CardTitle className="text-lg">{addon.name}</CardTitle>
-                          {addon.description && <CardDescription className="mt-1">{addon.description}</CardDescription>}
+                          <CardTitle className="text-lg">{category.name}</CardTitle>
+                          {category.description && (
+                            <CardDescription className="text-sm">{category.description}</CardDescription>
+                          )}
                         </div>
-                        <div className="flex gap-1 ml-2">
-                          <Button variant="ghost" size="sm" onClick={() => openEditDialog(addon, "addon")}>
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => handleDelete(addon.id, "addon")}>
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
+                        {category.icon && <span className="text-lg">{category.icon}</span>}
                       </div>
                     </CardHeader>
-                    <CardContent className="pt-0">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Clock className="h-4 w-4" />
-                          {addon.duration} minutes
-                        </div>
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <DollarSign className="h-4 w-4" />${addon.base_price.toFixed(2)}
-                        </div>
-                        {addon.treatment_categories && (
-                          <div className="flex items-center gap-2">
-                            <Tag className="h-4 w-4 text-muted-foreground" />
-                            <Badge
-                              variant="secondary"
-                              style={{
-                                backgroundColor: `${getCategoryColor(addon.treatment_categories)}20`,
-                                color: getCategoryColor(addon.treatment_categories),
-                                borderColor: getCategoryColor(addon.treatment_categories),
-                              }}
-                            >
-                              {getCategoryName(addon.treatment_categories)}
-                            </Badge>
-                          </div>
-                        )}
+                    <CardContent className="space-y-3">
+                      <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                        <div>{treatmentCount} treatments</div>
+                        <div>{addonCount} add-ons</div>
+                        <div className="font-medium">{totalCount} total</div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Badge variant={category.is_active ? "default" : "secondary"}>
+                          {category.is_active ? "Active" : "Inactive"}
+                        </Badge>
                       </div>
                     </CardContent>
                   </Card>
-                ))}
-              </div>
+                )
+              })}
+            </div>
+
+            {categories.length === 0 && (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12">
+                  <Tag className="h-12 w-12 text-muted-foreground mb-4" />
+                  <div className="text-muted-foreground text-center">
+                    <p className="text-lg font-medium">No categories found</p>
+                    <p className="text-sm mb-4">Create categories to organize your treatments and add-ons</p>
+                    <Button onClick={() => (window.location.href = "/admin/categories")}>
+                      <Plus className="h-4 w-4 mr-2" />
+                      Create Categories
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
             )}
           </TabsContent>
         </Tabs>
 
         {/* Edit Dialog */}
         <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-          <DialogContent className="max-w-md">
+          <DialogContent className="sm:max-w-[425px]">
             <DialogHeader>
               <DialogTitle>Edit {editingType === "treatment" ? "Treatment" : "Add-on"}</DialogTitle>
               <DialogDescription>
-                Update the {editingType === "treatment" ? "treatment" : "add-on"} details
+                Update the {editingType === "treatment" ? "treatment" : "add-on"} details.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-4">
-              <div>
+            <div className="grid gap-4 py-4">
+              <div className="grid gap-2">
                 <Label htmlFor="edit-name">Name</Label>
                 <Input
                   id="edit-name"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Enter name"
+                  placeholder="Name"
                 />
               </div>
-              <div>
+              <div className="grid gap-2">
                 <Label htmlFor="edit-description">Description</Label>
                 <Textarea
                   id="edit-description"
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Enter description"
-                  rows={3}
+                  placeholder="Description"
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <div>
+                <div className="grid gap-2">
                   <Label htmlFor="edit-duration">Duration (minutes)</Label>
                   <Input
                     id="edit-duration"
                     type="number"
                     value={formData.duration}
                     onChange={(e) => setFormData({ ...formData, duration: Number.parseInt(e.target.value) || 0 })}
-                    min="0"
                   />
                 </div>
-                <div>
-                  <Label htmlFor="edit-price">Price ($)</Label>
+                <div className="grid gap-2">
+                  <Label htmlFor="edit-price">Price</Label>
                   <Input
                     id="edit-price"
                     type="number"
                     step="0.01"
                     value={formData.base_price}
                     onChange={(e) => setFormData({ ...formData, base_price: Number.parseFloat(e.target.value) || 0 })}
-                    min="0"
                   />
                 </div>
               </div>
-              <div>
+              <div className="grid gap-2">
                 <Label htmlFor="edit-category">Category</Label>
                 <Select
                   value={formData.treatment_categories}
@@ -544,7 +916,6 @@ export default function TreatmentsPage() {
                     <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">No Category</SelectItem>
                     {categories.map((category) => (
                       <SelectItem key={category.id} value={category.id}>
                         <div className="flex items-center gap-2">
@@ -556,13 +927,12 @@ export default function TreatmentsPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleEdit}>Save Changes</Button>
-              </div>
             </div>
+            <DialogFooter>
+              <Button type="submit" onClick={handleEdit}>
+                Update {editingType === "treatment" ? "Treatment" : "Add-on"}
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>
