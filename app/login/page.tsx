@@ -108,21 +108,18 @@ export default function LoginPage() {
     setError(null)
 
     try {
-      // Clear any existing session first
-      await supabase.auth.signOut()
+      console.log("🔍 [DEBUG] Starting login process for:", email.trim())
 
-      // Small delay to ensure clean state
-      await new Promise((resolve) => setTimeout(resolve, 300))
-
-      console.log("Attempting login for:", email.trim())
-
+      // Simple sign in without clearing session first
       const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password: password,
       })
 
+      console.log("📡 [DEBUG] Auth response:", { user: data.user?.id, error: authError })
+
       if (authError) {
-        console.error("Auth error:", authError)
+        console.error("❌ [DEBUG] Auth error:", authError)
         setError(authError.message)
         return
       }
@@ -132,37 +129,37 @@ export default function LoginPage() {
         return
       }
 
-      console.log("Login successful, checking profile...")
+      console.log("✅ [DEBUG] Login successful, checking profile...")
 
-      // Wait for the session to be established
-      await new Promise((resolve) => setTimeout(resolve, 500))
+      // Wait a moment for the session to be established
+      await new Promise((resolve) => setTimeout(resolve, 1000))
 
       // Get user context to check location requirements
       const result = await getCurrentUserWithProfile()
 
       if (!result) {
-        console.error("No profile found after login")
+        console.error("❌ [DEBUG] No profile found after login")
         setError(`No profile found for ${email}. Please contact your administrator.`)
         await supabase.auth.signOut()
         return
       }
 
-      console.log("Profile found:", result.profile.role, "Needs location selection:", result.needsLocationSelection)
+      console.log("✅ [DEBUG] Profile found:", result.profile?.role)
 
       // Check if user needs location selection
       if (result.needsLocationSelection) {
         setUserContext(result)
         setShowLocationSelector(true)
       } else {
-        console.log("Redirecting to dashboard...")
+        console.log("🔄 [DEBUG] Redirecting to dashboard...")
         // Use window.location for clean redirect
         setTimeout(() => {
           window.location.href = "/dashboard"
-        }, 200)
+        }, 500)
       }
     } catch (err) {
-      console.error("Login error:", err)
-      setError("Connection error. Please try again.")
+      console.error("❌ [DEBUG] Login error:", err)
+      setError("Connection error. Please check your internet connection and try again.")
     } finally {
       setIsLoading(false)
     }
