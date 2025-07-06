@@ -63,14 +63,10 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
-  const [categoryFilter, setCategoryFilter] = useState<string>("all")
-  const [statusFilter, setStatusFilter] = useState<string>("all")
-  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [selectedAddon, setSelectedAddon] = useState<TreatmentAddon | null>(null)
 
   // Form state
   const [formData, setFormData] = useState({
+    id: "",
     name: "",
     description: "",
     base_price: "",
@@ -153,8 +149,6 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
         description: "Treatment addon created successfully",
       })
 
-      setIsCreateDialogOpen(false)
-      resetForm()
       onRefresh()
     } catch (error) {
       console.error("Error creating addon:", error)
@@ -169,7 +163,7 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
   const handleUpdateAddon = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!selectedAddon) return
+    if (!formData.id) return
 
     try {
       const addonData = {
@@ -185,7 +179,7 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
         updated_at: new Date().toISOString(),
       }
 
-      const { error } = await supabase.from("treatment_addons").update(addonData).eq("id", selectedAddon.id)
+      const { error } = await supabase.from("treatment_addons").update(addonData).eq("id", formData.id)
 
       if (error) throw error
 
@@ -194,9 +188,6 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
         description: "Treatment addon updated successfully",
       })
 
-      setIsEditDialogOpen(false)
-      setSelectedAddon(null)
-      resetForm()
       onRefresh()
     } catch (error) {
       console.error("Error updating addon:", error)
@@ -263,8 +254,8 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
   }
 
   const openEditDialog = (addon: TreatmentAddon) => {
-    setSelectedAddon(addon)
     setFormData({
+      id: addon.id,
       name: addon.name,
       description: addon.description || "",
       base_price: addon.base_price.toString(),
@@ -275,11 +266,12 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
       consent_text: addon.consent_text || "",
       is_active: addon.is_active,
     })
-    setIsEditDialogOpen(true)
+    onEdit(addon)
   }
 
   const resetForm = () => {
     setFormData({
+      id: "",
       name: "",
       description: "",
       base_price: "",
@@ -297,14 +289,7 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
       addon.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       addon.description?.toLowerCase().includes(searchTerm.toLowerCase())
 
-    const matchesCategory = categoryFilter === "all" || addon.treatment_categories === categoryFilter
-
-    const matchesStatus =
-      statusFilter === "all" ||
-      (statusFilter === "active" && addon.is_active) ||
-      (statusFilter === "inactive" && !addon.is_active)
-
-    return matchesSearch && matchesCategory && matchesStatus
+    return matchesSearch
   })
 
   if (loading) {
@@ -332,7 +317,7 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
           <p className="text-sm text-muted-foreground">Manage additional services that can be added to treatments</p>
         </div>
 
-        <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+        <Dialog open={false} onOpenChange={() => {}}>
           <DialogTrigger asChild>
             <Button>
               <Plus className="mr-2 h-4 w-4" />
@@ -489,7 +474,7 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
               </div>
 
               <div className="flex justify-end space-x-2">
-                <Button type="button" variant="outline" onClick={() => setIsCreateDialogOpen(false)}>
+                <Button type="button" variant="outline" onClick={() => {}}>
                   Cancel
                 </Button>
                 <Button type="submit">Create Add-on</Button>
@@ -510,34 +495,6 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
             className="pl-10"
           />
         </div>
-
-        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-48">
-            <SelectValue placeholder="Filter by category" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Categories</SelectItem>
-            {categories.map((category) => (
-              <SelectItem key={category.id} value={category.id}>
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                  {category.name}
-                </div>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-32">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="inactive">Inactive</SelectItem>
-          </SelectContent>
-        </Select>
       </div>
 
       {/* Add-ons Table */}
@@ -608,171 +565,6 @@ export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: T
           </TableBody>
         </Table>
       </div>
-
-      {/* Edit Dialog */}
-      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Edit Treatment Add-on</DialogTitle>
-            <DialogDescription>Update the add-on details.</DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleUpdateAddon} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="edit-name">Name *</Label>
-                <Input
-                  id="edit-name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-base_price">Price *</Label>
-                <div className="relative">
-                  <DollarSign className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    id="edit-base_price"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={formData.base_price}
-                    onChange={(e) => setFormData({ ...formData, base_price: e.target.value })}
-                    className="pl-10"
-                    required
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="edit-description">Description</Label>
-              <Textarea
-                id="edit-description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                rows={3}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="edit-duration">Duration (minutes)</Label>
-                <div className="relative">
-                  <Clock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    id="edit-duration"
-                    type="number"
-                    min="0"
-                    value={formData.duration}
-                    onChange={(e) => setFormData({ ...formData, duration: e.target.value })}
-                    className="pl-10"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-treatment_categories">Category</Label>
-                <Select
-                  value={formData.treatment_categories}
-                  onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">No category</SelectItem>
-                    {categories.map((category) => (
-                      <SelectItem key={category.id} value={category.id}>
-                        <div className="flex items-center gap-2">
-                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                          {category.name}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="edit-treatment_id">Associated Treatment (Optional)</Label>
-                <Select
-                  value={formData.treatment_id}
-                  onValueChange={(value) => setFormData({ ...formData, treatment_id: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select treatment" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">No specific treatment</SelectItem>
-                    {treatments.map((treatment) => (
-                      <SelectItem key={treatment.id} value={treatment.id}>
-                        {treatment.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Consent Section */}
-            <div className="space-y-4 border-t pt-4">
-              <div className="flex items-center space-x-2">
-                <Switch
-                  id="edit-consent_required"
-                  checked={formData.consent_required}
-                  onCheckedChange={(checked) => setFormData({ ...formData, consent_required: checked })}
-                />
-                <Label htmlFor="edit-consent_required">Requires Special Consent</Label>
-              </div>
-
-              {formData.consent_required && (
-                <div className="space-y-2">
-                  <Label htmlFor="edit-consent_text">Consent Text</Label>
-                  <Textarea
-                    id="edit-consent_text"
-                    value={formData.consent_text}
-                    onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
-                    placeholder="I understand that this add-on involves... Please confirm your consent."
-                    rows={4}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    This text will be shown to clients during booking and they must agree before proceeding.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <Switch
-                id="edit-is_active"
-                checked={formData.is_active}
-                onCheckedChange={(checked) => setFormData({ ...formData, is_active: checked })}
-              />
-              <Label htmlFor="edit-is_active">Active</Label>
-            </div>
-
-            <div className="flex justify-end space-x-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setIsEditDialogOpen(false)
-                  setSelectedAddon(null)
-                  resetForm()
-                }}
-              >
-                Cancel
-              </Button>
-              <Button type="submit">Update Add-on</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
