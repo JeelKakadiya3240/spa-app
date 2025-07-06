@@ -18,10 +18,11 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Search, Edit, Trash2, Clock, DollarSign, Tag, AlertCircle, X } from "lucide-react"
+import { Plus, Search, Edit, Trash2, Clock, DollarSign, AlertCircle, X } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useToast } from "@/hooks/use-toast"
 import { DashboardLayout } from "@/components/dashboard-layout"
+import { CategoryManagement } from "@/components/category-management"
 import {
   getTreatments,
   getTreatmentAddons,
@@ -759,69 +760,7 @@ export default function TreatmentsPage() {
           </TabsContent>
 
           <TabsContent value="categories" className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h2 className="text-xl font-semibold">Categories Overview</h2>
-              <Button onClick={() => (window.location.href = "/admin/categories")}>
-                <Tag className="h-4 w-4 mr-2" />
-                Manage Categories
-              </Button>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {categories.map((category) => {
-                const treatmentCount = treatments.filter((t) => t.treatment_categories === category.id).length
-                const addonCount = addons.filter((a) => a.treatment_categories === category.id).length
-                const totalCount = treatmentCount + addonCount
-
-                return (
-                  <Card key={category.id}>
-                    <CardHeader className="pb-3">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className="w-6 h-6 rounded-full flex-shrink-0"
-                          style={{ backgroundColor: category.color }}
-                        />
-                        <div className="flex-1">
-                          <CardTitle className="text-lg">{category.name}</CardTitle>
-                          {category.description && (
-                            <CardDescription className="text-sm">{category.description}</CardDescription>
-                          )}
-                        </div>
-                        {category.icon && <span className="text-lg">{category.icon}</span>}
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                        <div>{treatmentCount} treatments</div>
-                        <div>{addonCount} add-ons</div>
-                        <div className="font-medium">{totalCount} total</div>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Badge variant={category.is_active ? "default" : "secondary"}>
-                          {category.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })}
-            </div>
-
-            {categories.length === 0 && (
-              <Card>
-                <CardContent className="flex flex-col items-center justify-center py-12">
-                  <Tag className="h-12 w-12 text-muted-foreground mb-4" />
-                  <div className="text-muted-foreground text-center">
-                    <p className="text-lg font-medium">No categories found</p>
-                    <p className="text-sm mb-4">Create categories to organize your treatments and add-ons</p>
-                    <Button onClick={() => (window.location.href = "/admin/categories")}>
-                      <Plus className="h-4 w-4 mr-2" />
-                      Create Categories
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
+            <CategoryManagement />
           </TabsContent>
         </Tabs>
 
