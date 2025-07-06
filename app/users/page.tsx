@@ -4,454 +4,493 @@ import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/hooks/use-toast"
-import { Users, Plus, Search, MapPin, Mail, Calendar, Edit, Trash2, UserCheck, UserX, Building2 } from "lucide-react"
+import { DashboardLayout } from "@/components/dashboard-layout"
 import { CreateUserForm } from "@/components/create-user-form"
 import { EditUserForm } from "@/components/edit-user-form"
-import { UserActivityDialog } from "@/components/user-activity-dialog"
-import { UserLocationStatsDialog } from "@/components/user-location-stats-dialog"
-import { getAllUsers, deleteUser, type UserProfile } from "@/lib/user"
-import { getLocations, type Location } from "@/lib/locations"
+import {
+  Users,
+  Plus,
+  Search,
+  UserCheck,
+  UserX,
+  Shield,
+  Building,
+  Stethoscope,
+  MessageSquare,
+  AlertCircle,
+  Edit,
+  Trash2,
+} from "lucide-react"
+import { getUsersWithLocations, deleteUser, getUserStats, type UserProfile, type UserWithLocations } from "@/lib/user"
 
 export default function UsersPage() {
-  const [users, setUsers] = useState<UserProfile[]>([])
-  const [locations, setLocations] = useState<Location[]>([])
+  const [users, setUsers] = useState<UserWithLocations[]>([])
+  const [filteredUsers, setFilteredUsers] = useState<UserWithLocations[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [roleFilter, setRoleFilter] = useState<string>("all")
-  const [locationFilter, setLocationFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null)
-  const [showCreateDialog, setShowCreateDialog] = useState(false)
-  const [showEditDialog, setShowEditDialog] = useState(false)
-  const [showActivityDialog, setShowActivityDialog] = useState(false)
-  const [showLocationStatsDialog, setShowLocationStatsDialog] = useState(false)
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [stats, setStats] = useState({
+    total: 0,
+    active: 0,
+    inactive: 0,
+    byRole: {} as Record<string, number>,
+  })
 
+  // Load users on mount
   useEffect(() => {
-    loadData()
+    loadUsers()
+    loadStats()
   }, [])
 
-  const loadData = async () => {
+  // Filter users when search/filter changes
+  useEffect(() => {
+    filterUsers()
+  }, [users, searchTerm, roleFilter, statusFilter])
+
+  const loadUsers = async () => {
     try {
-      console.log("🔄 UsersPage: Loading users and locations...")
       setLoading(true)
+      setError(null)
 
-      const [usersResult, locationsResult] = await Promise.all([getAllUsers(), getLocations()])
+      console.log("🔍 [DEBUG] Loading users...")
+      const result = await getUsersWithLocations()
 
-      console.log("📊 UsersPage: Users result:", usersResult)
-      console.log("📊 UsersPage: Locations result:", locationsResult)
-
-      setUsers(usersResult)
-      setLocations(locationsResult)
+      if (result.success) {
+        console.log("✅ [DEBUG] Users loaded:", result.users?.length)
+        setUsers(result.users || [])
+      } else {
+        console.error("❌ [DEBUG] Failed to load users:", result.error)
+        setError(result.error || "Failed to load users")
+      }
     } catch (error) {
-      console.error("❌ UsersPage: Error loading data:", error)
-      toast({
-        title: "Error",
-        description: "Failed to load users and locations",
-        variant: "destructive",
-      })
+      console.error("❌ [DEBUG] Error loading users:", error)
+      setError("Failed to load users")
     } finally {
       setLoading(false)
     }
   }
 
-  const handleDeleteUser = async (userId: string) => {
-    if (!confirm("Are you sure you want to delete this user?")) return
+  const loadStats = async () => {
+    try {
+      const userStats = await getUserStats()
+      setStats(userStats)
+    } catch (error) {
+      console.error("Error loading user stats:", error)
+    }
+  }
+
+  const filterUsers = () => {
+    let filtered = [...users]
+
+    // Search filter
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      filtered = filtered.filter(
+        (user) =>
+          user.full_name.toLowerCase().includes(term) ||
+          user.email.toLowerCase().includes(term) ||
+          user.role.toLowerCase().includes(term),
+      )
+    }
+
+    // Role filter
+    if (roleFilter !== "all") {
+      filtered = filtered.filter((user) => user.role === roleFilter)
+    }
+
+    // Status filter
+    if (statusFilter !== "all") {
+      if (statusFilter === "active") {
+        filtered = filtered.filter((user) => user.is_active)
+      } else if (statusFilter === "inactive") {
+        filtered = filtered.filter((user) => !user.is_active)
+      }
+    }
+
+    setFilteredUsers(filtered)
+  }
+
+  const handleDeleteUser = async (userId: string, userName: string) => {
+    if (!confirm(`Are you sure you want to deactivate ${userName}? This action can be reversed.`)) {
+      return
+    }
 
     try {
-      console.log("🗑️ UsersPage: Deleting user:", userId)
       const result = await deleteUser(userId)
 
       if (result.success) {
         toast({
           title: "Success",
-          description: "User deleted successfully",
+          description: "User deactivated successfully",
         })
-        loadData()
+        loadUsers()
+        loadStats()
       } else {
-        throw new Error(result.error || "Failed to delete user")
+        toast({
+          title: "Error",
+          description: result.error || "Failed to deactivate user",
+          variant: "destructive",
+        })
       }
     } catch (error) {
-      console.error("❌ UsersPage: Error deleting user:", error)
+      console.error("Error deactivating user:", error)
       toast({
         title: "Error",
-        description: "Failed to delete user",
+        description: "Failed to deactivate user",
         variant: "destructive",
       })
     }
   }
 
-  const handleEditUser = (user: UserProfile) => {
-    console.log("✏️ UsersPage: Editing user:", user)
-    setSelectedUser(user)
-    setShowEditDialog(true)
-  }
-
-  const handleViewActivity = (user: UserProfile) => {
-    console.log("📊 UsersPage: Viewing activity for user:", user)
-    setSelectedUser(user)
-    setShowActivityDialog(true)
-  }
-
-  const handleViewLocationStats = (user: UserProfile) => {
-    console.log("📍 UsersPage: Viewing location stats for user:", user)
-    setSelectedUser(user)
-    setShowLocationStatsDialog(true)
-  }
-
-  const filteredUsers = users.filter((user) => {
-    const matchesSearch =
-      user.first_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.last_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.full_name?.toLowerCase().includes(searchTerm.toLowerCase())
-
-    const matchesRole = roleFilter === "all" || user.role === roleFilter
-    const matchesStatus =
-      statusFilter === "all" ||
-      (statusFilter === "active" && user.is_active) ||
-      (statusFilter === "inactive" && !user.is_active)
-
-    const matchesLocation =
-      locationFilter === "all" ||
-      (user.location_ids && user.location_ids.includes(locationFilter)) ||
-      user.current_location_id === locationFilter ||
-      user.primary_location_id === locationFilter ||
-      (user.view_all_locations && locationFilter !== "all")
-
-    return matchesSearch && matchesRole && matchesStatus && matchesLocation
-  })
-
-  const getRoleBadgeColor = (role: string) => {
+  const getRoleIcon = (role: string) => {
     switch (role) {
       case "admin":
-        return "bg-red-100 text-red-800"
+        return <Shield className="h-4 w-4" />
       case "office":
-        return "bg-blue-100 text-blue-800"
+        return <Building className="h-4 w-4" />
       case "aesthetician":
-        return "bg-green-100 text-green-800"
+        return <Stethoscope className="h-4 w-4" />
       case "consultant":
-        return "bg-purple-100 text-purple-800"
+        return <MessageSquare className="h-4 w-4" />
       default:
-        return "bg-gray-100 text-gray-800"
+        return <Users className="h-4 w-4" />
     }
   }
 
-  const getLocationNames = (user: UserProfile) => {
-    if (user.view_all_locations) return "All Locations"
-
-    const locationIds = user.location_ids || []
-    if (locationIds.length === 0) {
-      if (user.primary_location_id || user.current_location_id) {
-        const locationId = user.primary_location_id || user.current_location_id
-        const location = locations.find((loc) => loc.id === locationId)
-        return location?.name || "Unknown location"
-      }
-      return "No locations"
+  const getRoleBadgeVariant = (role: string) => {
+    switch (role) {
+      case "admin":
+        return "destructive"
+      case "office":
+        return "default"
+      case "aesthetician":
+        return "secondary"
+      case "consultant":
+        return "outline"
+      default:
+        return "secondary"
     }
-
-    const locationNames = locationIds.map((id) => locations.find((loc) => loc.id === id)?.name).filter(Boolean)
-
-    return locationNames.length > 0 ? locationNames.join(", ") : "Unknown locations"
   }
 
-  const getUserInitials = (user: UserProfile) => {
-    const firstName = user.first_name || ""
-    const lastName = user.last_name || ""
-    if (firstName && lastName) {
-      return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase()
-    }
-    if (user.full_name) {
-      const names = user.full_name.split(" ")
-      return names.length > 1
-        ? `${names[0].charAt(0)}${names[names.length - 1].charAt(0)}`.toUpperCase()
-        : names[0].charAt(0).toUpperCase()
-    }
-    return user.email.charAt(0).toUpperCase()
-  }
-
-  const getUserDisplayName = (user: UserProfile) => {
-    if (user.full_name) return user.full_name
-    if (user.first_name && user.last_name) return `${user.first_name} ${user.last_name}`
-    if (user.first_name) return user.first_name
-    return user.email.split("@")[0]
+  const formatRoleName = (role: string) => {
+    return role.charAt(0).toUpperCase() + role.slice(1)
   }
 
   if (loading) {
     return (
-      <div className="container mx-auto p-6">
-        <div className="flex items-center justify-center h-64">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
-            <p className="text-gray-600">Loading users...</p>
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight">Users</h1>
+              <p className="text-muted-foreground">Manage user accounts and permissions</p>
+            </div>
+            <Skeleton className="h-10 w-32" />
           </div>
+
+          <div className="grid gap-4 md:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <Card key={i}>
+                <CardHeader className="pb-2">
+                  <Skeleton className="h-4 w-20" />
+                </CardHeader>
+                <CardContent>
+                  <Skeleton className="h-8 w-12" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <Card>
+            <CardHeader>
+              <Skeleton className="h-6 w-32" />
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-2">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            </CardContent>
+          </Card>
         </div>
-      </div>
+      </DashboardLayout>
+    )
+  }
+
+  if (error) {
+    return (
+      <DashboardLayout>
+        <div className="flex items-center justify-center min-h-[400px]">
+          <Alert className="max-w-md">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        </div>
+      </DashboardLayout>
     )
   }
 
   return (
-    <div className="container mx-auto p-6 space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">User Management</h1>
-          <p className="text-gray-600 mt-1">Manage users, roles, and location assignments</p>
-        </div>
-        <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="h-4 w-4 mr-2" />
-              Add User
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
-            <DialogHeader>
-              <DialogTitle>Create New User</DialogTitle>
-            </DialogHeader>
-            <CreateUserForm
-              locations={locations}
-              onSuccess={() => {
-                setShowCreateDialog(false)
-                loadData()
-              }}
-              onCancel={() => setShowCreateDialog(false)}
-            />
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center">
-              <Users className="h-8 w-8 text-blue-600" />
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600">Total Users</p>
-                <p className="text-2xl font-bold text-gray-900">{users.length}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center">
-              <UserCheck className="h-8 w-8 text-green-600" />
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600">Active Users</p>
-                <p className="text-2xl font-bold text-gray-900">{users.filter((u) => u.is_active).length}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center">
-              <UserX className="h-8 w-8 text-red-600" />
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600">Inactive Users</p>
-                <p className="text-2xl font-bold text-gray-900">{users.filter((u) => !u.is_active).length}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center">
-              <Building2 className="h-8 w-8 text-purple-600" />
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600">Locations</p>
-                <p className="text-2xl font-bold text-gray-900">{locations.length}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Filters */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                <Input
-                  placeholder="Search users by name or email..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-10"
-                />
-              </div>
-            </div>
-            <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger className="w-full md:w-40">
-                <SelectValue placeholder="Filter by role" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Roles</SelectItem>
-                <SelectItem value="admin">Admin</SelectItem>
-                <SelectItem value="office">Office</SelectItem>
-                <SelectItem value="aesthetician">Aesthetician</SelectItem>
-                <SelectItem value="consultant">Consultant</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-full md:w-40">
-                <SelectValue placeholder="Filter by status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="inactive">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={locationFilter} onValueChange={setLocationFilter}>
-              <SelectTrigger className="w-full md:w-48">
-                <SelectValue placeholder="Filter by location" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Locations</SelectItem>
-                {locations.map((location) => (
-                  <SelectItem key={location.id} value={location.id}>
-                    {location.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+    <DashboardLayout>
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">Users</h1>
+            <p className="text-muted-foreground">Manage user accounts and permissions</p>
           </div>
-        </CardContent>
-      </Card>
 
-      {/* Users Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredUsers.map((user) => (
-          <Card key={user.id} className="hover:shadow-lg transition-shadow">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center space-x-3">
-                  <Avatar>
-                    <AvatarFallback className="bg-blue-100 text-blue-600">{getUserInitials(user)}</AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <CardTitle className="text-lg">{getUserDisplayName(user)}</CardTitle>
-                    <CardDescription className="flex items-center">
-                      <Mail className="h-3 w-3 mr-1" />
-                      {user.email}
-                    </CardDescription>
-                  </div>
-                </div>
-                <div className="flex items-center space-x-1">
-                  <Badge className={getRoleBadgeColor(user.role)} variant="secondary">
-                    {user.role}
-                  </Badge>
-                  <Badge
-                    variant={user.is_active ? "default" : "secondary"}
-                    className={user.is_active ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-800"}
-                  >
-                    {user.is_active ? "Active" : "Inactive"}
-                  </Badge>
-                </div>
-              </div>
+          <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="mr-2 h-4 w-4" />
+                Add User
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-[500px]">
+              <DialogHeader>
+                <DialogTitle>Create New User</DialogTitle>
+                <DialogDescription>Add a new user to your system.</DialogDescription>
+              </DialogHeader>
+              <CreateUserForm
+                onSuccess={() => {
+                  setIsCreateDialogOpen(false)
+                  loadUsers()
+                  loadStats()
+                }}
+                onCancel={() => setIsCreateDialogOpen(false)}
+              />
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        {/* Stats Cards */}
+        <div className="grid gap-4 md:grid-cols-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Total Users</CardTitle>
+              <Users className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent className="pt-0">
-              <div className="space-y-2">
-                <div className="flex items-center text-sm text-gray-600">
-                  <MapPin className="h-3 w-3 mr-2" />
-                  <span className="truncate">{getLocationNames(user)}</span>
-                </div>
-                <div className="flex items-center text-sm text-gray-600">
-                  <Calendar className="h-3 w-3 mr-2" />
-                  <span>Joined {new Date(user.created_at).toLocaleDateString()}</span>
-                </div>
-              </div>
-
-              <div className="flex justify-between items-center mt-4 pt-4 border-t">
-                <div className="flex space-x-2">
-                  <Button variant="outline" size="sm" onClick={() => handleEditUser(user)}>
-                    <Edit className="h-3 w-3 mr-1" />
-                    Edit
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => handleViewActivity(user)}>
-                    <Users className="h-3 w-3 mr-1" />
-                    Activity
-                  </Button>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleDeleteUser(user.id)}
-                  className="text-red-600 hover:text-red-700"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </Button>
-              </div>
+            <CardContent>
+              <div className="text-2xl font-bold">{stats.total}</div>
             </CardContent>
           </Card>
-        ))}
-      </div>
 
-      {filteredUsers.length === 0 && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Active Users</CardTitle>
+              <UserCheck className="h-4 w-4 text-green-600" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold text-green-600">{stats.active}</div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Inactive Users</CardTitle>
+              <UserX className="h-4 w-4 text-red-600" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold text-red-600">{stats.inactive}</div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Admins</CardTitle>
+              <Shield className="h-4 w-4 text-purple-600" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold text-purple-600">{stats.byRole.admin || 0}</div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Filters */}
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search users..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10"
+            />
+          </div>
+
+          <Select value={roleFilter} onValueChange={setRoleFilter}>
+            <SelectTrigger className="w-full sm:w-48">
+              <SelectValue placeholder="Filter by role" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Roles</SelectItem>
+              <SelectItem value="admin">Admin</SelectItem>
+              <SelectItem value="office">Office</SelectItem>
+              <SelectItem value="aesthetician">Aesthetician</SelectItem>
+              <SelectItem value="consultant">Consultant</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-full sm:w-48">
+              <SelectValue placeholder="Filter by status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="inactive">Inactive</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Users Table */}
         <Card>
-          <CardContent className="p-8 text-center">
-            <Users className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-            <h3 className="text-lg font-medium text-gray-900 mb-2">No users found</h3>
-            <p className="text-gray-600 mb-4">
-              {searchTerm || roleFilter !== "all" || statusFilter !== "all" || locationFilter !== "all"
-                ? "Try adjusting your filters to see more users."
-                : "Get started by creating your first user."}
-            </p>
-            {!searchTerm && roleFilter === "all" && statusFilter === "all" && locationFilter === "all" && (
-              <Button onClick={() => setShowCreateDialog(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                Add First User
-              </Button>
+          <CardHeader>
+            <CardTitle>Users ({filteredUsers.length})</CardTitle>
+            <CardDescription>Manage your team members and their access levels</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {filteredUsers.length === 0 ? (
+              <div className="text-center py-8">
+                <Users className="mx-auto h-12 w-12 text-muted-foreground" />
+                <h3 className="mt-4 text-lg font-semibold">No users found</h3>
+                <p className="text-muted-foreground">
+                  {searchTerm || roleFilter !== "all" || statusFilter !== "all"
+                    ? "Try adjusting your search or filters."
+                    : "Get started by creating your first user."}
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>User</TableHead>
+                      <TableHead>Role</TableHead>
+                      <TableHead>Locations</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredUsers.map((user) => (
+                      <TableRow key={user.id}>
+                        <TableCell>
+                          <div>
+                            <div className="font-medium">{user.full_name}</div>
+                            <div className="text-sm text-muted-foreground">{user.email}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={getRoleBadgeVariant(user.role)} className="flex items-center gap-1 w-fit">
+                            {getRoleIcon(user.role)}
+                            {formatRoleName(user.role)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {user.locations.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {user.locations.slice(0, 2).map((location) => (
+                                <Badge key={location.id} variant="outline" className="text-xs">
+                                  {location.name}
+                                </Badge>
+                              ))}
+                              {user.locations.length > 2 && (
+                                <Badge variant="outline" className="text-xs">
+                                  +{user.locations.length - 2} more
+                                </Badge>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">No locations</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={user.is_active ? "default" : "secondary"}>
+                            {user.is_active ? "Active" : "Inactive"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="text-sm">{new Date(user.created_at).toLocaleDateString()}</div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setSelectedUser(user)
+                                setIsEditDialogOpen(true)
+                              }}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDeleteUser(user.id, user.full_name)}
+                              disabled={!user.is_active}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </CardContent>
         </Card>
-      )}
 
-      {/* Edit User Dialog */}
-      {selectedUser && (
-        <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
+        {/* Edit User Dialog */}
+        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+          <DialogContent className="sm:max-w-[500px]">
             <DialogHeader>
               <DialogTitle>Edit User</DialogTitle>
+              <DialogDescription>Update user information and settings.</DialogDescription>
             </DialogHeader>
-            <EditUserForm
-              user={selectedUser}
-              locations={locations}
-              onSuccess={() => {
-                setShowEditDialog(false)
-                setSelectedUser(null)
-                loadData()
-              }}
-              onCancel={() => {
-                setShowEditDialog(false)
-                setSelectedUser(null)
-              }}
-            />
+            {selectedUser && (
+              <EditUserForm
+                user={selectedUser}
+                onSuccess={() => {
+                  setIsEditDialogOpen(false)
+                  setSelectedUser(null)
+                  loadUsers()
+                  loadStats()
+                }}
+                onCancel={() => {
+                  setIsEditDialogOpen(false)
+                  setSelectedUser(null)
+                }}
+              />
+            )}
           </DialogContent>
         </Dialog>
-      )}
-
-      {/* User Activity Dialog */}
-      {selectedUser && (
-        <UserActivityDialog user={selectedUser} open={showActivityDialog} onOpenChange={setShowActivityDialog} />
-      )}
-
-      {/* User Location Stats Dialog */}
-      {selectedUser && (
-        <UserLocationStatsDialog
-          user={selectedUser}
-          open={showLocationStatsDialog}
-          onOpenChange={setShowLocationStatsDialog}
-        />
-      )}
-    </div>
+      </div>
+    </DashboardLayout>
   )
 }
