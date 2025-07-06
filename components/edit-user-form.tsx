@@ -1,6 +1,7 @@
 "use client"
 
 import type React from "react"
+import type { UpdateUserData } from "@/lib/user" // Declare the UpdateUserData variable
 
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
@@ -10,7 +11,7 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { UserCog, Loader2, CheckCircle, MapPin } from "lucide-react"
+import { UserCog, Loader2, CheckCircle, MapPin, RefreshCw } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { updateUser, type UserProfile, type UserRole } from "@/lib/user"
 
@@ -41,6 +42,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
     view_all_locations: false,
   })
   const [saving, setSaving] = useState(false)
+  const [hasChanges, setHasChanges] = useState(false)
 
   // Initialize form data when user changes
   useEffect(() => {
@@ -78,6 +80,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
 
       console.log("📝 Setting form data:", newFormData)
       setFormData(newFormData)
+      setHasChanges(false)
     }
   }, [user, locations])
 
@@ -85,6 +88,7 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
     setFormData((prev) => {
       const newData = { ...prev, ...updates }
       console.log("📝 Form data updated:", newData)
+      setHasChanges(true)
       return newData
     })
   }
@@ -148,7 +152,20 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
       setSaving(true)
       console.log("💾 Updating user with data:", formData)
 
-      const result = await updateUser(user.id, formData)
+      // Prepare the update data
+      const updateData: UpdateUserData = {
+        first_name: formData.first_name,
+        last_name: formData.last_name,
+        role: formData.role,
+        is_active: formData.is_active,
+        current_location_id: formData.current_location_id,
+        view_all_locations: formData.view_all_locations,
+        location_ids: formData.location_ids,
+      }
+
+      console.log("🔄 Sending update data:", updateData)
+
+      const result = await updateUser(user.id, updateData)
 
       if (!result.success) {
         throw new Error(result.error || "Failed to update user")
@@ -160,6 +177,8 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
         title: "User Updated",
         description: `${formData.first_name} ${formData.last_name} has been updated successfully`,
       })
+
+      setHasChanges(false)
 
       // Call onSuccess to trigger parent refresh
       onSuccess?.()
@@ -209,9 +228,11 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
         <div className="flex items-center gap-2">
           <UserCog className="h-5 w-5" />
           <h2 className="text-lg sm:text-xl font-semibold">Edit User</h2>
+          {hasChanges && <RefreshCw className="h-4 w-4 text-orange-500" />}
         </div>
         <p className="text-sm text-muted-foreground mt-1">
           Update the details for {user.first_name} {user.last_name}
+          {hasChanges && <span className="text-orange-600 ml-2">• Unsaved changes</span>}
         </p>
       </div>
 
@@ -333,6 +354,9 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                       <span className="text-sm font-medium text-blue-900">Current Location Access</span>
                     </div>
                     <p className="text-sm text-blue-700">{getAssignedLocationNames()}</p>
+                    <p className="text-xs text-blue-600 mt-1">
+                      {formData.location_ids.length} location{formData.location_ids.length !== 1 ? "s" : ""} assigned
+                    </p>
                   </div>
                 </CardContent>
               </Card>
@@ -350,7 +374,9 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
                         return (
                           <div
                             key={location.id}
-                            className="flex items-center space-x-3 p-3 rounded-lg border hover:bg-gray-50 transition-colors"
+                            className={`flex items-center space-x-3 p-3 rounded-lg border transition-colors ${
+                              isChecked ? "bg-green-50 border-green-200" : "hover:bg-gray-50"
+                            }`}
                           >
                             <Switch
                               id={`location-${location.id}`}
@@ -448,7 +474,11 @@ export function EditUserForm({ user, locations = [], onSuccess }: EditUserFormPr
             >
               Cancel
             </Button>
-            <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto order-1 sm:order-2">
+            <Button
+              onClick={handleSubmit}
+              disabled={saving || !hasChanges}
+              className="w-full sm:w-auto order-1 sm:order-2"
+            >
               {saving ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />

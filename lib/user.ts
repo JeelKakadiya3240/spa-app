@@ -254,9 +254,10 @@ export async function updateUser(
   error?: string
 }> {
   try {
-    console.log("🔍 Updating user:", userId, updates)
+    console.log("🔍 Updating user:", userId, "with updates:", updates)
 
-    const updateData = {
+    // Prepare the update data
+    const updateData: any = {
       ...updates,
       updated_at: new Date().toISOString(),
     }
@@ -272,9 +273,32 @@ export async function updateUser(
       if (currentProfile) {
         const firstName = updates.first_name || currentProfile.first_name
         const lastName = updates.last_name || currentProfile.last_name
-        updateData.full_name = `${firstName} ${lastName}`
+        updateData.full_name = `${firstName} ${lastName}`.trim()
       }
     }
+
+    // Ensure location_ids is properly formatted
+    if (updates.location_ids !== undefined) {
+      updateData.location_ids = Array.isArray(updates.location_ids) ? updates.location_ids : []
+      console.log("📍 Setting location_ids to:", updateData.location_ids)
+    }
+
+    // If view_all_locations is true, clear location_ids
+    if (updates.view_all_locations === true) {
+      updateData.location_ids = []
+      updateData.current_location_id = null
+      console.log("🌐 Admin access enabled, clearing specific location assignments")
+    }
+
+    // Validate current_location_id is in location_ids (if both are provided)
+    if (updateData.location_ids && updateData.location_ids.length > 0 && updateData.current_location_id) {
+      if (!updateData.location_ids.includes(updateData.current_location_id)) {
+        updateData.current_location_id = updateData.location_ids[0]
+        console.log("🔄 Adjusted current_location_id to:", updateData.current_location_id)
+      }
+    }
+
+    console.log("💾 Final update data:", updateData)
 
     const { data, error } = await supabase.from("user_profiles").update(updateData).eq("id", userId).select().single()
 
@@ -285,22 +309,25 @@ export async function updateUser(
 
     console.log("✅ Updated user profile:", data)
 
+    // Return the updated profile in the expected format
+    const updatedProfile: UserProfile = {
+      id: data.id,
+      email: data.email || "",
+      first_name: data.first_name || "",
+      last_name: data.last_name || "",
+      full_name: data.full_name || `${data.first_name || ""} ${data.last_name || ""}`.trim() || "User",
+      role: data.role || "consultant",
+      is_active: data.is_active !== false,
+      current_location_id: data.current_location_id || null,
+      view_all_locations: data.view_all_locations || false,
+      location_ids: Array.isArray(data.location_ids) ? data.location_ids : [],
+      created_at: data.created_at || new Date().toISOString(),
+      updated_at: data.updated_at || new Date().toISOString(),
+    }
+
     return {
       success: true,
-      profile: {
-        id: data.id,
-        email: data.email || "",
-        first_name: data.first_name || "",
-        last_name: data.last_name || "",
-        full_name: data.full_name || `${data.first_name || ""} ${data.last_name || ""}`.trim() || "User",
-        role: data.role || "consultant",
-        is_active: data.is_active !== false,
-        current_location_id: data.current_location_id || null,
-        view_all_locations: data.view_all_locations || false,
-        location_ids: Array.isArray(data.location_ids) ? data.location_ids : [],
-        created_at: data.created_at || new Date().toISOString(),
-        updated_at: data.updated_at || new Date().toISOString(),
-      },
+      profile: updatedProfile,
     }
   } catch (error) {
     console.error("❌ Error in updateUser:", error)

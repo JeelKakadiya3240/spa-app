@@ -65,7 +65,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
   const handleRoleChange = (newRole: UserRole) => {
     const updates: Partial<UserFormData> = { role: newRole }
 
-    // If changing to admin, clear specific location assignments
+    // If changing to admin, clear location assignments
     if (newRole === "admin") {
       updates.location_ids = []
       updates.current_location_id = null
@@ -112,13 +112,15 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
 
     try {
       setSaving(true)
-      console.log("👤 Creating user:", formData)
+      console.log("👤 Creating user with data:", formData)
 
       const result = await createUser(formData)
 
       if (!result.success) {
         throw new Error(result.error || "Failed to create user")
       }
+
+      console.log("✅ User created successfully:", result.profile)
 
       toast({
         title: "User Created",
@@ -136,6 +138,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
         current_location_id: null,
       })
 
+      // Call onSuccess to trigger parent refresh
       onSuccess?.()
     } catch (error) {
       console.error("❌ Error creating user:", error)
@@ -172,6 +175,7 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
       return "No locations assigned"
     }
     const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id)).map((loc) => loc.name)
+
     return assignedLocations.length > 0 ? assignedLocations.join(", ") : "No matching locations found"
   }
 
@@ -301,6 +305,11 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                       <span className="text-sm font-medium text-blue-900">Location Access</span>
                     </div>
                     <p className="text-sm text-blue-700">{getAssignedLocationNames()}</p>
+                    <p className="text-xs text-blue-600 mt-1">
+                      {formData.role === "admin"
+                        ? "Admin users have access to all locations"
+                        : `${formData.location_ids.length} location${formData.location_ids.length !== 1 ? "s" : ""} assigned`}
+                    </p>
                   </div>
                 </CardContent>
               </Card>
@@ -318,7 +327,9 @@ export function CreateUserForm({ locations = [], onSuccess }: CreateUserFormProp
                         return (
                           <div
                             key={location.id}
-                            className="flex items-center space-x-3 p-3 rounded-lg border hover:bg-gray-50 transition-colors"
+                            className={`flex items-center space-x-3 p-3 rounded-lg border transition-colors ${
+                              isChecked ? "bg-green-50 border-green-200" : "hover:bg-gray-50"
+                            }`}
                           >
                             <Switch
                               id={`location-${location.id}`}
