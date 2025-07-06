@@ -5,7 +5,6 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Loader2, Globe } from "lucide-react"
 import { Sidebar } from "./sidebar"
-import { LocationSelectorModal } from "./location-selector-modal"
 import { LocationSwitcher } from "./location-switcher"
 import { supabase } from "@/lib/supabase"
 import { getCurrentUserWithProfile } from "@/lib/user"
@@ -18,14 +17,10 @@ interface DashboardLayoutProps {
 interface UserProfile {
   id: string
   email: string
-  first_name: string
-  last_name: string
   full_name: string
   role: string
   is_active: boolean
-  current_location_id: string | null
-  view_all_locations: boolean
-  location_ids: string[]
+  location_id: string | null
   created_at: string
   updated_at: string
 }
@@ -42,14 +37,12 @@ interface UserContext {
   profile: UserProfile
   currentLocation: Location | null
   availableLocations: Location[]
-  needsLocationSelection: boolean
 }
 
 export function DashboardLayout({ children, currentPath }: DashboardLayoutProps) {
   const [userContext, setUserContext] = useState<UserContext | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [showLocationSelector, setShowLocationSelector] = useState(false)
   const router = useRouter()
 
   useEffect(() => {
@@ -63,7 +56,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
 
         if (!isMounted) return
 
-        if (!result || !result.profile) {
+        if (!result?.success || !result.profile) {
           console.log("DashboardLayout: No user context found")
           setError("Authentication required")
           setLoading(false)
@@ -75,34 +68,35 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
           path: currentPath,
         })
 
-        // Create a simplified user context
+        // Create user context with proper location setup
         const context: UserContext = {
           user: result.user,
           profile: result.profile,
           currentLocation: null,
-          availableLocations: [],
-          needsLocationSelection: false,
+          availableLocations: result.availableLocations || [],
         }
 
-        // Set up locations based on role
+        // Set up current location based on role and profile
         if (result.profile.role === "admin" || result.profile.role === "office") {
-          // Admin users get all locations access
+          // Admin users default to "All Locations" view
           context.currentLocation = {
             id: "all",
             name: "All Locations",
             city: "System-wide",
             state: "",
           }
-          context.availableLocations = [context.currentLocation]
         } else {
-          // Regular users - for now just set a default
-          context.currentLocation = {
-            id: "default",
-            name: "Default Location",
-            city: "Main",
-            state: "Office",
+          // Regular users: use their primary location or first available location
+          if (result.profile.location_id && result.availableLocations) {
+            const primaryLocation = result.availableLocations.find((loc) => loc.id === result.profile.location_id)
+            if (primaryLocation) {
+              context.currentLocation = primaryLocation
+            } else if (result.availableLocations.length > 0) {
+              context.currentLocation = result.availableLocations[0]
+            }
+          } else if (result.availableLocations && result.availableLocations.length > 0) {
+            context.currentLocation = result.availableLocations[0]
           }
-          context.availableLocations = [context.currentLocation]
         }
 
         setUserContext(context)
@@ -134,18 +128,6 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
       subscription.unsubscribe()
     }
   }, [currentPath, router])
-
-  const handleLocationSelected = (location: Location) => {
-    console.log("DashboardLayout: Location selected:", location.name, "for path:", currentPath)
-    if (userContext) {
-      setUserContext({
-        ...userContext,
-        currentLocation: location,
-        needsLocationSelection: false,
-      })
-    }
-    setShowLocationSelector(false)
-  }
 
   const handleLocationChange = (location: Location) => {
     console.log("DashboardLayout: Location changed:", location.name, "for path:", currentPath)
@@ -190,7 +172,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
     )
   }
 
-  // Show error state but don't redirect automatically
+  // Show error state
   if (error || !userContext) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
@@ -244,64 +226,44 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
   }
 
   return (
-    <>
-      <div className="min-h-screen bg-gray-50 flex">
-        <Sidebar profile={userContext.profile} onLogout={handleLogout} />
+    <div className="min-h-screen bg-gray-50 flex">
+      <Sidebar profile={userContext.profile} onLogout={handleLogout} />
 
-        {/* Main Content */}
-        <div className="flex-1 lg:ml-0">
-          {/* Header */}
-          <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-white px-4 sm:px-6">
-            <div className="flex flex-1 items-center gap-4 lg:gap-6">
-              {/* Mobile menu space - handled by sidebar now */}
-              <div className="w-10 lg:hidden" />
+      {/* Main Content */}
+      <div className="flex-1 lg:ml-0">
+        {/* Header */}
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-white px-4 sm:px-6">
+          <div className="flex flex-1 items-center gap-4 lg:gap-6">
+            {/* Mobile menu space - handled by sidebar now */}
+            <div className="w-10 lg:hidden" />
 
-              <div className="flex-1 min-w-0">
-                <h1 className="text-lg font-semibold md:text-xl truncate">{getPageTitle()}</h1>
-                {userContext.currentLocation && (
-                  <p className="text-sm text-gray-600 flex items-center gap-1 truncate">{getLocationDisplay()}</p>
-                )}
-                {!userContext.currentLocation && currentPath === "/first-visit" && (
-                  <p className="text-sm text-amber-600 truncate">
-                    First visit forms require location-specific staff access
-                  </p>
-                )}
-              </div>
-
-              {/* Only show location switcher for admin/office users */}
-              {(userContext.profile.role === "admin" || userContext.profile.role === "office") && (
-                <div className="hidden sm:block">
-                  <LocationSwitcher
-                    currentLocation={userContext.currentLocation}
-                    availableLocations={userContext.availableLocations}
-                    userRole={userContext.profile.role}
-                    onLocationChange={handleLocationChange}
-                  />
-                </div>
+            <div className="flex-1 min-w-0">
+              <h1 className="text-lg font-semibold md:text-xl truncate">{getPageTitle()}</h1>
+              {userContext.currentLocation && (
+                <p className="text-sm text-gray-600 flex items-center gap-1 truncate">{getLocationDisplay()}</p>
               )}
             </div>
-          </header>
 
-          {/* Page Content */}
-          <main className="p-4 lg:p-8">
-            <div className="lg:pl-0 pl-0">
-              {/* Add top padding on mobile to account for hamburger menu */}
-              <div className="lg:pt-0 pt-16">{children}</div>
+            {/* Location switcher - show for all users */}
+            <div className="hidden sm:block">
+              <LocationSwitcher
+                currentLocation={userContext.currentLocation}
+                availableLocations={userContext.availableLocations}
+                userRole={userContext.profile.role}
+                onLocationChange={handleLocationChange}
+              />
             </div>
-          </main>
-        </div>
-      </div>
+          </div>
+        </header>
 
-      {/* Location Selector Modal - Only show for admin/office users who need location selection */}
-      {showLocationSelector &&
-        userContext.needsLocationSelection &&
-        (userContext.profile.role === "admin" || userContext.profile.role === "office") && (
-          <LocationSelectorModal
-            open={showLocationSelector}
-            locations={userContext.availableLocations}
-            onLocationSelected={handleLocationSelected}
-          />
-        )}
-    </>
+        {/* Page Content */}
+        <main className="p-4 lg:p-8">
+          <div className="lg:pl-0 pl-0">
+            {/* Add top padding on mobile to account for hamburger menu */}
+            <div className="lg:pt-0 pt-16">{children}</div>
+          </div>
+        </main>
+      </div>
+    </div>
   )
 }

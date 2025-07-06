@@ -79,10 +79,9 @@ export async function getCurrentUserWithProfile(): Promise<{
 
     // Get available locations based on user role
     let availableLocations: any[] = []
-    let needsLocationSelection = false
 
-    if (profile.role === "admin") {
-      // Admin users can access all locations
+    if (profile.role === "admin" || profile.role === "office") {
+      // Admin and office users can access all locations
       const { data: allLocations, error: locationsError } = await supabase
         .from("locations")
         .select("*")
@@ -93,10 +92,9 @@ export async function getCurrentUserWithProfile(): Promise<{
         console.error("❌ [DEBUG] Error fetching all locations:", locationsError)
       } else {
         availableLocations = allLocations || []
-        needsLocationSelection = !profile.location_id && availableLocations.length > 1
       }
     } else {
-      // Non-admin users: get assigned locations
+      // Regular users: get assigned locations
       const { data: assignments, error: assignmentsError } = await supabase
         .from("user_location_assignments")
         .select(`
@@ -119,19 +117,18 @@ export async function getCurrentUserWithProfile(): Promise<{
         availableLocations = (assignments || [])
           .map((assignment) => assignment.locations)
           .filter((location) => location && location.is_active)
-        needsLocationSelection = !profile.location_id && availableLocations.length > 1
       }
     }
 
     console.log("📍 [DEBUG] Available locations:", availableLocations.length)
-    console.log("🔄 [DEBUG] Needs location selection:", needsLocationSelection)
 
+    // No longer need location selection - users will use the header switcher
     const result = {
       success: true,
       user: profile,
       profile,
       availableLocations,
-      needsLocationSelection,
+      needsLocationSelection: false, // Always false now
     }
 
     console.log("✅ [DEBUG] getCurrentUserWithProfile completed successfully")
