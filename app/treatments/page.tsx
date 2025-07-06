@@ -1,708 +1,559 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { AlertCircle, Shield, RefreshCw, CheckCircle } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { useToast } from "@/hooks/use-toast"
-import { DashboardLayout } from "@/components/dashboard-layout"
-import { CategoryManagement } from "@/components/category-management"
-import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
+import { Plus } from "lucide-react"
 import { TreatmentsTable } from "@/components/treatments-table"
-import { getCurrentUserWithProfile } from "@/lib/user"
+import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import {
-  getTreatments,
-  getTreatmentAddons,
-  createTreatment,
-  createTreatmentAddon,
-  updateTreatment,
-  updateTreatmentAddon,
-  deleteTreatment,
-  deleteTreatmentAddon,
-  getTreatmentCategories,
-  type Treatment,
-  type TreatmentAddon,
-  type CreateTreatmentData,
-  type CreateAddonData,
-  type UpdateTreatmentData,
-  type UpdateAddonData,
-} from "@/lib/treatments"
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Switch } from "@/components/ui/switch"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { toast } from "sonner"
+import { supabase } from "@/lib/supabase"
 
-interface TreatmentCategory {
+interface Treatment {
   id: string
   name: string
-  color: string
-  icon: string
-  display_order: number
+  description: string
+  duration: number
+  price: number
+  category: string
   is_active: boolean
+  consent_required: boolean
+  consent_text: string | null
+  created_at: string
+  updated_at: string
 }
 
-interface LoadingState {
-  treatments: boolean
-  addons: boolean
-  categories: boolean
-  auth: boolean
+interface TreatmentAddon {
+  id: string
+  name: string
+  description: string
+  price: number
+  duration: number
+  is_active: boolean
+  consent_required: boolean
+  consent_text: string | null
+  created_at: string
+  updated_at: string
 }
 
-interface ErrorState {
-  treatments: string | null
-  addons: string | null
-  categories: string | null
-  general: string | null
-  auth: string | null
-}
+const TREATMENT_CATEGORIES = [
+  "Facial",
+  "Body",
+  "Massage",
+  "Wellness",
+  "Beauty",
+  "Skincare",
+  "Relaxation",
+  "Therapeutic",
+]
 
 export default function TreatmentsPage() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
-  const [categories, setCategories] = useState<TreatmentCategory[]>([])
-  const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
-  const [userProfile, setUserProfile] = useState<any>(null)
-  const [hasAccess, setHasAccess] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [showTreatmentDialog, setShowTreatmentDialog] = useState(false)
+  const [showAddonDialog, setShowAddonDialog] = useState(false)
+  const [editingTreatment, setEditingTreatment] = useState<Treatment | null>(null)
+  const [editingAddon, setEditingAddon] = useState<TreatmentAddon | null>(null)
 
-  const [loading, setLoading] = useState<LoadingState>({
-    treatments: true,
-    addons: true,
-    categories: true,
-    auth: true,
-  })
-
-  const [errors, setErrors] = useState<ErrorState>({
-    treatments: null,
-    addons: null,
-    categories: null,
-    general: null,
-    auth: null,
-  })
-
-  const [searchQuery, setSearchQuery] = useState("")
-  const [selectedCategory, setSelectedCategory] = useState<string>("all")
-  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [isAddonManagerOpen, setIsAddonManagerOpen] = useState(false)
-  const [editingItem, setEditingItem] = useState<Treatment | TreatmentAddon | null>(null)
-  const [editingType, setEditingType] = useState<"treatment" | "addon">("treatment")
-  const [activeTab, setActiveTab] = useState("treatments")
-  const { toast } = useToast()
-
-  // Form states with better type safety
-  const [formData, setFormData] = useState({
+  // Treatment form state
+  const [treatmentForm, setTreatmentForm] = useState({
     name: "",
     description: "",
     duration: 60,
-    base_price: 0,
-    treatment_categories: "",
-    treatment_id: "", // For addons
+    price: 0,
+    category: "",
+    is_active: true,
+    consent_required: false,
+    consent_text: "",
+  })
+
+  // Addon form state
+  const [addonForm, setAddonForm] = useState({
+    name: "",
+    description: "",
+    duration: 15,
+    price: 0,
+    is_active: true,
+    consent_required: false,
+    consent_text: "",
   })
 
   useEffect(() => {
-    checkAccess()
+    loadData()
   }, [])
 
-  const checkAccess = async () => {
-    try {
-      console.log("🔐 Checking user access for treatments management...")
-      setLoading((prev) => ({ ...prev, auth: true }))
-
-      const result = await getCurrentUserWithProfile()
-
-      if (!result || !result.profile) {
-        console.log("❌ No user profile found")
-        setErrors((prev) => ({ ...prev, auth: "Authentication required" }))
-        setHasAccess(false)
-        return
-      }
-
-      const { profile } = result
-      setUserProfile(profile)
-
-      // Check if user has admin or office role
-      const allowedRoles = ["admin", "office"]
-      const userHasAccess = allowedRoles.includes(profile.role)
-
-      console.log("🔐 User role:", profile.role, "Has access:", userHasAccess)
-
-      if (!userHasAccess) {
-        console.log("❌ Access denied - insufficient permissions")
-        setErrors((prev) => ({
-          ...prev,
-          auth: `Access denied. Treatments management requires admin or office role. Your role: ${profile.role}`,
-        }))
-        setHasAccess(false)
-        return
-      }
-
-      console.log("✅ Access granted - loading treatments data")
-      setHasAccess(true)
-      setErrors((prev) => ({ ...prev, auth: null }))
-
-      // Load data after access is confirmed
-      await loadData()
-    } catch (error) {
-      console.error("❌ Error checking access:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to verify access"
-      setErrors((prev) => ({ ...prev, auth: errorMessage }))
-      setHasAccess(false)
-    } finally {
-      setLoading((prev) => ({ ...prev, auth: false }))
-    }
-  }
-
   const loadData = async () => {
-    console.log("🔄 Starting data load...")
-
-    // Reset errors
-    setErrors((prev) => ({
-      ...prev,
-      treatments: null,
-      addons: null,
-      categories: null,
-      general: null,
-    }))
-
-    // Load all data concurrently
-    await Promise.all([loadCategories(), loadTreatments(), loadAddons()])
-  }
-
-  const loadCategories = async () => {
     try {
-      console.log("📂 Loading categories...")
-      setLoading((prev) => ({ ...prev, categories: true }))
+      setLoading(true)
 
-      const categoriesResult = await getTreatmentCategories()
-      console.log("📂 Categories result:", categoriesResult)
+      // Load treatments
+      const { data: treatmentsData, error: treatmentsError } = await supabase
+        .from("treatments")
+        .select("*")
+        .order("name")
 
-      if (categoriesResult.success && categoriesResult.categories) {
-        setCategories(categoriesResult.categories)
-        console.log("📂 Categories loaded:", categoriesResult.categories.length, "items")
-      } else {
-        throw new Error(categoriesResult.error || "Failed to load categories")
-      }
+      if (treatmentsError) throw treatmentsError
 
-      setErrors((prev) => ({ ...prev, categories: null }))
+      // Load addons
+      const { data: addonsData, error: addonsError } = await supabase.from("treatment_addons").select("*").order("name")
+
+      if (addonsError) throw addonsError
+
+      setTreatments(treatmentsData || [])
+      setAddons(addonsData || [])
     } catch (error) {
-      console.error("❌ Error loading categories:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to load categories"
-      setErrors((prev) => ({ ...prev, categories: errorMessage }))
-      toast({
-        title: "Error Loading Categories",
-        description: errorMessage,
-        variant: "destructive",
-      })
+      console.error("Error loading data:", error)
+      toast.error("Failed to load treatments and addons")
     } finally {
-      setLoading((prev) => ({ ...prev, categories: false }))
+      setLoading(false)
     }
   }
 
-  const loadTreatments = async () => {
+  const handleSaveTreatment = async () => {
     try {
-      console.log("💊 Loading treatments...")
-      setLoading((prev) => ({ ...prev, treatments: true }))
+      if (editingTreatment) {
+        // Update existing treatment
+        const { error } = await supabase
+          .from("treatments")
+          .update({
+            ...treatmentForm,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", editingTreatment.id)
 
-      const treatmentsData = await getTreatments({ isActive: true })
-      console.log("💊 Treatments loaded:", treatmentsData.length, "items")
-
-      setTreatments(treatmentsData)
-      setErrors((prev) => ({ ...prev, treatments: null }))
-    } catch (error) {
-      console.error("❌ Error loading treatments:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to load treatments"
-      setErrors((prev) => ({ ...prev, treatments: errorMessage }))
-      toast({
-        title: "Error Loading Treatments",
-        description: errorMessage,
-        variant: "destructive",
-      })
-    } finally {
-      setLoading((prev) => ({ ...prev, treatments: false }))
-    }
-  }
-
-  const loadAddons = async () => {
-    try {
-      console.log("➕ Loading add-ons...")
-      setLoading((prev) => ({ ...prev, addons: true }))
-      setErrors((prev) => ({ ...prev, addons: null }))
-
-      const addonsData = await getTreatmentAddons({ isActive: true })
-      console.log("➕ Add-ons loaded successfully:", addonsData.length, "items")
-      console.log("➕ Sample addon data:", addonsData.slice(0, 2))
-
-      setAddons(addonsData)
-
-      // Show success message
-      if (addonsData.length > 0) {
-        console.log("✅ Successfully loaded", addonsData.length, "add-ons")
-        toast({
-          title: "Add-ons Loaded",
-          description: `Successfully loaded ${addonsData.length} add-ons`,
-        })
+        if (error) throw error
+        toast.success("Treatment updated successfully")
       } else {
-        console.log("ℹ️ No add-ons found - this is normal if none have been created yet")
+        // Create new treatment
+        const { error } = await supabase.from("treatments").insert([treatmentForm])
+
+        if (error) throw error
+        toast.success("Treatment created successfully")
       }
+
+      setShowTreatmentDialog(false)
+      setEditingTreatment(null)
+      resetTreatmentForm()
+      loadData()
     } catch (error) {
-      console.error("❌ Error loading add-ons:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to load add-ons"
-      setErrors((prev) => ({ ...prev, addons: errorMessage }))
-
-      // Show error toast for addon loading issues
-      toast({
-        title: "Add-ons Loading Error",
-        description: errorMessage,
-        variant: "destructive",
-      })
-
-      // Set empty array so UI doesn't break
-      setAddons([])
-    } finally {
-      setLoading((prev) => ({ ...prev, addons: false }))
+      console.error("Error saving treatment:", error)
+      toast.error("Failed to save treatment")
     }
   }
 
-  const retryLoadAddons = async () => {
-    console.log("🔄 Retrying addon load...")
-    await loadAddons()
-  }
-
-  const filteredTreatments = treatments.filter((treatment) => {
-    const matchesSearch =
-      treatment.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      treatment.description?.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesCategory = selectedCategory === "all" || treatment.treatment_categories === selectedCategory
-    return matchesSearch && matchesCategory
-  })
-
-  const filteredAddons = addons.filter((addon) => {
-    const matchesSearch =
-      addon.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      addon.description?.toLowerCase().includes(searchQuery.toLowerCase())
-    // For addons, we don't filter by category since they're related to treatments
-    return matchesSearch
-  })
-
-  const handleCreate = async () => {
+  const handleSaveAddon = async () => {
     try {
-      if (activeTab === "treatments") {
-        const treatmentData: CreateTreatmentData = {
-          name: formData.name,
-          description: formData.description || undefined,
-          duration: formData.duration,
-          base_price: formData.base_price,
-          treatment_categories: formData.treatment_categories || undefined,
-        }
-        const newTreatment = await createTreatment(treatmentData)
-        setTreatments([...treatments, newTreatment])
-        toast({
-          title: "Success",
-          description: "Treatment created successfully",
-        })
+      if (editingAddon) {
+        // Update existing addon
+        const { error } = await supabase
+          .from("treatment_addons")
+          .update({
+            ...addonForm,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", editingAddon.id)
+
+        if (error) throw error
+        toast.success("Addon updated successfully")
       } else {
-        const addonData: CreateAddonData = {
-          name: formData.name,
-          description: formData.description || undefined,
-          duration: formData.duration,
-          base_price: formData.base_price,
-          treatment_id: formData.treatment_id || undefined,
-        }
-        const newAddon = await createTreatmentAddon(addonData)
-        setAddons([...addons, newAddon])
-        toast({
-          title: "Success",
-          description: "Add-on created successfully",
-        })
+        // Create new addon
+        const { error } = await supabase.from("treatment_addons").insert([addonForm])
+
+        if (error) throw error
+        toast.success("Addon created successfully")
       }
 
-      setIsCreateDialogOpen(false)
-      resetForm()
+      setShowAddonDialog(false)
+      setEditingAddon(null)
+      resetAddonForm()
+      loadData()
     } catch (error) {
-      console.error("Error creating item:", error)
-      toast({
-        title: "Error",
-        description: error instanceof Error ? error.message : "Failed to create item",
-        variant: "destructive",
-      })
+      console.error("Error saving addon:", error)
+      toast.error("Failed to save addon")
     }
   }
 
-  const handleEdit = async () => {
-    if (!editingItem) return
+  const handleEditTreatment = (treatment: Treatment) => {
+    setEditingTreatment(treatment)
+    setTreatmentForm({
+      name: treatment.name,
+      description: treatment.description,
+      duration: treatment.duration,
+      price: treatment.price,
+      category: treatment.category,
+      is_active: treatment.is_active,
+      consent_required: treatment.consent_required,
+      consent_text: treatment.consent_text || "",
+    })
+    setShowTreatmentDialog(true)
+  }
 
+  const handleEditAddon = (addon: TreatmentAddon) => {
+    setEditingAddon(addon)
+    setAddonForm({
+      name: addon.name,
+      description: addon.description,
+      duration: addon.duration,
+      price: addon.price,
+      is_active: addon.is_active,
+      consent_required: addon.consent_required,
+      consent_text: addon.consent_text || "",
+    })
+    setShowAddonDialog(true)
+  }
+
+  const handleDeleteTreatment = async (id: string) => {
     try {
-      if (editingType === "treatment") {
-        const updateData: UpdateTreatmentData = {
-          name: formData.name,
-          description: formData.description || undefined,
-          duration: formData.duration,
-          base_price: formData.base_price,
-          treatment_categories: formData.treatment_categories || undefined,
-        }
-        const updatedTreatment = await updateTreatment(editingItem.id, updateData)
-        setTreatments(treatments.map((t) => (t.id === editingItem.id ? updatedTreatment : t)))
-        toast({
-          title: "Success",
-          description: "Treatment updated successfully",
-        })
-      } else {
-        const updateData: UpdateAddonData = {
-          name: formData.name,
-          description: formData.description || undefined,
-          duration: formData.duration,
-          base_price: formData.base_price,
-          treatment_id: formData.treatment_id || undefined,
-        }
-        const updatedAddon = await updateTreatmentAddon(editingItem.id, updateData)
-        setAddons(addons.map((a) => (a.id === editingItem.id ? updatedAddon : a)))
-        toast({
-          title: "Success",
-          description: "Add-on updated successfully",
-        })
-      }
+      const { error } = await supabase.from("treatments").delete().eq("id", id)
 
-      setIsEditDialogOpen(false)
-      setEditingItem(null)
-      resetForm()
+      if (error) throw error
+      toast.success("Treatment deleted successfully")
+      loadData()
     } catch (error) {
-      console.error("Error updating item:", error)
-      toast({
-        title: "Error",
-        description: error instanceof Error ? error.message : "Failed to update item",
-        variant: "destructive",
-      })
+      console.error("Error deleting treatment:", error)
+      toast.error("Failed to delete treatment")
     }
   }
 
-  const handleDelete = async (id: string, type: "treatment" | "addon") => {
-    if (!confirm("Are you sure you want to delete this item?")) return
-
+  const handleDeleteAddon = async (id: string) => {
     try {
-      if (type === "treatment") {
-        await deleteTreatment(id)
-        setTreatments(treatments.filter((t) => t.id !== id))
-        toast({
-          title: "Success",
-          description: "Treatment deleted successfully",
-        })
-      } else {
-        await deleteTreatmentAddon(id)
-        setAddons(addons.filter((a) => a.id !== id))
-        toast({
-          title: "Success",
-          description: "Add-on deleted successfully",
-        })
-      }
+      const { error } = await supabase.from("treatment_addons").delete().eq("id", id)
+
+      if (error) throw error
+      toast.success("Addon deleted successfully")
+      loadData()
     } catch (error) {
-      console.error("Error deleting item:", error)
-      toast({
-        title: "Error",
-        description: error instanceof Error ? error.message : "Failed to delete item",
-        variant: "destructive",
-      })
+      console.error("Error deleting addon:", error)
+      toast.error("Failed to delete addon")
     }
   }
 
-  // COMPLETELY REWRITTEN: Safe edit dialog opening with comprehensive error handling
-  const openEditDialog = (item: Treatment | TreatmentAddon, type: "treatment" | "addon") => {
-    try {
-      console.log("🔧 Opening edit dialog for:", type, "Item:", item)
-
-      // Comprehensive validation
-      if (!item) {
-        console.error("❌ Item is null or undefined")
-        toast({
-          title: "Error",
-          description: "No item selected for editing",
-          variant: "destructive",
-        })
-        return
-      }
-
-      if (typeof item !== "object") {
-        console.error("❌ Item is not an object:", typeof item)
-        toast({
-          title: "Error",
-          description: "Invalid item type for editing",
-          variant: "destructive",
-        })
-        return
-      }
-
-      if (!item.id) {
-        console.error("❌ Item missing ID:", item)
-        toast({
-          title: "Error",
-          description: "Item missing required ID",
-          variant: "destructive",
-        })
-        return
-      }
-
-      if (!item.name) {
-        console.error("❌ Item missing name:", item)
-        toast({
-          title: "Error",
-          description: "Item missing required name",
-          variant: "destructive",
-        })
-        return
-      }
-
-      // Set editing state first
-      setEditingItem(item)
-      setEditingType(type)
-
-      // Safely extract form data with comprehensive fallbacks
-      let safeFormData
-
-      if (type === "treatment") {
-        const treatment = item as Treatment
-        safeFormData = {
-          name: String(treatment.name || ""),
-          description: String(treatment.description || ""),
-          duration: Number(treatment.duration) || 60,
-          base_price: Number(treatment.base_price) || 0,
-          treatment_categories: String(treatment.treatment_categories || ""),
-          treatment_id: "", // Not used for treatments
-        }
-      } else {
-        const addon = item as TreatmentAddon
-        safeFormData = {
-          name: String(addon.name || ""),
-          description: String(addon.description || ""),
-          duration: Number(addon.duration) || 0,
-          base_price: Number(addon.base_price) || 0,
-          treatment_categories: "", // Not used for addons
-          treatment_id: String(addon.treatment_id || ""),
-        }
-      }
-
-      console.log("🔧 Safe form data prepared:", safeFormData)
-
-      // Validate form data before setting
-      if (!safeFormData.name) {
-        console.error("❌ Form data missing name after processing")
-        toast({
-          title: "Error",
-          description: "Unable to extract item name for editing",
-          variant: "destructive",
-        })
-        return
-      }
-
-      // Set form data
-      setFormData(safeFormData)
-
-      // Open dialog
-      setIsEditDialogOpen(true)
-
-      console.log("✅ Edit dialog opened successfully")
-    } catch (error) {
-      console.error("❌ Critical error in openEditDialog:", error)
-
-      // Reset states on error
-      setEditingItem(null)
-      setEditingType("treatment")
-      setIsEditDialogOpen(false)
-
-      toast({
-        title: "Error",
-        description: `Failed to open edit dialog: ${error instanceof Error ? error.message : "Unknown error"}`,
-        variant: "destructive",
-      })
-    }
-  }
-
-  const openAddonManager = (treatment: Treatment) => {
-    setSelectedTreatment(treatment)
-    setIsAddonManagerOpen(true)
-  }
-
-  const handleAddonManagerUpdate = async () => {
-    // Reload treatments to get updated addon associations
-    await loadTreatments()
-  }
-
-  const resetForm = () => {
-    setFormData({
+  const resetTreatmentForm = () => {
+    setTreatmentForm({
       name: "",
       description: "",
       duration: 60,
-      base_price: 0,
-      treatment_categories: "",
-      treatment_id: "",
+      price: 0,
+      category: "",
+      is_active: true,
+      consent_required: false,
+      consent_text: "",
     })
   }
 
-  const getCategoryName = (categoryId: string | null) => {
-    if (!categoryId) return "Uncategorized"
-    const category = categories.find((c) => c.id === categoryId)
-    return category?.name || "Unknown Category"
+  const resetAddonForm = () => {
+    setAddonForm({
+      name: "",
+      description: "",
+      duration: 15,
+      price: 0,
+      is_active: true,
+      consent_required: false,
+      consent_text: "",
+    })
   }
 
-  const getCategoryColor = (categoryId: string | null) => {
-    if (!categoryId) return "#6b7280"
-    const category = categories.find((c) => c.id === categoryId)
-    return category?.color || "#6b7280"
+  const openNewTreatmentDialog = () => {
+    setEditingTreatment(null)
+    resetTreatmentForm()
+    setShowTreatmentDialog(true)
   }
 
-  const getTreatmentName = (treatmentId: string | null) => {
-    if (!treatmentId) return "No Treatment"
-    const treatment = treatments.find((t) => t.id === treatmentId)
-    return treatment?.name || "Unknown Treatment"
+  const openNewAddonDialog = () => {
+    setEditingAddon(null)
+    resetAddonForm()
+    setShowAddonDialog(true)
   }
 
-  const clearFilters = () => {
-    setSearchQuery("")
-    setSelectedCategory("all")
-  }
-
-  const isLoading = loading.treatments || loading.addons || loading.categories || loading.auth
-  const hasErrors = Object.values(errors).some((error) => error !== null)
-
-  // Show loading state
-  if (loading.auth || (isLoading && hasAccess)) {
+  if (loading) {
     return (
-      <DashboardLayout currentPath="/treatments">
-        <div className="container mx-auto p-6">
-          <div className="flex items-center justify-center h-64">
-            <div className="text-center space-y-4">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto"></div>
-              <div className="text-lg">{loading.auth ? "Verifying access..." : "Loading treatments data..."}</div>
-              <div className="text-sm text-muted-foreground">
-                {loading.auth && "Checking permissions..."}
-                {loading.categories && "Loading categories..."}
-                {loading.treatments && "Loading treatments..."}
-                {loading.addons && "Loading add-ons..."}
-              </div>
-            </div>
-          </div>
+      <div className="container mx-auto p-6">
+        <div className="flex items-center justify-center h-64">
+          <div className="text-lg">Loading treatments...</div>
         </div>
-      </DashboardLayout>
-    )
-  }
-
-  // Show access denied state
-  if (!hasAccess) {
-    return (
-      <DashboardLayout currentPath="/treatments">
-        <div className="container mx-auto p-6">
-          <div className="flex items-center justify-center h-64">
-            <Card className="w-full max-w-md">
-              <CardContent className="flex flex-col items-center justify-center py-12 text-center space-y-4">
-                <Shield className="h-12 w-12 text-muted-foreground" />
-                <div>
-                  <h2 className="text-xl font-semibold text-foreground mb-2">Access Restricted</h2>
-                  <p className="text-muted-foreground mb-4">
-                    {errors.auth || "You don't have permission to access treatments management."}
-                  </p>
-                  {userProfile && (
-                    <div className="text-sm text-muted-foreground">
-                      <p>
-                        Your current role: <span className="font-medium">{userProfile.role}</span>
-                      </p>
-                      <p>
-                        Required roles: <span className="font-medium">admin, office</span>
-                      </p>
-                    </div>
-                  )}
-                </div>
-                <Button variant="outline" onClick={() => window.history.back()} className="mt-4">
-                  Go Back
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </DashboardLayout>
+      </div>
     )
   }
 
   return (
-    <DashboardLayout currentPath="/treatments">
-      <div className="container mx-auto p-6 space-y-6">
-        <div className="flex justify-between items-center">
-          <div>
-            <h1 className="text-3xl font-bold">Treatments & Add-ons</h1>
-            <p className="text-muted-foreground">Manage your treatment services and add-on options</p>
-            {userProfile && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Logged in as: {userProfile.full_name} ({userProfile.role})
-              </p>
-            )}
-          </div>
+    <div className="container mx-auto p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">Treatments Management</h1>
+          <p className="text-muted-foreground">Manage your spa treatments and add-ons</p>
         </div>
-
-        {/* Success/Status Display */}
-        {!hasErrors && !isLoading && (
-          <Alert>
-            <CheckCircle className="h-4 w-4" />
-            <AlertDescription>
-              <div className="flex items-center justify-between">
-                <span>
-                  System loaded successfully: {treatments.length} treatments, {addons.length} add-ons,{" "}
-                  {categories.length} categories
-                </span>
-                <Button variant="outline" size="sm" onClick={loadData}>
-                  <RefreshCw className="h-4 w-4 mr-2" />
-                  Refresh All
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {/* Error Display */}
-        {hasErrors && (
-          <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              <div className="space-y-1">
-                <div>There was an error loading some data:</div>
-                {errors.treatments && <div>• Treatments: {errors.treatments}</div>}
-                {errors.addons && <div>• Add-ons: {errors.addons}</div>}
-                {errors.categories && <div>• Categories: {errors.categories}</div>}
-                <div className="mt-2">
-                  <Button variant="outline" size="sm" onClick={loadData}>
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                    Retry Loading
-                  </Button>
-                </div>
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="treatments">
-              Treatments ({filteredTreatments.length})
-              {errors.treatments && <AlertCircle className="h-3 w-3 ml-1 text-destructive" />}
-            </TabsTrigger>
-            <TabsTrigger value="addons">
-              Add-ons ({filteredAddons.length})
-              {errors.addons && <AlertCircle className="h-3 w-3 ml-1 text-destructive" />}
-              {!errors.addons && addons.length > 0 && <CheckCircle className="h-3 w-3 ml-1 text-green-600" />}
-            </TabsTrigger>
-            <TabsTrigger value="categories">
-              Categories ({categories.length})
-              {errors.categories && <AlertCircle className="h-3 w-3 ml-1 text-destructive" />}
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="treatments" className="space-y-4">
-            <TreatmentsTable />
-          </TabsContent>
-
-          <TabsContent value="addons" className="space-y-4">
-            <TreatmentAddonManager />
-          </TabsContent>
-
-          <TabsContent value="categories" className="space-y-4">
-            <CategoryManagement />
-          </TabsContent>
-        </Tabs>
       </div>
-    </DashboardLayout>
+
+      {/* Treatments Section */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>Treatments</CardTitle>
+              <CardDescription>Manage your spa treatments and their consent requirements</CardDescription>
+            </div>
+            <Dialog open={showTreatmentDialog} onOpenChange={setShowTreatmentDialog}>
+              <DialogTrigger asChild>
+                <Button onClick={openNewTreatmentDialog}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Add Treatment
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle>{editingTreatment ? "Edit Treatment" : "Add New Treatment"}</DialogTitle>
+                  <DialogDescription>
+                    {editingTreatment ? "Update treatment details" : "Create a new treatment for your spa"}
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 py-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="name">Name</Label>
+                      <Input
+                        id="name"
+                        value={treatmentForm.name}
+                        onChange={(e) => setTreatmentForm({ ...treatmentForm, name: e.target.value })}
+                        placeholder="Treatment name"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="category">Category</Label>
+                      <Select
+                        value={treatmentForm.category}
+                        onValueChange={(value) => setTreatmentForm({ ...treatmentForm, category: value })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select category" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {TREATMENT_CATEGORIES.map((category) => (
+                            <SelectItem key={category} value={category}>
+                              {category}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="description">Description</Label>
+                    <Textarea
+                      id="description"
+                      value={treatmentForm.description}
+                      onChange={(e) => setTreatmentForm({ ...treatmentForm, description: e.target.value })}
+                      placeholder="Treatment description"
+                      rows={3}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="duration">Duration (minutes)</Label>
+                      <Input
+                        id="duration"
+                        type="number"
+                        value={treatmentForm.duration}
+                        onChange={(e) =>
+                          setTreatmentForm({ ...treatmentForm, duration: Number.parseInt(e.target.value) || 0 })
+                        }
+                        min="1"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="price">Price ($)</Label>
+                      <Input
+                        id="price"
+                        type="number"
+                        step="0.01"
+                        value={treatmentForm.price}
+                        onChange={(e) =>
+                          setTreatmentForm({ ...treatmentForm, price: Number.parseFloat(e.target.value) || 0 })
+                        }
+                        min="0"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <Switch
+                      id="is_active"
+                      checked={treatmentForm.is_active}
+                      onCheckedChange={(checked) => setTreatmentForm({ ...treatmentForm, is_active: checked })}
+                    />
+                    <Label htmlFor="is_active">Active</Label>
+                  </div>
+                  <div className="space-y-4 border-t pt-4">
+                    <div className="flex items-center space-x-2">
+                      <Switch
+                        id="consent_required"
+                        checked={treatmentForm.consent_required}
+                        onCheckedChange={(checked) => setTreatmentForm({ ...treatmentForm, consent_required: checked })}
+                      />
+                      <Label htmlFor="consent_required">Requires Special Consent</Label>
+                    </div>
+                    {treatmentForm.consent_required && (
+                      <div className="space-y-2">
+                        <Label htmlFor="consent_text">Consent Text</Label>
+                        <Textarea
+                          id="consent_text"
+                          value={treatmentForm.consent_text}
+                          onChange={(e) => setTreatmentForm({ ...treatmentForm, consent_text: e.target.value })}
+                          placeholder="Enter the consent text that clients will need to agree to..."
+                          rows={4}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex justify-end space-x-2">
+                  <Button variant="outline" onClick={() => setShowTreatmentDialog(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSaveTreatment}>{editingTreatment ? "Update" : "Create"} Treatment</Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <TreatmentsTable
+            treatments={treatments}
+            onEdit={handleEditTreatment}
+            onDelete={handleDeleteTreatment}
+            addons={addons}
+            onRefresh={loadData}
+          />
+        </CardContent>
+      </Card>
+
+      {/* Add-ons Section */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>Treatment Add-ons</CardTitle>
+              <CardDescription>Manage add-on services and their consent requirements</CardDescription>
+            </div>
+            <Dialog open={showAddonDialog} onOpenChange={setShowAddonDialog}>
+              <DialogTrigger asChild>
+                <Button onClick={openNewAddonDialog}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Add Add-on
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle>{editingAddon ? "Edit Add-on" : "Add New Add-on"}</DialogTitle>
+                  <DialogDescription>
+                    {editingAddon ? "Update add-on details" : "Create a new add-on service"}
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 py-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="addon_name">Name</Label>
+                    <Input
+                      id="addon_name"
+                      value={addonForm.name}
+                      onChange={(e) => setAddonForm({ ...addonForm, name: e.target.value })}
+                      placeholder="Add-on name"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="addon_description">Description</Label>
+                    <Textarea
+                      id="addon_description"
+                      value={addonForm.description}
+                      onChange={(e) => setAddonForm({ ...addonForm, description: e.target.value })}
+                      placeholder="Add-on description"
+                      rows={3}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="addon_duration">Duration (minutes)</Label>
+                      <Input
+                        id="addon_duration"
+                        type="number"
+                        value={addonForm.duration}
+                        onChange={(e) => setAddonForm({ ...addonForm, duration: Number.parseInt(e.target.value) || 0 })}
+                        min="1"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="addon_price">Price ($)</Label>
+                      <Input
+                        id="addon_price"
+                        type="number"
+                        step="0.01"
+                        value={addonForm.price}
+                        onChange={(e) => setAddonForm({ ...addonForm, price: Number.parseFloat(e.target.value) || 0 })}
+                        min="0"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <Switch
+                      id="addon_is_active"
+                      checked={addonForm.is_active}
+                      onCheckedChange={(checked) => setAddonForm({ ...addonForm, is_active: checked })}
+                    />
+                    <Label htmlFor="addon_is_active">Active</Label>
+                  </div>
+                  <div className="space-y-4 border-t pt-4">
+                    <div className="flex items-center space-x-2">
+                      <Switch
+                        id="addon_consent_required"
+                        checked={addonForm.consent_required}
+                        onCheckedChange={(checked) => setAddonForm({ ...addonForm, consent_required: checked })}
+                      />
+                      <Label htmlFor="addon_consent_required">Requires Special Consent</Label>
+                    </div>
+                    {addonForm.consent_required && (
+                      <div className="space-y-2">
+                        <Label htmlFor="addon_consent_text">Consent Text</Label>
+                        <Textarea
+                          id="addon_consent_text"
+                          value={addonForm.consent_text}
+                          onChange={(e) => setAddonForm({ ...addonForm, consent_text: e.target.value })}
+                          placeholder="Enter the consent text that clients will need to agree to..."
+                          rows={4}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex justify-end space-x-2">
+                  <Button variant="outline" onClick={() => setShowAddonDialog(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSaveAddon}>{editingAddon ? "Update" : "Create"} Add-on</Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <TreatmentAddonManager
+            addons={addons}
+            onEdit={handleEditAddon}
+            onDelete={handleDeleteAddon}
+            onRefresh={loadData}
+          />
+        </CardContent>
+      </Card>
+    </div>
   )
 }

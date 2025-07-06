@@ -1,10 +1,8 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -22,8 +20,9 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/hooks/use-toast"
-import { Plus, Edit2, Trash2, Clock, DollarSign, Search, CheckCircle, XCircle } from "lucide-react"
+import { Plus, Trash2, Clock, DollarSign, Search, MoreHorizontal, Edit } from "lucide-react"
 import { supabase } from "@/lib/supabase"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 interface TreatmentAddon {
   id: string
@@ -33,18 +32,11 @@ interface TreatmentAddon {
   duration: number
   treatment_id: string | null
   treatment_categories: string | null
+  consent_required: boolean
+  consent_text: string | null
   is_active: boolean
   created_at: string
   updated_at: string
-  treatment?: {
-    id: string
-    name: string
-  }
-  category?: {
-    id: string
-    name: string
-    color: string
-  }
 }
 
 interface TreatmentCategory {
@@ -59,8 +51,14 @@ interface Treatment {
   name: string
 }
 
-export function TreatmentAddonManager() {
-  const [addons, setAddons] = useState<TreatmentAddon[]>([])
+interface TreatmentAddonManagerProps {
+  addons: TreatmentAddon[]
+  onEdit: (addon: TreatmentAddon) => void
+  onDelete: (id: string) => void
+  onRefresh: () => void
+}
+
+export function TreatmentAddonManager({ addons, onEdit, onDelete, onRefresh }: TreatmentAddonManagerProps) {
   const [categories, setCategories] = useState<TreatmentCategory[]>([])
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [loading, setLoading] = useState(true)
@@ -79,6 +77,8 @@ export function TreatmentAddonManager() {
     duration: "",
     treatment_id: "",
     treatment_categories: "",
+    consent_required: false,
+    consent_text: "",
     is_active: true,
   })
 
@@ -89,7 +89,7 @@ export function TreatmentAddonManager() {
   const loadData = async () => {
     try {
       setLoading(true)
-      await Promise.all([loadAddons(), loadCategories(), loadTreatments()])
+      await Promise.all([loadCategories(), loadTreatments()])
     } catch (error) {
       console.error("Error loading data:", error)
       toast({
@@ -99,24 +99,6 @@ export function TreatmentAddonManager() {
       })
     } finally {
       setLoading(false)
-    }
-  }
-
-  const loadAddons = async () => {
-    try {
-      const { data, error } = await supabase
-        .from("treatment_addons")
-        .select(`
-          *,
-          treatment:treatments(id, name),
-          category:treatment_categories(id, name, color)
-        `)
-        .order("name")
-
-      if (error) throw error
-      setAddons(data || [])
-    } catch (error) {
-      console.error("Error loading addons:", error)
     }
   }
 
@@ -157,6 +139,8 @@ export function TreatmentAddonManager() {
         duration: Number.parseInt(formData.duration),
         treatment_id: formData.treatment_id || null,
         treatment_categories: formData.treatment_categories || null,
+        consent_required: formData.consent_required,
+        consent_text: formData.consent_text || null,
         is_active: formData.is_active,
       }
 
@@ -171,7 +155,7 @@ export function TreatmentAddonManager() {
 
       setIsCreateDialogOpen(false)
       resetForm()
-      loadAddons()
+      onRefresh()
     } catch (error) {
       console.error("Error creating addon:", error)
       toast({
@@ -195,6 +179,8 @@ export function TreatmentAddonManager() {
         duration: Number.parseInt(formData.duration),
         treatment_id: formData.treatment_id || null,
         treatment_categories: formData.treatment_categories || null,
+        consent_required: formData.consent_required,
+        consent_text: formData.consent_text || null,
         is_active: formData.is_active,
         updated_at: new Date().toISOString(),
       }
@@ -211,7 +197,7 @@ export function TreatmentAddonManager() {
       setIsEditDialogOpen(false)
       setSelectedAddon(null)
       resetForm()
-      loadAddons()
+      onRefresh()
     } catch (error) {
       console.error("Error updating addon:", error)
       toast({
@@ -222,13 +208,13 @@ export function TreatmentAddonManager() {
     }
   }
 
-  const handleDeleteAddon = async (addon: TreatmentAddon) => {
-    if (!confirm(`Are you sure you want to delete "${addon.name}"?`)) {
+  const handleDeleteAddon = async (id: string) => {
+    if (!confirm(`Are you sure you want to delete this add-on?`)) {
       return
     }
 
     try {
-      const { error } = await supabase.from("treatment_addons").delete().eq("id", addon.id)
+      const { error } = await supabase.from("treatment_addons").delete().eq("id", id)
 
       if (error) throw error
 
@@ -237,7 +223,7 @@ export function TreatmentAddonManager() {
         description: "Treatment addon deleted successfully",
       })
 
-      loadAddons()
+      onDelete(id)
     } catch (error) {
       console.error("Error deleting addon:", error)
       toast({
@@ -265,7 +251,7 @@ export function TreatmentAddonManager() {
         description: `Addon ${!addon.is_active ? "activated" : "deactivated"} successfully`,
       })
 
-      loadAddons()
+      onRefresh()
     } catch (error) {
       console.error("Error toggling addon status:", error)
       toast({
@@ -285,6 +271,8 @@ export function TreatmentAddonManager() {
       duration: addon.duration.toString(),
       treatment_id: addon.treatment_id || "",
       treatment_categories: addon.treatment_categories || "",
+      consent_required: addon.consent_required || false,
+      consent_text: addon.consent_text || "",
       is_active: addon.is_active,
     })
     setIsEditDialogOpen(true)
@@ -298,6 +286,8 @@ export function TreatmentAddonManager() {
       duration: "",
       treatment_id: "",
       treatment_categories: "",
+      consent_required: false,
+      consent_text: "",
       is_active: true,
     })
   }
@@ -349,7 +339,7 @@ export function TreatmentAddonManager() {
               Add Addon
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-[600px]">
+          <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Create Treatment Add-on</DialogTitle>
               <DialogDescription>Add a new service that can be included with treatments.</DialogDescription>
@@ -461,6 +451,34 @@ export function TreatmentAddonManager() {
                 </div>
               </div>
 
+              {/* Consent Section */}
+              <div className="space-y-4 border-t pt-4">
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="consent_required"
+                    checked={formData.consent_required}
+                    onCheckedChange={(checked) => setFormData({ ...formData, consent_required: checked })}
+                  />
+                  <Label htmlFor="consent_required">Requires Special Consent</Label>
+                </div>
+
+                {formData.consent_required && (
+                  <div className="space-y-2">
+                    <Label htmlFor="consent_text">Consent Text</Label>
+                    <Textarea
+                      id="consent_text"
+                      value={formData.consent_text}
+                      onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
+                      placeholder="I understand that this add-on involves... Please confirm your consent."
+                      rows={4}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      This text will be shown to clients during booking and they must agree before proceeding.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center space-x-2">
                 <Switch
                   id="is_active"
@@ -523,124 +541,77 @@ export function TreatmentAddonManager() {
       </div>
 
       {/* Add-ons Table */}
-      {filteredAddons.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12">
-            <Plus className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No add-ons found</h3>
-            <p className="text-muted-foreground text-center mb-4">
-              {searchTerm || categoryFilter !== "all" || statusFilter !== "all"
-                ? "Try adjusting your search or filters."
-                : "Create your first treatment add-on to get started."}
-            </p>
-            {!searchTerm && categoryFilter === "all" && statusFilter === "all" && (
-              <Button onClick={() => setIsCreateDialogOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                Create Add-on
-              </Button>
-            )}
-          </CardContent>
-        </Card>
-      ) : (
-        <Card>
-          <Table>
-            <TableHeader>
+      <div className="rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Duration</TableHead>
+              <TableHead>Price</TableHead>
+              <TableHead>Consent</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="w-[70px]">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filteredAddons.length === 0 ? (
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Category</TableHead>
-                <TableHead>Associated Treatment</TableHead>
-                <TableHead>Price</TableHead>
-                <TableHead>Duration</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                  No add-ons found. Create your first add-on to get started.
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredAddons.map((addon) => (
+            ) : (
+              filteredAddons.map((addon) => (
                 <TableRow key={addon.id}>
                   <TableCell>
                     <div>
                       <div className="font-medium">{addon.name}</div>
-                      {addon.description && (
-                        <div className="text-sm text-muted-foreground line-clamp-1">{addon.description}</div>
-                      )}
+                      <div className="text-sm text-muted-foreground line-clamp-1">{addon.description}</div>
                     </div>
                   </TableCell>
+                  <TableCell>{addon.duration} min</TableCell>
+                  <TableCell>${addon.base_price.toFixed(2)}</TableCell>
                   <TableCell>
-                    {addon.category ? (
-                      <Badge
-                        variant="outline"
-                        style={{
-                          backgroundColor: `${addon.category.color}20`,
-                          borderColor: addon.category.color,
-                          color: addon.category.color,
-                        }}
-                      >
-                        {addon.category.name}
-                      </Badge>
+                    {addon.consent_required ? (
+                      <Badge variant="destructive">Required</Badge>
                     ) : (
-                      <span className="text-muted-foreground text-sm">No category</span>
+                      <Badge variant="outline">Not Required</Badge>
                     )}
                   </TableCell>
                   <TableCell>
-                    {addon.treatment ? (
-                      <Badge variant="secondary">{addon.treatment.name}</Badge>
-                    ) : (
-                      <span className="text-muted-foreground text-sm">General</span>
-                    )}
+                    <Badge variant={addon.is_active ? "default" : "secondary"}>
+                      {addon.is_active ? "Active" : "Inactive"}
+                    </Badge>
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-1">
-                      <DollarSign className="h-3 w-3" />
-                      {addon.base_price.toFixed(2)}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
-                      <Clock className="h-3 w-3" />
-                      {addon.duration} min
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      {addon.is_active ? (
-                        <CheckCircle className="h-4 w-4 text-green-600" />
-                      ) : (
-                        <XCircle className="h-4 w-4 text-red-600" />
-                      )}
-                      <span className={addon.is_active ? "text-green-600" : "text-red-600"}>
-                        {addon.is_active ? "Active" : "Inactive"}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <Button variant="ghost" size="sm" onClick={() => handleToggleStatus(addon)}>
-                        {addon.is_active ? <XCircle className="h-4 w-4" /> : <CheckCircle className="h-4 w-4" />}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => openEditDialog(addon)}>
-                        <Edit2 className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeleteAddon(addon)}
-                        className="text-red-600 hover:text-red-700"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" className="h-8 w-8 p-0">
+                          <MoreHorizontal className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => openEditDialog(addon)}>
+                          <Edit className="mr-2 h-4 w-4" />
+                          Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleDeleteAddon(addon.id)} className="text-destructive">
+                          <Trash2 className="mr-2 h-4 w-4" />
+                          Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
-      )}
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
 
       {/* Edit Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="sm:max-w-[600px]">
+        <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Treatment Add-on</DialogTitle>
             <DialogDescription>Update the add-on details.</DialogDescription>
@@ -746,6 +717,34 @@ export function TreatmentAddonManager() {
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            {/* Consent Section */}
+            <div className="space-y-4 border-t pt-4">
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="edit-consent_required"
+                  checked={formData.consent_required}
+                  onCheckedChange={(checked) => setFormData({ ...formData, consent_required: checked })}
+                />
+                <Label htmlFor="edit-consent_required">Requires Special Consent</Label>
+              </div>
+
+              {formData.consent_required && (
+                <div className="space-y-2">
+                  <Label htmlFor="edit-consent_text">Consent Text</Label>
+                  <Textarea
+                    id="edit-consent_text"
+                    value={formData.consent_text}
+                    onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
+                    placeholder="I understand that this add-on involves... Please confirm your consent."
+                    rows={4}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    This text will be shown to clients during booking and they must agree before proceeding.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center space-x-2">
