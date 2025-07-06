@@ -10,7 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Separator } from "@/components/ui/separator"
 import { getAllLocations, type Location } from "@/lib/locations"
-import { Plus, Search, MapPin, Phone, Mail, Settings, Users, AlertCircle, RefreshCw } from "lucide-react"
+import { LocationManagementDialog } from "@/components/location-management-dialog"
+import { Plus, Search, MapPin, Phone, Mail, Settings, AlertCircle, RefreshCw, Building } from "lucide-react"
 
 interface DebugInfo {
   environmentCheck: {
@@ -32,6 +33,9 @@ export default function LocationsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
+  const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null)
+  const [managementDialogOpen, setManagementDialogOpen] = useState(false)
+  const [showDebug, setShowDebug] = useState(false)
   const [debugInfo, setDebugInfo] = useState<DebugInfo>({
     environmentCheck: {
       hasSupabaseUrl: false,
@@ -108,6 +112,15 @@ export default function LocationsPage() {
     loadLocations()
   }, [])
 
+  const handleLocationClick = (locationId: string) => {
+    setSelectedLocationId(locationId)
+    setManagementDialogOpen(true)
+  }
+
+  const handleLocationUpdated = () => {
+    loadLocations() // Reload locations when one is updated
+  }
+
   const filteredLocations = locations.filter(
     (location) =>
       location.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -118,73 +131,79 @@ export default function LocationsPage() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        {/* Debug Panel */}
-        <Card className="border-orange-200 bg-orange-50">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-orange-800">
-              <AlertCircle className="h-5 w-5" />
-              Debug Information
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-              <div>
-                <h4 className="font-semibold mb-2">Environment Variables:</h4>
-                <ul className="space-y-1">
-                  <li className={debugInfo.environmentCheck.hasSupabaseUrl ? "text-green-600" : "text-red-600"}>
-                    {debugInfo.environmentCheck.hasSupabaseUrl ? "✅" : "❌"} Supabase URL (
-                    {debugInfo.environmentCheck.supabaseUrlLength} chars)
-                  </li>
-                  <li className={debugInfo.environmentCheck.hasAnonKey ? "text-green-600" : "text-red-600"}>
-                    {debugInfo.environmentCheck.hasAnonKey ? "✅" : "❌"} Anon Key (
-                    {debugInfo.environmentCheck.anonKeyLength} chars)
-                  </li>
-                  <li className={debugInfo.environmentCheck.hasServiceKey ? "text-green-600" : "text-red-600"}>
-                    {debugInfo.environmentCheck.hasServiceKey ? "✅" : "❌"} Service Key (
-                    {debugInfo.environmentCheck.serviceKeyLength} chars)
-                  </li>
-                </ul>
+        {/* Debug Panel - Only show if there are issues */}
+        {(showDebug || error || locations.length === 0) && (
+          <Card className="border-orange-200 bg-orange-50">
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-orange-800">
+                  <AlertCircle className="h-5 w-5" />
+                  Debug Information
+                </CardTitle>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowDebug(!showDebug)}
+                  className="text-orange-700 hover:text-orange-800"
+                >
+                  {showDebug ? "Hide" : "Show"}
+                </Button>
               </div>
-              <div>
-                <h4 className="font-semibold mb-2">Function Status:</h4>
-                <ul className="space-y-1">
-                  <li className={debugInfo.functionCalled ? "text-green-600" : "text-red-600"}>
-                    {debugInfo.functionCalled ? "✅" : "❌"} getAllLocations() called
-                  </li>
-                  <li className={debugInfo.connectionStatus === "Success" ? "text-green-600" : "text-red-600"}>
-                    {debugInfo.connectionStatus === "Success" ? "✅" : "❌"} Connection: {debugInfo.connectionStatus}
-                  </li>
-                  <li>📊 Locations found: {locations.length}</li>
-                </ul>
-              </div>
-            </div>
+            </CardHeader>
+            {showDebug && (
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <h4 className="font-semibold mb-2">Environment Variables:</h4>
+                    <ul className="space-y-1">
+                      <li className={debugInfo.environmentCheck.hasSupabaseUrl ? "text-green-600" : "text-red-600"}>
+                        {debugInfo.environmentCheck.hasSupabaseUrl ? "✅" : "❌"} Supabase URL (
+                        {debugInfo.environmentCheck.supabaseUrlLength} chars)
+                      </li>
+                      <li className={debugInfo.environmentCheck.hasAnonKey ? "text-green-600" : "text-red-600"}>
+                        {debugInfo.environmentCheck.hasAnonKey ? "✅" : "❌"} Anon Key (
+                        {debugInfo.environmentCheck.anonKeyLength} chars)
+                      </li>
+                      <li className={debugInfo.environmentCheck.hasServiceKey ? "text-green-600" : "text-red-600"}>
+                        {debugInfo.environmentCheck.hasServiceKey ? "✅" : "❌"} Service Key (
+                        {debugInfo.environmentCheck.serviceKeyLength} chars)
+                      </li>
+                    </ul>
+                  </div>
+                  <div>
+                    <h4 className="font-semibold mb-2">Function Status:</h4>
+                    <ul className="space-y-1">
+                      <li className={debugInfo.functionCalled ? "text-green-600" : "text-red-600"}>
+                        {debugInfo.functionCalled ? "✅" : "❌"} getAllLocations() called
+                      </li>
+                      <li className={debugInfo.connectionStatus === "Success" ? "text-green-600" : "text-red-600"}>
+                        {debugInfo.connectionStatus === "Success" ? "✅" : "❌"} Connection:{" "}
+                        {debugInfo.connectionStatus}
+                      </li>
+                      <li>📊 Locations found: {locations.length}</li>
+                    </ul>
+                  </div>
+                </div>
 
-            {debugInfo.errorDetails && (
-              <Alert className="border-red-200 bg-red-50">
-                <AlertCircle className="h-4 w-4" />
-                <AlertDescription className="text-red-800">
-                  <strong>Error:</strong> {debugInfo.errorDetails}
-                </AlertDescription>
-              </Alert>
+                {debugInfo.errorDetails && (
+                  <Alert className="border-red-200 bg-red-50">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertDescription className="text-red-800">
+                      <strong>Error:</strong> {debugInfo.errorDetails}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                <Button onClick={loadLocations} variant="outline" size="sm" className="mt-4 bg-transparent">
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  Retry Loading
+                </Button>
+              </CardContent>
             )}
+          </Card>
+        )}
 
-            {debugInfo.functionResult && (
-              <details className="mt-4">
-                <summary className="cursor-pointer font-semibold">Raw Function Result</summary>
-                <pre className="mt-2 p-2 bg-gray-100 rounded text-xs overflow-auto">
-                  {JSON.stringify(debugInfo.functionResult, null, 2)}
-                </pre>
-              </details>
-            )}
-
-            <Button onClick={loadLocations} variant="outline" size="sm" className="mt-4 bg-transparent">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              Retry Loading
-            </Button>
-          </CardContent>
-        </Card>
-
-        <Separator />
+        {locations.length > 0 && <Separator />}
 
         {/* Header */}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -254,11 +273,18 @@ export default function LocationsPage() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {filteredLocations.map((location) => (
-              <Card key={location.id} className="hover:shadow-md transition-shadow">
+              <Card
+                key={location.id}
+                className="hover:shadow-md transition-shadow cursor-pointer"
+                onClick={() => handleLocationClick(location.id)}
+              >
                 <CardHeader>
                   <div className="flex items-start justify-between">
                     <div>
-                      <CardTitle className="text-lg">{location.name}</CardTitle>
+                      <CardTitle className="text-lg flex items-center gap-2">
+                        <Building className="h-5 w-5 text-blue-600" />
+                        {location.name}
+                      </CardTitle>
                       <CardDescription>
                         {location.city}, {location.state}
                       </CardDescription>
@@ -288,13 +314,17 @@ export default function LocationsPage() {
                     )}
                   </div>
                   <div className="flex gap-2 mt-4">
-                    <Button variant="outline" size="sm" className="flex-1 bg-transparent">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 bg-transparent"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleLocationClick(location.id)
+                      }}
+                    >
                       <Settings className="h-4 w-4 mr-2" />
-                      Treatments
-                    </Button>
-                    <Button variant="outline" size="sm" className="flex-1 bg-transparent">
-                      <Users className="h-4 w-4 mr-2" />
-                      Staff
+                      Manage
                     </Button>
                   </div>
                 </CardContent>
@@ -302,6 +332,14 @@ export default function LocationsPage() {
             ))}
           </div>
         )}
+
+        {/* Location Management Dialog */}
+        <LocationManagementDialog
+          open={managementDialogOpen}
+          onOpenChange={setManagementDialogOpen}
+          locationId={selectedLocationId}
+          onLocationUpdated={handleLocationUpdated}
+        />
       </div>
     </DashboardLayout>
   )
