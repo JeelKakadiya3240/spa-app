@@ -359,17 +359,6 @@ export default function TreatmentsPage() {
   const isLoading = loading.treatments || loading.addons || loading.categories
   const hasErrors = Object.values(errors).some((error) => error !== null)
 
-  // Debug information
-  console.log("🔍 Debug Info:", {
-    treatments: treatments.length,
-    addons: addons.length,
-    categories: categories.length,
-    loading,
-    errors,
-    filteredTreatments: filteredTreatments.length,
-    filteredAddons: filteredAddons.length,
-  })
-
   if (isLoading) {
     return (
       <DashboardLayout>
@@ -404,30 +393,9 @@ export default function TreatmentsPage() {
         {hasErrors && (
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              <div className="space-y-1">
-                {errors.general && <div>General: {errors.general}</div>}
-                {errors.categories && <div>Categories: {errors.categories}</div>}
-                {errors.treatments && <div>Treatments: {errors.treatments}</div>}
-                {errors.addons && <div>Add-ons: {errors.addons}</div>}
-              </div>
-            </AlertDescription>
+            <AlertDescription>There was an error loading some data. Please try refreshing the page.</AlertDescription>
           </Alert>
         )}
-
-        {/* Debug Information */}
-        <Card className="bg-muted/50">
-          <CardHeader>
-            <CardTitle className="text-sm">Debug Information</CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs space-y-2">
-            <div>Categories: {categories.length} loaded</div>
-            <div>Treatments: {treatments.length} loaded</div>
-            <div>Add-ons: {addons.length} loaded</div>
-            <div>Filtered Treatments: {filteredTreatments.length}</div>
-            <div>Filtered Add-ons: {filteredAddons.length}</div>
-          </CardContent>
-        </Card>
 
         {/* Search and Filters */}
         <Card>

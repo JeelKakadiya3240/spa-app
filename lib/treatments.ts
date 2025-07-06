@@ -194,7 +194,7 @@ export async function getTreatments(filters: TreatmentFilters = {}): Promise<Tre
 
     if (error) {
       console.error("Error fetching treatments:", error)
-      throw error
+      throw new Error(`Failed to fetch treatments: ${error.message}`)
     }
 
     console.log("Treatments fetched successfully:", data?.length || 0)
@@ -268,7 +268,7 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
 
     if (error) {
       console.error("Error creating treatment:", error)
-      throw error
+      throw new Error(`Failed to create treatment: ${error.message}`)
     }
 
     return data
@@ -318,7 +318,7 @@ export async function updateTreatment(id: string, updates: UpdateTreatmentData):
 
     if (error) {
       console.error("Error updating treatment:", error)
-      throw error
+      throw new Error(`Failed to update treatment: ${error.message}`)
     }
 
     return data
@@ -341,7 +341,7 @@ export async function deleteTreatment(id: string): Promise<void> {
 
     if (error) {
       console.error("Error deleting treatment:", error)
-      throw error
+      throw new Error(`Failed to delete treatment: ${error.message}`)
     }
   } catch (error) {
     console.error("Error in deleteTreatment:", error)
@@ -376,7 +376,7 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
 
     if (error) {
       console.error("Error fetching treatment addons:", error)
-      throw error
+      throw new Error(`Failed to fetch treatment addons: ${error.message}`)
     }
 
     console.log("Treatment addons fetched successfully:", data?.length || 0)
@@ -450,7 +450,7 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
 
     if (error) {
       console.error("Error creating treatment addon:", error)
-      throw error
+      throw new Error(`Failed to create treatment addon: ${error.message}`)
     }
 
     return data
@@ -500,7 +500,7 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
 
     if (error) {
       console.error("Error updating treatment addon:", error)
-      throw error
+      throw new Error(`Failed to update treatment addon: ${error.message}`)
     }
 
     return data
@@ -523,7 +523,7 @@ export async function deleteTreatmentAddon(id: string): Promise<void> {
 
     if (error) {
       console.error("Error deleting treatment addon:", error)
-      throw error
+      throw new Error(`Failed to delete treatment addon: ${error.message}`)
     }
   } catch (error) {
     console.error("Error in deleteTreatmentAddon:", error)
