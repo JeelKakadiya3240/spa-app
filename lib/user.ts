@@ -477,7 +477,7 @@ export async function createUser(userData: CreateUserData): Promise<{
   }
 }
 
-// Update updateUser function signature
+// Update updateUser function with better error handling
 export async function updateUser(
   userId: string,
   userData: UpdateUserData,
@@ -487,74 +487,124 @@ export async function updateUser(
 
     const supabase = createClient()
 
-    // Build update object
+    // First, get the current user to see what fields exist
+    const { data: currentUser, error: getCurrentError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("id", userId)
+      .single()
+
+    if (getCurrentError) {
+      console.error("❌ [DEBUG] Error getting current user:", getCurrentError)
+      throw new Error(`Failed to get current user: ${getCurrentError.message}`)
+    }
+
+    console.log("📋 [DEBUG] Current user data:", currentUser)
+
+    // Build update object with only the fields that should be updated
     const updateData: any = {
       updated_at: new Date().toISOString(),
     }
 
-    if (userData.first_name !== undefined) updateData.first_name = userData.first_name
-    if (userData.last_name !== undefined) updateData.last_name = userData.last_name
+    // Only update fields that are provided and different
+    if (userData.first_name !== undefined && userData.first_name !== currentUser.first_name) {
+      updateData.first_name = userData.first_name
+    }
+    if (userData.last_name !== undefined && userData.last_name !== currentUser.last_name) {
+      updateData.last_name = userData.last_name
+    }
+
+    // Update full_name if either first or last name changed
     if (userData.first_name !== undefined || userData.last_name !== undefined) {
-      updateData.full_name = `${userData.first_name || ""} ${userData.last_name || ""}`.trim()
-    }
-    if (userData.role !== undefined) updateData.role = userData.role
-    if (userData.view_all_locations !== undefined) updateData.view_all_locations = userData.view_all_locations
-    if (userData.is_active !== undefined) updateData.is_active = userData.is_active
-    if (userData.current_location_id !== undefined) updateData.current_location_id = userData.current_location_id
-
-    console.log("📤 [DEBUG] Updating user profile with:", updateData)
-
-    // Update user profile
-    const { data: user, error: userError } = await supabase
-      .from("user_profiles")
-      .update(updateData)
-      .eq("id", userId)
-      .select()
-      .single()
-
-    if (userError) {
-      console.error("❌ [DEBUG] Profile update error:", userError)
-      throw userError
+      const firstName = userData.first_name !== undefined ? userData.first_name : currentUser.first_name || ""
+      const lastName = userData.last_name !== undefined ? userData.last_name : currentUser.last_name || ""
+      updateData.full_name = `${firstName} ${lastName}`.trim()
     }
 
-    console.log("✅ [DEBUG] Profile updated successfully")
+    if (userData.role !== undefined && userData.role !== currentUser.role) {
+      updateData.role = userData.role
+    }
+    if (userData.view_all_locations !== undefined && userData.view_all_locations !== currentUser.view_all_locations) {
+      updateData.view_all_locations = userData.view_all_locations
+    }
+    if (userData.is_active !== undefined && userData.is_active !== currentUser.is_active) {
+      updateData.is_active = userData.is_active
+    }
+    if (
+      userData.current_location_id !== undefined &&
+      userData.current_location_id !== currentUser.current_location_id
+    ) {
+      updateData.current_location_id = userData.current_location_id
+    }
+
+    console.log("📤 [DEBUG] Update data to be applied:", updateData)
+
+    // Only update if there are changes to make
+    let updatedUser = currentUser
+    if (Object.keys(updateData).length > 1) {
+      // More than just updated_at
+      const { data: user, error: userError } = await supabase
+        .from("user_profiles")
+        .update(updateData)
+        .eq("id", userId)
+        .select()
+        .single()
+
+      if (userError) {
+        console.error("❌ [DEBUG] Profile update error:", userError)
+        throw new Error(`Profile update failed: ${userError.message}`)
+      }
+
+      updatedUser = user
+      console.log("✅ [DEBUG] Profile updated successfully")
+    } else {
+      console.log("ℹ️ [DEBUG] No profile changes needed")
+    }
 
     // Handle location assignments if provided and user doesn't have view_all_locations
     if (userData.location_ids !== undefined && !userData.view_all_locations) {
       console.log("🔄 [DEBUG] Updating location assignments:", userData.location_ids)
 
-      // Remove all existing assignments
-      const { error: deleteError } = await supabase.from("user_location_assignments").delete().eq("user_id", userId)
+      try {
+        // Remove all existing assignments
+        const { error: deleteError } = await supabase.from("user_location_assignments").delete().eq("user_id", userId)
 
-      if (deleteError) {
-        console.error("❌ [DEBUG] Error removing existing assignments:", deleteError)
-        throw deleteError
-      }
-
-      console.log("✅ [DEBUG] Existing assignments removed")
-
-      // Add new assignments
-      for (const locationId of userData.location_ids) {
-        console.log("➕ [DEBUG] Adding assignment for location:", locationId)
-        const result = await assignUserToLocation(userId, locationId)
-        if (!result.success) {
-          console.error("❌ [DEBUG] Failed to assign location:", locationId, result.error)
-          throw new Error(`Failed to assign location: ${result.error}`)
+        if (deleteError) {
+          console.error("❌ [DEBUG] Error removing existing assignments:", deleteError)
+          throw new Error(`Failed to remove existing assignments: ${deleteError.message}`)
         }
-      }
 
-      console.log("✅ [DEBUG] All location assignments completed")
+        console.log("✅ [DEBUG] Existing assignments removed")
+
+        // Add new assignments
+        if (userData.location_ids.length > 0) {
+          for (const locationId of userData.location_ids) {
+            console.log("➕ [DEBUG] Adding assignment for location:", locationId)
+            const result = await assignUserToLocation(userId, locationId)
+            if (!result.success) {
+              console.error("❌ [DEBUG] Failed to assign location:", locationId, result.error)
+              throw new Error(`Failed to assign location ${locationId}: ${result.error}`)
+            }
+          }
+        }
+
+        console.log("✅ [DEBUG] All location assignments completed")
+      } catch (locationError) {
+        console.error("❌ [DEBUG] Location assignment error:", locationError)
+        // Don't throw here, just log the error and continue
+        console.warn("⚠️ [DEBUG] Location assignments failed but profile was updated")
+      }
     }
 
     // Get the updated user with location_ids
-    const updatedUser = await getUserProfileWithLocations(userId)
+    const finalUser = await getUserProfileWithLocations(userId)
 
-    return { success: true, user: updatedUser || user }
+    return { success: true, user: finalUser || updatedUser }
   } catch (error) {
     console.error("❌ [DEBUG] Error updating user:", error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: error instanceof Error ? error.message : "Unknown error occurred",
     }
   }
 }

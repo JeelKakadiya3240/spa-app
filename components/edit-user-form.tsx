@@ -168,7 +168,7 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
             <AlertDescription>
-              Error: {error}
+              <strong>Error:</strong> {error}
               <br />
               <strong>User ID:</strong> {user.id}
               <br />
@@ -201,7 +201,7 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
                     id="first_name"
                     value={formData.first_name}
                     onChange={(e) => handleFieldChange("first_name", e.target.value)}
-                    required
+                    placeholder="Enter first name"
                   />
                 </div>
 
@@ -211,7 +211,7 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
                     id="last_name"
                     value={formData.last_name}
                     onChange={(e) => handleFieldChange("last_name", e.target.value)}
-                    required
+                    placeholder="Enter last name"
                   />
                 </div>
               </div>
