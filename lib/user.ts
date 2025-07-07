@@ -429,6 +429,8 @@ export async function createUser(userData: CreateUserData): Promise<{
   error?: string
 }> {
   try {
+    console.log("🔍 [DEBUG] createUser called with:", { ...userData, password: "[REDACTED]" })
+
     const supabase = createClient()
 
     // Create auth user first
@@ -438,38 +440,59 @@ export async function createUser(userData: CreateUserData): Promise<{
       email_confirm: true,
     })
 
-    if (authError) throw authError
-    if (!authData.user) throw new Error("No user created")
+    if (authError) {
+      console.error("❌ [DEBUG] Auth creation error:", authError)
+      throw authError
+    }
+    if (!authData.user) {
+      console.error("❌ [DEBUG] No user created in auth")
+      throw new Error("No user created")
+    }
 
-    // Create user profile
+    console.log("✅ [DEBUG] Auth user created:", authData.user.id)
+
+    // Create user profile with minimal data first
+    const profileData = {
+      id: authData.user.id,
+      email: userData.email,
+      first_name: userData.first_name,
+      last_name: userData.last_name,
+      role: userData.role,
+      view_all_locations: userData.role === "admin",
+      current_location_id: userData.current_location_id,
+      is_active: true,
+    }
+
+    console.log("📤 [DEBUG] Creating profile with data:", profileData)
+
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
-      .insert({
-        id: authData.user.id,
-        email: userData.email,
-        first_name: userData.first_name,
-        last_name: userData.last_name,
-        full_name: `${userData.first_name} ${userData.last_name}`,
-        role: userData.role,
-        view_all_locations: userData.role === "admin",
-        current_location_id: userData.current_location_id,
-        is_active: true,
-      })
+      .insert(profileData)
       .select()
       .single()
 
-    if (profileError) throw profileError
+    if (profileError) {
+      console.error("❌ [DEBUG] Profile creation error:", profileError)
+      throw profileError
+    }
+
+    console.log("✅ [DEBUG] Profile created successfully")
 
     // Assign locations if not admin
     if (userData.role !== "admin" && userData.location_ids.length > 0) {
+      console.log("🔄 [DEBUG] Assigning locations:", userData.location_ids)
       for (const locationId of userData.location_ids) {
-        await assignUserToLocation(authData.user.id, locationId)
+        const result = await assignUserToLocation(authData.user.id, locationId)
+        if (!result.success) {
+          console.error("❌ [DEBUG] Failed to assign location:", locationId, result.error)
+          // Don't throw here, just log the error
+        }
       }
     }
 
     return { success: true, profile }
   } catch (error) {
-    console.error("Error creating user:", error)
+    console.error("❌ [DEBUG] Error creating user:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
@@ -477,7 +500,7 @@ export async function createUser(userData: CreateUserData): Promise<{
   }
 }
 
-// Update updateUser function with better error handling
+// Update updateUser function with better error handling and trigger awareness
 export async function updateUser(
   userId: string,
   userData: UpdateUserData,
@@ -502,9 +525,8 @@ export async function updateUser(
     console.log("📋 [DEBUG] Current user data:", currentUser)
 
     // Build update object with only the fields that should be updated
-    const updateData: any = {
-      updated_at: new Date().toISOString(),
-    }
+    // Note: We don't set updated_at or full_name manually as triggers handle these
+    const updateData: any = {}
 
     // Only update fields that are provided and different
     if (userData.first_name !== undefined && userData.first_name !== currentUser.first_name) {
@@ -513,14 +535,6 @@ export async function updateUser(
     if (userData.last_name !== undefined && userData.last_name !== currentUser.last_name) {
       updateData.last_name = userData.last_name
     }
-
-    // Update full_name if either first or last name changed
-    if (userData.first_name !== undefined || userData.last_name !== undefined) {
-      const firstName = userData.first_name !== undefined ? userData.first_name : currentUser.first_name || ""
-      const lastName = userData.last_name !== undefined ? userData.last_name : currentUser.last_name || ""
-      updateData.full_name = `${firstName} ${lastName}`.trim()
-    }
-
     if (userData.role !== undefined && userData.role !== currentUser.role) {
       updateData.role = userData.role
     }
@@ -541,22 +555,44 @@ export async function updateUser(
 
     // Only update if there are changes to make
     let updatedUser = currentUser
-    if (Object.keys(updateData).length > 1) {
-      // More than just updated_at
-      const { data: user, error: userError } = await supabase
-        .from("user_profiles")
-        .update(updateData)
-        .eq("id", userId)
-        .select()
-        .single()
+    if (Object.keys(updateData).length > 0) {
+      console.log("🔄 [DEBUG] Applying profile updates...")
 
-      if (userError) {
-        console.error("❌ [DEBUG] Profile update error:", userError)
-        throw new Error(`Profile update failed: ${userError.message}`)
+      try {
+        const { data: user, error: userError } = await supabase
+          .from("user_profiles")
+          .update(updateData)
+          .eq("id", userId)
+          .select()
+          .single()
+
+        if (userError) {
+          console.error("❌ [DEBUG] Profile update error:", userError)
+          console.error("❌ [DEBUG] Error details:", {
+            message: userError.message,
+            details: userError.details,
+            hint: userError.hint,
+            code: userError.code,
+          })
+
+          // Try to provide more specific error messages
+          if (userError.code === "23505") {
+            throw new Error(`Duplicate entry: ${userError.message}`)
+          } else if (userError.code === "23503") {
+            throw new Error(`Foreign key constraint: ${userError.message}`)
+          } else if (userError.code === "23514") {
+            throw new Error(`Check constraint violation: ${userError.message}`)
+          } else {
+            throw new Error(`Profile update failed: ${userError.message}`)
+          }
+        }
+
+        updatedUser = user
+        console.log("✅ [DEBUG] Profile updated successfully")
+      } catch (dbError) {
+        console.error("❌ [DEBUG] Database operation failed:", dbError)
+        throw dbError
       }
-
-      updatedUser = user
-      console.log("✅ [DEBUG] Profile updated successfully")
     } else {
       console.log("ℹ️ [DEBUG] No profile changes needed")
     }
@@ -657,7 +693,6 @@ export async function setCurrentLocation(locationId: string): Promise<{
       .from("user_profiles")
       .update({
         current_location_id: locationId,
-        updated_at: new Date().toISOString(),
       })
       .eq("id", user.id)
 
