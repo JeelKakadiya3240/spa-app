@@ -1,261 +1,126 @@
 "use client"
 
 import type React from "react"
+
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Loader2, Globe } from "lucide-react"
-import { Sidebar } from "./sidebar"
-import { LocationSwitcher } from "./location-switcher"
 import { supabase } from "@/lib/supabase"
-import { getCurrentUserWithProfile } from "@/lib/user"
+import { Sidebar } from "@/components/sidebar"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { AlertCircle } from "lucide-react"
 
 interface DashboardLayoutProps {
   children: React.ReactNode
-  currentPath?: string
 }
 
-interface UserProfile {
-  id: string
-  email: string
-  full_name: string
-  role: string
-  is_active: boolean
-  location_id: string | null
-  created_at: string
-  updated_at: string
-}
-
-interface Location {
-  id: string
-  name: string
-  city: string
-  state: string
-}
-
-interface UserContext {
-  user: any
-  profile: UserProfile
-  currentLocation: Location | null
-  availableLocations: Location[]
-}
-
-export function DashboardLayout({ children, currentPath }: DashboardLayoutProps) {
-  const [userContext, setUserContext] = useState<UserContext | null>(null)
+export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [user, setUser] = useState<any>(null)
   const router = useRouter()
 
   useEffect(() => {
-    let isMounted = true
-
-    async function loadUserData() {
+    const checkAuth = async () => {
       try {
-        console.log("DashboardLayout: Loading user data for path:", currentPath)
+        const {
+          data: { session },
+          error: sessionError,
+        } = await supabase.auth.getSession()
 
-        const result = await getCurrentUserWithProfile()
-
-        if (!isMounted) return
-
-        if (!result?.success || !result.profile) {
-          console.log("DashboardLayout: No user context found")
-          setError("Authentication required")
-          setLoading(false)
+        if (sessionError) {
+          console.error("Session error:", sessionError)
+          setError("Authentication error")
           return
         }
 
-        console.log("DashboardLayout: User context loaded successfully", {
-          role: result.profile.role,
-          path: currentPath,
-        })
-
-        // Create user context with proper location setup
-        const context: UserContext = {
-          user: result.user,
-          profile: result.profile,
-          currentLocation: null,
-          availableLocations: result.availableLocations || [],
+        if (!session) {
+          router.push("/login")
+          return
         }
 
-        // Set up current location based on role and profile
-        if (result.profile.role === "admin" || result.profile.role === "office") {
-          // Admin users default to "All Locations" view
-          context.currentLocation = {
-            id: "all",
-            name: "All Locations",
-            city: "System-wide",
-            state: "",
-          }
+        // Get user profile
+        const { data: profile, error: profileError } = await supabase
+          .from("user_profiles")
+          .select("*")
+          .eq("id", session.user.id)
+          .single()
+
+        if (profileError) {
+          console.error("Profile error:", profileError)
+          // Create a basic user object if profile doesn't exist
+          setUser({
+            id: session.user.id,
+            email: session.user.email,
+            full_name: session.user.email?.split("@")[0] || "User",
+            role: "user",
+          })
         } else {
-          // Regular users: use their primary location or first available location
-          if (result.profile.location_id && result.availableLocations) {
-            const primaryLocation = result.availableLocations.find((loc) => loc.id === result.profile.location_id)
-            if (primaryLocation) {
-              context.currentLocation = primaryLocation
-            } else if (result.availableLocations.length > 0) {
-              context.currentLocation = result.availableLocations[0]
-            }
-          } else if (result.availableLocations && result.availableLocations.length > 0) {
-            context.currentLocation = result.availableLocations[0]
-          }
+          setUser(profile)
         }
-
-        setUserContext(context)
-        setLoading(false)
       } catch (error) {
-        console.error("DashboardLayout: Error loading user data:", error)
-        if (isMounted) {
-          setError("Failed to load user data")
-          setLoading(false)
-        }
+        console.error("Auth check error:", error)
+        setError("Failed to authenticate")
+      } finally {
+        setLoading(false)
       }
     }
 
-    loadUserData()
+    checkAuth()
 
     // Listen for auth changes
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      console.log("DashboardLayout: Auth state changed:", event, "for path:", currentPath)
-      if (event === "SIGNED_OUT" && isMounted) {
-        console.log("DashboardLayout: User signed out, redirecting to login")
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === "SIGNED_OUT" || !session) {
         router.push("/login")
       }
     })
 
-    return () => {
-      isMounted = false
-      subscription.unsubscribe()
-    }
-  }, [currentPath, router])
+    return () => subscription.unsubscribe()
+  }, [router])
 
-  const handleLocationChange = (location: Location) => {
-    console.log("DashboardLayout: Location changed:", location.name, "for path:", currentPath)
-    if (userContext) {
-      setUserContext({
-        ...userContext,
-        currentLocation: location,
-      })
-    }
-  }
-
-  const handleLogout = async () => {
-    try {
-      console.log("DashboardLayout: Logging out...")
-      await supabase.auth.signOut()
-
-      // Clear cookies
-      if (typeof document !== "undefined") {
-        document.cookie.split(";").forEach((c) => {
-          const eqPos = c.indexOf("=")
-          const name = eqPos > -1 ? c.substr(0, eqPos) : c
-          document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;"
-        })
-      }
-
-      router.push("/login")
-    } catch (error) {
-      console.error("DashboardLayout: Logout error:", error)
-      router.push("/login")
-    }
-  }
-
-  // Show loading state
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="flex items-center space-x-2">
-          <Loader2 className="h-6 w-6 animate-spin" />
-          <span>Loading dashboard...</span>
+      <div className="flex h-screen">
+        <div className="w-64 border-r bg-gray-50">
+          <div className="p-4 space-y-4">
+            <Skeleton className="h-8 w-32" />
+            <div className="space-y-2">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <Skeleton key={i} className="h-6 w-full" />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="flex-1 p-6">
+          <div className="space-y-4">
+            <Skeleton className="h-8 w-48" />
+            <Skeleton className="h-32 w-full" />
+            <Skeleton className="h-32 w-full" />
+          </div>
         </div>
       </div>
     )
   }
 
-  // Show error state
-  if (error || !userContext) {
+  if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="text-center space-y-4">
-          <p className="text-red-600">{error || "Authentication required"}</p>
-          <p className="text-gray-600">Please refresh the page or contact support if the issue persists.</p>
-          <button
-            onClick={() => router.push("/login")}
-            className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors"
-          >
-            Go to Login
-          </button>
-        </div>
+      <div className="flex items-center justify-center min-h-screen">
+        <Alert className="max-w-md">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       </div>
-    )
-  }
-
-  const getPageTitle = () => {
-    if (currentPath === "/dashboard") return "Dashboard"
-    if (currentPath === "/users") return "User Management"
-    if (currentPath === "/locations") return "Location Management"
-    if (currentPath === "/appointments") return "Appointments"
-    if (currentPath === "/clients") return "Client Management"
-    if (currentPath === "/first-visit") return "First Visit Form"
-    if (currentPath === "/treatments") return "Treatments"
-    if (currentPath === "/reports") return "Reports & Analytics"
-    if (currentPath === "/settings") return "Settings"
-    return "JSO Spa"
-  }
-
-  const getLocationDisplay = () => {
-    if (!userContext.currentLocation) {
-      return null
-    }
-
-    if (userContext.currentLocation.id === "all") {
-      return (
-        <>
-          <Globe className="h-3 w-3" />
-          <span>System-wide view across all locations</span>
-        </>
-      )
-    }
-
-    return (
-      <>
-        <span>Current Location: {userContext.currentLocation.name}</span>
-        {userContext.currentLocation.city && <span> • {userContext.currentLocation.city}</span>}
-      </>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
-      <Sidebar profile={userContext.profile} onLogout={handleLogout} />
-
-      {/* Main Content - Fixed to account for sidebar width */}
-      <div className="flex-1 ml-64">
-        {/* Header */}
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-white px-4 sm:px-6">
-          <div className="flex flex-1 items-center gap-4 lg:gap-6">
-            <div className="flex-1 min-w-0">
-              <h1 className="text-lg font-semibold md:text-xl truncate">{getPageTitle()}</h1>
-              {userContext.currentLocation && (
-                <p className="text-sm text-gray-600 flex items-center gap-1 truncate">{getLocationDisplay()}</p>
-              )}
-            </div>
-
-            {/* Location switcher - show for all users */}
-            <div className="hidden sm:block">
-              <LocationSwitcher
-                currentLocation={userContext.currentLocation}
-                availableLocations={userContext.availableLocations}
-                userRole={userContext.profile.role}
-                onLocationChange={handleLocationChange}
-              />
-            </div>
-          </div>
-        </header>
-
-        {/* Page Content */}
-        <main className="p-4 lg:p-8">{children}</main>
-      </div>
+    <div className="flex h-screen bg-gray-50">
+      <Sidebar user={user} />
+      <main className="flex-1 ml-64 overflow-auto">
+        <div className="p-6">{children}</div>
+      </main>
     </div>
   )
 }
