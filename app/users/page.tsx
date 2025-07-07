@@ -36,14 +36,6 @@ import { getAllLocations, type Location } from "@/lib/locations"
 import { CreateUserForm } from "@/components/create-user-form"
 import { EditUserForm } from "@/components/edit-user-form"
 
-// Update the EditUserForm component props interface
-interface EditUserFormProps {
-  user: UserProfile
-  locations: Location[]
-  onSuccess: (user: UserProfile) => void
-  onCancel: () => void
-}
-
 export default function UsersPage() {
   const [users, setUsers] = useState<UserProfile[]>([])
   const [locations, setLocations] = useState<Location[]>([])
@@ -174,46 +166,34 @@ export default function UsersPage() {
     }
   }
 
-  const getUserInitials = (user: UserProfile) => {
-    const first = user.first_name?.[0] || user.email[0]
-    const last = user.last_name?.[0] || user.email[1] || ""
-    return (first + last).toUpperCase()
+  const getInitials = (user: UserProfile) => {
+    if (user.first_name && user.last_name) {
+      return `${user.first_name[0]}${user.last_name[0]}`.toUpperCase()
+    }
+    return user.email[0].toUpperCase()
   }
 
   const getUserLocationNames = (user: UserProfile) => {
-    if (user.view_all_locations || user.role === "admin") {
-      return "All Locations"
+    if (user.view_all_locations) {
+      return ["All Locations"]
     }
-
     if (!user.location_ids || user.location_ids.length === 0) {
-      return "No locations assigned"
+      return ["No locations assigned"]
     }
-
-    const userLocations = locations.filter((loc) => user.location_ids?.includes(loc.id))
-    return userLocations.map((loc) => loc.name).join(", ")
-  }
-
-  const getUserDisplayName = (user: UserProfile) => {
-    if (user.first_name && user.last_name) {
-      return `${user.first_name} ${user.last_name}`
-    }
-    if (user.full_name) {
-      return user.full_name
-    }
-    return user.email
+    return user.location_ids.map((id) => locations.find((loc) => loc.id === id)?.name).filter(Boolean) as string[]
   }
 
   if (loading) {
     return (
       <DashboardLayout>
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-8 w-48" />
+          <div className="flex justify-between items-center">
+            <Skeleton className="h-8 w-32" />
             <Skeleton className="h-10 w-32" />
           </div>
           <Card>
             <CardHeader>
-              <Skeleton className="h-6 w-32" />
+              <Skeleton className="h-6 w-48" />
               <Skeleton className="h-4 w-64" />
             </CardHeader>
             <CardContent>
@@ -239,30 +219,26 @@ export default function UsersPage() {
     <DashboardLayout>
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100">
-              <Users className="h-5 w-5 text-blue-600" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold">User Management</h1>
-              <p className="text-muted-foreground">Manage system users and their permissions</p>
-            </div>
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
+              <Users className="h-8 w-8" />
+              User Management
+            </h1>
+            <p className="text-muted-foreground">Manage user accounts, roles, and permissions</p>
           </div>
 
           <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
             <DialogTrigger asChild>
               <Button>
-                <Plus className="mr-2 h-4 w-4" />
+                <Plus className="h-4 w-4 mr-2" />
                 Add User
               </Button>
             </DialogTrigger>
             <DialogContent className="max-w-4xl">
               <DialogHeader>
                 <DialogTitle>Create New User</DialogTitle>
-                <DialogDescription>
-                  Add a new user to the system with appropriate permissions and location access.
-                </DialogDescription>
+                <DialogDescription>Add a new user to the system with appropriate permissions</DialogDescription>
               </DialogHeader>
               <CreateUserForm
                 locations={locations}
@@ -273,85 +249,49 @@ export default function UsersPage() {
           </Dialog>
         </div>
 
-        {/* Error Alert */}
         {error && (
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              {error}
-              <Button variant="outline" size="sm" onClick={loadData} className="ml-4 bg-transparent">
-                Try Again
-              </Button>
-            </AlertDescription>
+            <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
-        {/* Stats Cards */}
-        <div className="grid gap-4 md:grid-cols-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Users</CardTitle>
-              <Users className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{users.length}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Active Users</CardTitle>
-              <UserCheck className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{users.filter((u) => u.is_active).length}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Admins</CardTitle>
-              <Shield className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{users.filter((u) => u.role === "admin").length}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Locations</CardTitle>
-              <MapPin className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{locations.length}</div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Search */}
-        <div className="flex items-center space-x-2">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+        {/* Search and Stats */}
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
             <Input
-              placeholder="Search users..."
+              placeholder="Search users by name, email, or role..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-8"
+              className="pl-10"
             />
+          </div>
+          <div className="flex gap-2">
+            <Badge variant="outline" className="px-3 py-1">
+              Total: {users.length}
+            </Badge>
+            <Badge variant="outline" className="px-3 py-1">
+              Active: {users.filter((u) => u.is_active).length}
+            </Badge>
           </div>
         </div>
 
         {/* Users Table */}
         <Card>
           <CardHeader>
-            <CardTitle>Users ({filteredUsers.length})</CardTitle>
-            <CardDescription>Manage user accounts, roles, and location access</CardDescription>
+            <CardTitle>Users</CardTitle>
+            <CardDescription>
+              {filteredUsers.length} user{filteredUsers.length !== 1 ? "s" : ""} found
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {filteredUsers.length === 0 ? (
               <div className="text-center py-8">
-                <Users className="mx-auto h-12 w-12 text-muted-foreground" />
-                <h3 className="mt-2 text-sm font-semibold text-muted-foreground">No users found</h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {searchTerm ? "Try adjusting your search terms" : "Get started by creating a new user"}
+                <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                <h3 className="text-lg font-medium">No users found</h3>
+                <p className="text-muted-foreground">
+                  {searchTerm ? "Try adjusting your search terms" : "Get started by creating your first user"}
                 </p>
               </div>
             ) : (
@@ -363,7 +303,7 @@ export default function UsersPage() {
                       <TableHead>Role</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Locations</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -372,83 +312,100 @@ export default function UsersPage() {
                         <TableCell>
                           <div className="flex items-center space-x-3">
                             <Avatar>
-                              <AvatarFallback>{getUserInitials(user)}</AvatarFallback>
+                              <AvatarFallback>{getInitials(user)}</AvatarFallback>
                             </Avatar>
                             <div>
-                              <div className="font-medium">{getUserDisplayName(user)}</div>
+                              <div className="font-medium">{user.full_name || "No name"}</div>
                               <div className="text-sm text-muted-foreground">{user.email}</div>
                             </div>
                           </div>
                         </TableCell>
                         <TableCell>
                           <Badge className={getRoleColor(user.role)}>
-                            <Shield className="mr-1 h-3 w-3" />
-                            {user.role}
+                            {user.role === "admin" && <Shield className="h-3 w-3 mr-1" />}
+                            {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          <Badge variant={user.is_active ? "default" : "secondary"}>
+                          <div className="flex items-center gap-2">
                             {user.is_active ? (
-                              <>
-                                <UserCheck className="mr-1 h-3 w-3" />
+                              <Badge variant="default" className="bg-green-100 text-green-800">
+                                <UserCheck className="h-3 w-3 mr-1" />
                                 Active
-                              </>
+                              </Badge>
                             ) : (
-                              <>
-                                <UserX className="mr-1 h-3 w-3" />
+                              <Badge variant="secondary" className="bg-red-100 text-red-800">
+                                <UserX className="h-3 w-3 mr-1" />
                                 Inactive
-                              </>
+                              </Badge>
                             )}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center text-sm text-muted-foreground">
-                            <MapPin className="mr-1 h-3 w-3" />
-                            {getUserLocationNames(user)}
                           </div>
                         </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end space-x-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setSelectedUser(user)
-                                setShowEditDialog(true)
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {getUserLocationNames(user).map((locationName, index) => (
+                              <Badge key={index} variant="outline" className="text-xs">
+                                <MapPin className="h-3 w-3 mr-1" />
+                                {locationName}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Dialog
+                              open={showEditDialog && selectedUser?.id === user.id}
+                              onOpenChange={(open) => {
+                                setShowEditDialog(open)
+                                if (!open) setSelectedUser(null)
                               }}
                             >
-                              <Edit className="h-4 w-4" />
-                            </Button>
+                              <DialogTrigger asChild>
+                                <Button variant="outline" size="sm" onClick={() => setSelectedUser(user)}>
+                                  <Edit className="h-4 w-4" />
+                                </Button>
+                              </DialogTrigger>
+                              <DialogContent className="max-w-4xl">
+                                <DialogHeader>
+                                  <DialogTitle>Edit User</DialogTitle>
+                                  <DialogDescription>Update user information and permissions</DialogDescription>
+                                </DialogHeader>
+                                {selectedUser && (
+                                  <EditUserForm
+                                    user={selectedUser}
+                                    locations={locations}
+                                    onSuccess={handleUserUpdated}
+                                    onCancel={() => {
+                                      setShowEditDialog(false)
+                                      setSelectedUser(null)
+                                    }}
+                                  />
+                                )}
+                              </DialogContent>
+                            </Dialog>
 
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
-                                <Button variant="outline" size="sm" disabled={!user.is_active}>
-                                  <Trash2 className="h-4 w-4" />
+                                <Button variant="outline" size="sm" disabled={deletingUserId === user.id}>
+                                  {deletingUserId === user.id ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-4 w-4" />
+                                  )}
                                 </Button>
                               </AlertDialogTrigger>
                               <AlertDialogContent>
                                 <AlertDialogHeader>
                                   <AlertDialogTitle>Deactivate User</AlertDialogTitle>
                                   <AlertDialogDescription>
-                                    Are you sure you want to deactivate this user? They will no longer be able to access
-                                    the system.
+                                    Are you sure you want to deactivate {user.full_name || user.email}? This will
+                                    prevent them from accessing the system.
                                   </AlertDialogDescription>
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction
-                                    onClick={() => handleDeleteUser(user.id)}
-                                    disabled={deletingUserId === user.id}
-                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                  >
-                                    {deletingUserId === user.id ? (
-                                      <>
-                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                        Deactivating...
-                                      </>
-                                    ) : (
-                                      "Deactivate"
-                                    )}
+                                  <AlertDialogAction onClick={() => handleDeleteUser(user.id)}>
+                                    Deactivate
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
                               </AlertDialogContent>
@@ -463,27 +420,6 @@ export default function UsersPage() {
             )}
           </CardContent>
         </Card>
-
-        {/* Edit User Dialog */}
-        <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
-          <DialogContent className="max-w-4xl">
-            <DialogHeader>
-              <DialogTitle>Edit User</DialogTitle>
-              <DialogDescription>Update user information, permissions, and location access.</DialogDescription>
-            </DialogHeader>
-            {selectedUser && (
-              <EditUserForm
-                user={selectedUser}
-                locations={locations}
-                onSuccess={handleUserUpdated}
-                onCancel={() => {
-                  setShowEditDialog(false)
-                  setSelectedUser(null)
-                }}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
       </div>
     </DashboardLayout>
   )

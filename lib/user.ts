@@ -5,6 +5,8 @@ export type UserRole = "admin" | "office" | "aesthetician" | "consultant"
 export interface UserProfile {
   id: string
   email: string
+  first_name?: string
+  last_name?: string
   full_name: string
   role: string
   view_all_locations: boolean
@@ -18,6 +20,7 @@ export interface UserProfile {
 export interface Location {
   id: string
   name: string
+  address?: string
   city: string
   state: string
   is_active: boolean
@@ -163,7 +166,7 @@ async function getUserProfileWithLocations(userId: string): Promise<UserWithLoca
     // Get location assignments and compute location_ids
     const { data: assignments, error: assignmentError } = await supabase
       .from("user_location_assignments")
-      .select("location_id, locations!inner (id, name, city, state, is_active)")
+      .select("location_id, locations!inner (id, name, address, city, state, is_active)")
       .eq("user_id", userId)
       .eq("locations.is_active", true)
 
@@ -191,11 +194,27 @@ async function getUserProfileWithLocations(userId: string): Promise<UserWithLoca
 export async function getAllUsers(): Promise<{ success: boolean; users?: UserProfile[]; error?: string }> {
   try {
     const supabase = createClient()
-    const { data, error } = await supabase.from("user_profiles").select("*").eq("is_active", true).order("full_name")
 
-    if (error) throw error
+    // Get all users with their location assignments
+    const { data: users, error: usersError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("is_active", true)
+      .order("full_name")
 
-    return { success: true, users: data || [] }
+    if (usersError) throw usersError
+
+    // For each user, get their location assignments
+    const usersWithLocations: UserProfile[] = []
+
+    for (const user of users || []) {
+      const userWithLocations = await getUserProfileWithLocations(user.id)
+      if (userWithLocations) {
+        usersWithLocations.push(userWithLocations)
+      }
+    }
+
+    return { success: true, users: usersWithLocations }
   } catch (error) {
     console.error("Error fetching users:", error)
     return {
@@ -233,6 +252,7 @@ export async function getUsersWithLocations(): Promise<{
           locations!inner (
             id,
             name,
+            address,
             city,
             state,
             is_active
@@ -296,10 +316,31 @@ export async function assignUserToLocation(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = createClient()
-    const { data, error } = await supabase.rpc("assign_user_to_location", {
-      target_user_id: userId,
-      target_location_id: locationId,
-      assigner_id: assignerId || null,
+
+    // Check if assignment already exists
+    const { data: existing, error: checkError } = await supabase
+      .from("user_location_assignments")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("location_id", locationId)
+      .single()
+
+    if (checkError && checkError.code !== "PGRST116") {
+      // PGRST116 is "not found"
+      throw checkError
+    }
+
+    if (existing) {
+      console.log("Assignment already exists")
+      return { success: true }
+    }
+
+    // Create new assignment
+    const { error } = await supabase.from("user_location_assignments").insert({
+      user_id: userId,
+      location_id: locationId,
+      assigned_by: assignerId,
+      assigned_at: new Date().toISOString(),
     })
 
     if (error) throw error
@@ -321,10 +362,11 @@ export async function removeUserFromLocation(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = createClient()
-    const { data, error } = await supabase.rpc("remove_user_from_location", {
-      target_user_id: userId,
-      target_location_id: locationId,
-    })
+    const { error } = await supabase
+      .from("user_location_assignments")
+      .delete()
+      .eq("user_id", userId)
+      .eq("location_id", locationId)
 
     if (error) throw error
 
@@ -441,6 +483,8 @@ export async function updateUser(
   userData: UpdateUserData,
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
   try {
+    console.log("🔍 [DEBUG] updateUser called with:", { userId, userData })
+
     const supabase = createClient()
 
     // Build update object
@@ -458,6 +502,8 @@ export async function updateUser(
     if (userData.is_active !== undefined) updateData.is_active = userData.is_active
     if (userData.current_location_id !== undefined) updateData.current_location_id = userData.current_location_id
 
+    console.log("📤 [DEBUG] Updating user profile with:", updateData)
+
     // Update user profile
     const { data: user, error: userError } = await supabase
       .from("user_profiles")
@@ -466,24 +512,46 @@ export async function updateUser(
       .select()
       .single()
 
-    if (userError) throw userError
+    if (userError) {
+      console.error("❌ [DEBUG] Profile update error:", userError)
+      throw userError
+    }
+
+    console.log("✅ [DEBUG] Profile updated successfully")
 
     // Handle location assignments if provided and user doesn't have view_all_locations
     if (userData.location_ids !== undefined && !userData.view_all_locations) {
+      console.log("🔄 [DEBUG] Updating location assignments:", userData.location_ids)
+
       // Remove all existing assignments
       const { error: deleteError } = await supabase.from("user_location_assignments").delete().eq("user_id", userId)
 
-      if (deleteError) throw deleteError
+      if (deleteError) {
+        console.error("❌ [DEBUG] Error removing existing assignments:", deleteError)
+        throw deleteError
+      }
+
+      console.log("✅ [DEBUG] Existing assignments removed")
 
       // Add new assignments
       for (const locationId of userData.location_ids) {
-        await assignUserToLocation(userId, locationId)
+        console.log("➕ [DEBUG] Adding assignment for location:", locationId)
+        const result = await assignUserToLocation(userId, locationId)
+        if (!result.success) {
+          console.error("❌ [DEBUG] Failed to assign location:", locationId, result.error)
+          throw new Error(`Failed to assign location: ${result.error}`)
+        }
       }
+
+      console.log("✅ [DEBUG] All location assignments completed")
     }
 
-    return { success: true, user }
+    // Get the updated user with location_ids
+    const updatedUser = await getUserProfileWithLocations(userId)
+
+    return { success: true, user: updatedUser || user }
   } catch (error) {
-    console.error("Error updating user:", error)
+    console.error("❌ [DEBUG] Error updating user:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",

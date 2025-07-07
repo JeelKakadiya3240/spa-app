@@ -26,7 +26,6 @@ interface EditUserFormProps {
 }
 
 export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserFormProps) {
-  // Remove the locations state and loading since it's passed as prop
   const [formData, setFormData] = useState({
     first_name: user.first_name || "",
     last_name: user.last_name || "",
@@ -40,8 +39,6 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [showDebug, setShowDebug] = useState(false)
-
-  // Remove the useEffect for loading locations since they're passed as props
 
   // Get assigned locations for display
   const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id))
@@ -294,7 +291,8 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
                           <div>
                             <div className="font-medium">{location.name}</div>
                             <div className="text-sm text-muted-foreground">
-                              {location.address}, {location.city}, {location.state}
+                              {location.address && `${location.address}, `}
+                              {location.city}, {location.state}
                             </div>
                           </div>
                         </Label>
@@ -328,7 +326,7 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
             <CardContent>
               <Select
                 value={formData.current_location_id || "default"}
-                onValueChange={(value) => handleFieldChange("current_location_id", value)}
+                onValueChange={(value) => handleFieldChange("current_location_id", value === "default" ? "" : value)}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select current location" />
