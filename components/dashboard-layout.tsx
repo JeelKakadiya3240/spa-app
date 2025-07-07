@@ -229,14 +229,11 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
     <div className="min-h-screen bg-gray-50 flex">
       <Sidebar profile={userContext.profile} onLogout={handleLogout} />
 
-      {/* Main Content */}
-      <div className="flex-1 lg:ml-0">
+      {/* Main Content - Fixed to account for sidebar width */}
+      <div className="flex-1 ml-64">
         {/* Header */}
         <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-white px-4 sm:px-6">
           <div className="flex flex-1 items-center gap-4 lg:gap-6">
-            {/* Mobile menu space - handled by sidebar now */}
-            <div className="w-10 lg:hidden" />
-
             <div className="flex-1 min-w-0">
               <h1 className="text-lg font-semibold md:text-xl truncate">{getPageTitle()}</h1>
               {userContext.currentLocation && (
@@ -257,12 +254,7 @@ export function DashboardLayout({ children, currentPath }: DashboardLayoutProps)
         </header>
 
         {/* Page Content */}
-        <main className="p-4 lg:p-8">
-          <div className="lg:pl-0 pl-0">
-            {/* Add top padding on mobile to account for hamburger menu */}
-            <div className="lg:pt-0 pt-16">{children}</div>
-          </div>
-        </main>
+        <main className="p-4 lg:p-8">{children}</main>
       </div>
     </div>
   )
