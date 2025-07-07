@@ -11,27 +11,20 @@ import { Switch } from "@/components/ui/switch"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Separator } from "@/components/ui/separator"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Loader2, User, Mail, MapPin, Shield, AlertCircle, CheckCircle2, Bug } from "lucide-react"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { updateUser, type UserProfile, type UpdateUserData } from "@/lib/user"
 import { getAllLocations, type Location } from "@/lib/locations"
+import { User, MapPin, Shield, AlertCircle, Eye, EyeOff } from "lucide-react"
+import { toast } from "sonner"
 
 interface EditUserFormProps {
   user: UserProfile
-  onSuccess: (updatedUser: UserProfile) => void
+  onSuccess: () => void
   onCancel: () => void
 }
 
 export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
-  const [isLoading, setIsLoading] = useState(false)
-  const [locations, setLocations] = useState<Location[]>([])
-  const [loadingLocations, setLoadingLocations] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [showDebug, setShowDebug] = useState(false)
-
-  // Form state
   const [formData, setFormData] = useState({
     first_name: user.first_name || "",
     last_name: user.last_name || "",
@@ -42,61 +35,42 @@ export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
     current_location_id: user.current_location_id || "",
   })
 
-  // Debug logging
-  useEffect(() => {
-    console.log("🐛 [DEBUG] EditUserForm mounted with user:", {
-      id: user.id,
-      email: user.email,
-      first_name: user.first_name,
-      last_name: user.last_name,
-      role: user.role,
-      is_active: user.is_active,
-      view_all_locations: user.view_all_locations,
-      location_ids: user.location_ids,
-      current_location_id: user.current_location_id,
-    })
-    console.log("🐛 [DEBUG] Initial form data:", formData)
-  }, [user, formData])
+  const [locations, setLocations] = useState<Location[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [showDebug, setShowDebug] = useState(false)
 
-  // Load locations on mount
+  // Load locations
   useEffect(() => {
     async function loadLocations() {
-      try {
-        setLoadingLocations(true)
-        console.log("🐛 [DEBUG] Loading locations...")
-        const result = await getAllLocations()
-        console.log("🐛 [DEBUG] Locations result:", result)
-
-        if (result.success && result.locations) {
-          setLocations(result.locations)
-          console.log("🐛 [DEBUG] Loaded locations:", result.locations.length)
-        } else {
-          console.error("🐛 [DEBUG] Failed to load locations:", result.error)
-        }
-      } catch (error) {
-        console.error("🐛 [DEBUG] Error loading locations:", error)
-      } finally {
-        setLoadingLocations(false)
+      console.log("🔍 [DEBUG] Loading locations for edit form")
+      const result = await getAllLocations()
+      if (result.success && result.locations) {
+        setLocations(result.locations)
+        console.log("✅ [DEBUG] Locations loaded:", result.locations.length)
+      } else {
+        console.error("❌ [DEBUG] Failed to load locations:", result.error)
       }
     }
-
     loadLocations()
   }, [])
 
+  // Get assigned locations for display
+  const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id))
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setIsLoading(true)
+    setLoading(true)
     setError(null)
-    setSuccess(null)
+
+    console.log("🚀 [DEBUG] Form submission started")
+    console.log("📝 [DEBUG] Original user data:", JSON.stringify(user, null, 2))
+    console.log("📝 [DEBUG] Form data being submitted:", JSON.stringify(formData, null, 2))
 
     try {
-      console.log("🐛 [DEBUG] Form submission started")
-      console.log("🐛 [DEBUG] User ID:", user.id)
-      console.log("🐛 [DEBUG] Current form data:", formData)
-
-      const updateData: UpdateUserData = {
-        first_name: formData.first_name.trim(),
-        last_name: formData.last_name.trim(),
+      const updates: UpdateUserData = {
+        first_name: formData.first_name,
+        last_name: formData.last_name,
         role: formData.role,
         is_active: formData.is_active,
         view_all_locations: formData.view_all_locations,
@@ -104,412 +78,294 @@ export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
         current_location_id: formData.current_location_id || null,
       }
 
-      console.log("🐛 [DEBUG] Update payload:", updateData)
-      console.log("🐛 [DEBUG] Calling updateUser with:", { userId: user.id, updateData })
+      console.log("📤 [DEBUG] Update payload:", JSON.stringify(updates, null, 2))
 
-      const result = await updateUser(user.id, updateData)
+      const result = await updateUser(user.id, updates)
 
-      console.log("🐛 [DEBUG] Update result:", result)
+      console.log("📡 [DEBUG] Update result:", result)
 
-      if (result.success && result.profile) {
-        console.log("🐛 [DEBUG] Update successful, profile:", result.profile)
-        setSuccess("User updated successfully!")
-        setTimeout(() => {
-          onSuccess(result.profile!)
-        }, 1000)
+      if (result.success) {
+        console.log("✅ [DEBUG] User updated successfully")
+        toast.success("User updated successfully")
+        onSuccess()
       } else {
-        console.error("🐛 [DEBUG] Update failed:", result.error)
+        console.error("❌ [DEBUG] Update failed:", result.error)
         setError(result.error || "Failed to update user")
+        toast.error(result.error || "Failed to update user")
       }
-    } catch (error) {
-      console.error("🐛 [DEBUG] Exception during update:", error)
-      setError(error instanceof Error ? error.message : "An unexpected error occurred")
+    } catch (err) {
+      console.error("❌ [DEBUG] Form submission error:", err)
+      const errorMessage = err instanceof Error ? err.message : "Unknown error occurred"
+      setError(errorMessage)
+      toast.error(errorMessage)
     } finally {
-      setIsLoading(false)
+      setLoading(false)
     }
   }
 
   const handleLocationToggle = (locationId: string, checked: boolean) => {
-    console.log("🐛 [DEBUG] Location toggle:", { locationId, checked })
+    console.log("🔄 [DEBUG] Location toggle:", { locationId, checked })
 
     setFormData((prev) => {
       const newLocationIds = checked
         ? [...prev.location_ids, locationId]
         : prev.location_ids.filter((id) => id !== locationId)
 
-      // If removing current location, clear it
-      let newCurrentLocationId = prev.current_location_id
-      if (!checked && prev.current_location_id === locationId) {
-        newCurrentLocationId = newLocationIds[0] || ""
-      }
+      console.log("📍 [DEBUG] Updated location_ids:", newLocationIds)
 
-      const newFormData = {
+      return {
         ...prev,
         location_ids: newLocationIds,
-        current_location_id: newCurrentLocationId,
       }
-
-      console.log("🐛 [DEBUG] Updated form data after location toggle:", newFormData)
-      return newFormData
     })
   }
 
-  const availableLocations = locations.filter((loc) => loc.is_active)
-  const assignedLocations = availableLocations.filter((loc) => formData.location_ids.includes(loc.id))
+  const handleFieldChange = (field: string, value: any) => {
+    console.log("🔄 [DEBUG] Field change:", { field, value })
+    setFormData((prev) => ({ ...prev, [field]: value }))
+  }
 
   return (
-    <div className="max-h-[80vh] overflow-y-auto">
-      <div className="space-y-6 p-1">
-        {/* Header */}
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100">
-            <User className="h-5 w-5 text-blue-600" />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold">Edit User</h2>
-            <p className="text-sm text-muted-foreground">Update user information and permissions</p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setShowDebug(!showDebug)}
-            className="ml-auto"
-          >
-            <Bug className="h-4 w-4 mr-2" />
-            {showDebug ? "Hide" : "Show"} Debug
-          </Button>
-        </div>
+    <div className="space-y-6">
+      {/* Debug Information */}
+      <div className="flex justify-between items-center">
+        <h2 className="text-2xl font-bold">Edit User</h2>
+        <Button type="button" variant="outline" size="sm" onClick={() => setShowDebug(!showDebug)}>
+          {showDebug ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
+          {showDebug ? "Hide Debug" : "Show Debug"}
+        </Button>
+      </div>
 
-        {/* Debug Information */}
-        {showDebug && (
-          <Card className="border-yellow-200 bg-yellow-50">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-yellow-800">
-                <Bug className="h-4 w-4" />
-                Debug Information
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 text-sm">
-              <div>
-                <Label className="font-semibold text-yellow-800">Original User Data:</Label>
-                <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-x-auto">
-                  {JSON.stringify(
-                    {
-                      id: user.id,
-                      email: user.email,
-                      first_name: user.first_name,
-                      last_name: user.last_name,
-                      role: user.role,
-                      is_active: user.is_active,
-                      view_all_locations: user.view_all_locations,
-                      location_ids: user.location_ids,
-                      current_location_id: user.current_location_id,
-                    },
-                    null,
-                    2,
-                  )}
-                </pre>
-              </div>
+      <p className="text-muted-foreground">Update user information, permissions, and location access.</p>
 
-              <div>
-                <Label className="font-semibold text-yellow-800">Current Form Data:</Label>
-                <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-x-auto">
-                  {JSON.stringify(formData, null, 2)}
-                </pre>
-              </div>
+      {showDebug && (
+        <Card className="border-yellow-200 bg-yellow-50">
+          <CardHeader>
+            <CardTitle className="text-yellow-800 flex items-center gap-2">
+              <AlertCircle className="h-5 w-5" />
+              Debug Information
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <Label className="text-sm font-medium text-yellow-800">Original User Data:</Label>
+              <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
+                {JSON.stringify(user, null, 2)}
+              </pre>
+            </div>
 
-              <div>
-                <Label className="font-semibold text-yellow-800">Available Locations:</Label>
-                <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-x-auto">
-                  {JSON.stringify(
-                    availableLocations.map((loc) => ({ id: loc.id, name: loc.name })),
-                    null,
-                    2,
-                  )}
-                </pre>
-              </div>
+            <div>
+              <Label className="text-sm font-medium text-yellow-800">Current Form Data:</Label>
+              <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
+                {JSON.stringify(formData, null, 2)}
+              </pre>
+            </div>
 
-              <div>
-                <Label className="font-semibold text-yellow-800">Assigned Locations:</Label>
-                <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-x-auto">
-                  {JSON.stringify(
-                    assignedLocations.map((loc) => ({ id: loc.id, name: loc.name })),
-                    null,
-                    2,
-                  )}
-                </pre>
-              </div>
-            </CardContent>
-          </Card>
-        )}
+            <div>
+              <Label className="text-sm font-medium text-yellow-800">Available Locations:</Label>
+              <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
+                {JSON.stringify(locations, null, 2)}
+              </pre>
+            </div>
 
-        {/* Alerts */}
-        {error && (
-          <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              <div>
-                <strong>Error:</strong> {error}
-              </div>
-              <div className="mt-2 text-xs">
-                <strong>User ID:</strong> {user.id}
-              </div>
-              <div className="text-xs">
-                <strong>Check browser console for detailed logs</strong>
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
+            <div>
+              <Label className="text-sm font-medium text-yellow-800">Assigned Locations:</Label>
+              <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
+                {JSON.stringify(assignedLocations, null, 2)}
+              </pre>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
-        {success && (
-          <Alert className="border-green-200 bg-green-50">
-            <CheckCircle2 className="h-4 w-4 text-green-600" />
-            <AlertDescription className="text-green-800">{success}</AlertDescription>
-          </Alert>
-        )}
+      {error && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>
+            Error: {error}
+            <br />
+            <strong>User ID:</strong> {user.id}
+            <br />
+            <em>Check browser console for detailed logs</em>
+          </AlertDescription>
+        </Alert>
+      )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Basic Information */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <User className="h-4 w-4" />
-                Basic Information
-              </CardTitle>
-              <CardDescription>Update the user's personal information</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {/* User ID (for debugging) */}
-              <div className="space-y-2">
-                <Label htmlFor="user_id" className="text-xs text-muted-foreground">
-                  User ID (Debug)
-                </Label>
-                <Input id="user_id" value={user.id} disabled className="bg-muted text-xs" />
-              </div>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Basic Information */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <User className="h-5 w-5" />
+              Basic Information
+            </CardTitle>
+            <CardDescription>Update the user's personal information</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email Address</Label>
+              <Input id="email" type="email" value={user.email} disabled className="bg-muted" />
+              <p className="text-sm text-muted-foreground">Email cannot be changed</p>
+            </div>
 
-              {/* Email (read-only) */}
-              <div className="space-y-2">
-                <Label htmlFor="email" className="flex items-center gap-2">
-                  <Mail className="h-4 w-4" />
-                  Email Address
-                </Label>
-                <Input id="email" value={user.email} disabled className="bg-muted" />
-                <p className="text-xs text-muted-foreground">Email cannot be changed</p>
-              </div>
-
-              {/* First Name */}
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="first_name">First Name</Label>
                 <Input
                   id="first_name"
                   value={formData.first_name}
-                  onChange={(e) => {
-                    console.log("🐛 [DEBUG] First name changed:", e.target.value)
-                    setFormData((prev) => ({ ...prev, first_name: e.target.value }))
-                  }}
-                  placeholder="Enter first name"
+                  onChange={(e) => handleFieldChange("first_name", e.target.value)}
+                  required
                 />
               </div>
 
-              {/* Last Name */}
               <div className="space-y-2">
                 <Label htmlFor="last_name">Last Name</Label>
                 <Input
                   id="last_name"
                   value={formData.last_name}
-                  onChange={(e) => {
-                    console.log("🐛 [DEBUG] Last name changed:", e.target.value)
-                    setFormData((prev) => ({ ...prev, last_name: e.target.value }))
-                  }}
-                  placeholder="Enter last name"
+                  onChange={(e) => handleFieldChange("last_name", e.target.value)}
+                  required
                 />
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </CardContent>
+        </Card>
 
-          {/* Role & Permissions */}
+        {/* Role & Permissions */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Shield className="h-5 w-5" />
+              Role & Permissions
+            </CardTitle>
+            <CardDescription>Set the user's role and access permissions</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="role">Role</Label>
+              <Select value={formData.role} onValueChange={(value) => handleFieldChange("role", value)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="admin">Administrator</SelectItem>
+                  <SelectItem value="office">Office Staff</SelectItem>
+                  <SelectItem value="aesthetician">Aesthetician</SelectItem>
+                  <SelectItem value="consultant">Consultant</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label>Account Status</Label>
+                <p className="text-sm text-muted-foreground">Enable or disable user access</p>
+              </div>
+              <Switch
+                checked={formData.is_active}
+                onCheckedChange={(checked) => handleFieldChange("is_active", checked)}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label>View All Locations</Label>
+                <p className="text-sm text-muted-foreground">Allow access to all locations</p>
+              </div>
+              <Switch
+                checked={formData.view_all_locations}
+                onCheckedChange={(checked) => handleFieldChange("view_all_locations", checked)}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Location Access */}
+        {!formData.view_all_locations && (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Shield className="h-4 w-4" />
-                Role & Permissions
+                <MapPin className="h-5 w-5" />
+                Location Access
               </CardTitle>
-              <CardDescription>Set the user's role and access permissions</CardDescription>
+              <CardDescription>Select which locations this user can access</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {/* Role */}
-              <div className="space-y-2">
-                <Label htmlFor="role">Role</Label>
-                <Select
-                  value={formData.role}
-                  onValueChange={(value: any) => {
-                    console.log("🐛 [DEBUG] Role changed:", value)
-                    setFormData((prev) => ({
-                      ...prev,
-                      role: value,
-                      view_all_locations: value === "admin",
-                    }))
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select role" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="admin">Admin</SelectItem>
-                    <SelectItem value="office">Office Manager</SelectItem>
-                    <SelectItem value="aesthetician">Aesthetician</SelectItem>
-                    <SelectItem value="consultant">Consultant</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Active Status */}
-              <div className="flex items-center justify-between">
-                <div className="space-y-0.5">
-                  <Label>Active Status</Label>
-                  <p className="text-sm text-muted-foreground">Enable or disable user access</p>
+            <CardContent>
+              <ScrollArea className="h-48">
+                <div className="space-y-3">
+                  {locations.map((location) => (
+                    <div key={location.id} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={location.id}
+                        checked={formData.location_ids.includes(location.id)}
+                        onCheckedChange={(checked) => handleLocationToggle(location.id, checked as boolean)}
+                      />
+                      <Label htmlFor={location.id} className="flex-1">
+                        <div>
+                          <div className="font-medium">{location.name}</div>
+                          <div className="text-sm text-muted-foreground">
+                            {location.address}, {location.city}, {location.state}
+                          </div>
+                        </div>
+                      </Label>
+                    </div>
+                  ))}
                 </div>
-                <Switch
-                  checked={formData.is_active}
-                  onCheckedChange={(checked) => {
-                    console.log("🐛 [DEBUG] Active status changed:", checked)
-                    setFormData((prev) => ({ ...prev, is_active: checked }))
-                  }}
-                />
-              </div>
+              </ScrollArea>
 
-              {/* View All Locations */}
-              <div className="flex items-center justify-between">
-                <div className="space-y-0.5">
-                  <Label>View All Locations</Label>
-                  <p className="text-sm text-muted-foreground">Allow access to all locations</p>
+              {assignedLocations.length > 0 && (
+                <div className="mt-4">
+                  <Label className="text-sm font-medium">Selected Locations:</Label>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {assignedLocations.map((location) => (
+                      <Badge key={location.id} variant="secondary">
+                        {location.name}
+                      </Badge>
+                    ))}
+                  </div>
                 </div>
-                <Switch
-                  checked={formData.view_all_locations}
-                  onCheckedChange={(checked) => {
-                    console.log("🐛 [DEBUG] View all locations changed:", checked)
-                    setFormData((prev) => ({ ...prev, view_all_locations: checked }))
-                  }}
-                  disabled={formData.role === "admin"}
-                />
-              </div>
-
-              {formData.role === "admin" && (
-                <p className="text-xs text-muted-foreground">Admin users automatically have access to all locations</p>
               )}
             </CardContent>
           </Card>
+        )}
 
-          {/* Location Access */}
-          {!formData.view_all_locations && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <MapPin className="h-4 w-4" />
-                  Location Access
-                </CardTitle>
-                <CardDescription>Select which locations this user can access</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {loadingLocations ? (
-                  <div className="flex items-center justify-center py-8">
-                    <Loader2 className="h-6 w-6 animate-spin" />
-                    <span className="ml-2">Loading locations...</span>
-                  </div>
-                ) : availableLocations.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-4">No locations available</p>
-                ) : (
-                  <>
-                    {/* Location Selection */}
-                    <div className="space-y-3">
-                      <Label>Available Locations ({availableLocations.length})</Label>
-                      <div className="max-h-32 overflow-y-auto border rounded-md p-3">
-                        <div className="space-y-2">
-                          {availableLocations.map((location) => (
-                            <div key={location.id} className="flex items-center space-x-2">
-                              <Checkbox
-                                id={`location-${location.id}`}
-                                checked={formData.location_ids.includes(location.id)}
-                                onCheckedChange={(checked) => handleLocationToggle(location.id, checked as boolean)}
-                              />
-                              <Label htmlFor={`location-${location.id}`} className="text-sm font-normal cursor-pointer">
-                                {location.name}
-                                <span className="text-xs text-muted-foreground ml-2">({location.id})</span>
-                              </Label>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
+        {/* Current Location */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Current Location</CardTitle>
+            <CardDescription>Set the user's current working location</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Select
+              value={formData.current_location_id || "default"}
+              onValueChange={(value) => handleFieldChange("current_location_id", value)}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Select current location" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">No specific location</SelectItem>
+                {(formData.view_all_locations ? locations : assignedLocations).map((location) => (
+                  <SelectItem key={location.id} value={location.id}>
+                    {location.name} - {location.city}, {location.state}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </CardContent>
+        </Card>
 
-                    {/* Current Location */}
-                    {assignedLocations.length > 0 && (
-                      <>
-                        <Separator />
-                        <div className="space-y-2">
-                          <Label htmlFor="current_location">Current Location</Label>
-                          <Select
-                            value={formData.current_location_id}
-                            onValueChange={(value) => {
-                              console.log("🐛 [DEBUG] Current location changed:", value)
-                              setFormData((prev) => ({ ...prev, current_location_id: value }))
-                            }}
-                          >
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select current location" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {assignedLocations.map((location) => (
-                                <SelectItem key={location.id} value={location.id}>
-                                  {location.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <p className="text-xs text-muted-foreground">The location the user will see by default</p>
-                        </div>
-                      </>
-                    )}
-
-                    {/* Assigned Locations Summary */}
-                    {assignedLocations.length > 0 && (
-                      <div className="space-y-2">
-                        <Label>Assigned Locations ({assignedLocations.length})</Label>
-                        <div className="flex flex-wrap gap-2">
-                          {assignedLocations.map((location) => (
-                            <Badge key={location.id} variant="secondary">
-                              {location.name}
-                              <span className="ml-1 text-xs opacity-70">({location.id.slice(0, 8)}...)</span>
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Action Buttons */}
-          <div className="flex flex-col sm:flex-row gap-3 sm:justify-end pt-4">
-            <Button type="button" variant="outline" onClick={onCancel} className="w-full sm:w-auto bg-transparent">
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isLoading} className="w-full sm:w-auto">
-              {isLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Updating...
-                </>
-              ) : (
-                "Update User"
-              )}
-            </Button>
-          </div>
-        </form>
-      </div>
+        {/* Form Actions */}
+        <div className="flex justify-end space-x-2">
+          <Button type="button" variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={loading}>
+            {loading ? "Updating..." : "Update User"}
+          </Button>
+        </div>
+      </form>
     </div>
   )
 }

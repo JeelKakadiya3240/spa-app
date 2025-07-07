@@ -238,7 +238,7 @@ export async function createUser(userData: CreateUserData): Promise<{
       full_name: `${userData.first_name} ${userData.last_name}`,
       role: userData.role,
       current_location_id: userData.current_location_id || null,
-      location_ids: userData.location_ids || [],
+      location_ids: JSON.stringify(userData.location_ids || []), // Convert to JSON string
       view_all_locations: userData.role === "admin",
       is_active: true,
       created_at: new Date().toISOString(),
@@ -278,7 +278,7 @@ export async function createUser(userData: CreateUserData): Promise<{
   }
 }
 
-// Update user
+// Update user - FIXED VERSION with proper JSONB handling
 export async function updateUser(
   userId: string,
   updates: UpdateUserData,
@@ -304,10 +304,25 @@ export async function updateUser(
       return { success: false, error: "User not found. Cannot apply updates." }
     }
 
+    console.log("✅ [DEBUG] User exists, proceeding with update")
+
     // Prepare the update data, including any provided updates
     const updateData: any = {
-      ...updates,
       updated_at: new Date().toISOString(),
+    }
+
+    // Add fields that are being updated
+    if (updates.first_name !== undefined) updateData.first_name = updates.first_name
+    if (updates.last_name !== undefined) updateData.last_name = updates.last_name
+    if (updates.role !== undefined) updateData.role = updates.role
+    if (updates.is_active !== undefined) updateData.is_active = updates.is_active
+    if (updates.current_location_id !== undefined) updateData.current_location_id = updates.current_location_id
+    if (updates.view_all_locations !== undefined) updateData.view_all_locations = updates.view_all_locations
+
+    // Handle location_ids as JSONB - convert array to JSON string
+    if (updates.location_ids !== undefined) {
+      updateData.location_ids = JSON.stringify(updates.location_ids)
+      console.log("📍 [DEBUG] Converting location_ids to JSON:", updateData.location_ids)
     }
 
     // Correctly construct full_name if first_name or last_name is being changed
@@ -319,26 +334,36 @@ export async function updateUser(
 
     console.log("📝 [DEBUG] Final update payload:", JSON.stringify(updateData, null, 2))
 
-    // Perform the update. We use .single() here because we've already confirmed the user exists.
-    const { data, error } = await supabase.from("user_profiles").update(updateData).eq("id", userId).select().single()
+    // Perform the update without .single() first to avoid the error
+    const { data, error, count } = await supabase.from("user_profiles").update(updateData).eq("id", userId).select()
 
-    console.log("📡 [DEBUG] Update query response:", { data: data?.id, error })
+    console.log("📡 [DEBUG] Update query response:", {
+      dataCount: data?.length,
+      count,
+      error,
+      firstRecord: data?.[0]?.id,
+    })
 
     if (error) {
       console.error("❌ [DEBUG] Update error:", error)
       return { success: false, error: error.message }
     }
 
-    if (!data) {
+    if (!data || data.length === 0) {
       console.error("❌ [DEBUG] No data returned from update")
       return { success: false, error: "Update succeeded but no data was returned." }
     }
 
-    console.log("✅ [DEBUG] User updated successfully:", data.id)
+    if (data.length > 1) {
+      console.warn("⚠️ [DEBUG] Multiple records returned, using first one")
+    }
+
+    const updatedProfile = data[0]
+    console.log("✅ [DEBUG] User updated successfully:", updatedProfile.id)
 
     return {
       success: true,
-      profile: data,
+      profile: updatedProfile,
     }
   } catch (error) {
     console.error("❌ [DEBUG] updateUser catch block:", error)
