@@ -173,6 +173,12 @@ export interface FormAnalyticsData {
   formId?: string
 }
 
+// Helper function to validate UUID format
+function isValidUUID(uuid: string): boolean {
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+  return uuidRegex.test(uuid)
+}
+
 // Get all treatments with optional filters and their associated addons
 export async function getTreatments(filters: TreatmentFilters = {}): Promise<Treatment[]> {
   try {
@@ -254,6 +260,10 @@ export async function getTreatments(filters: TreatmentFilters = {}): Promise<Tre
 // Get treatment by ID with associated addons
 export async function getTreatmentById(id: string): Promise<Treatment | null> {
   try {
+    if (!isValidUUID(id)) {
+      throw new Error("Invalid treatment ID format")
+    }
+
     const { data, error } = await supabase
       .from("treatments")
       .select(`
@@ -362,6 +372,10 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
 // Update treatment
 export async function updateTreatment(id: string, updates: UpdateTreatmentData): Promise<Treatment> {
   try {
+    if (!isValidUUID(id)) {
+      throw new Error("Invalid treatment ID format")
+    }
+
     // Validate updates
     if (updates.name !== undefined && (!updates.name || updates.name.trim().length === 0)) {
       throw new Error("Treatment name cannot be empty")
@@ -431,6 +445,10 @@ export async function updateTreatment(id: string, updates: UpdateTreatmentData):
 // Delete treatment (soft delete)
 export async function deleteTreatment(id: string): Promise<void> {
   try {
+    if (!isValidUUID(id)) {
+      throw new Error("Invalid treatment ID format")
+    }
+
     const { error } = await supabase
       .from("treatments")
       .update({
@@ -473,6 +491,9 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
     }
 
     if (filters.treatmentId) {
+      if (!isValidUUID(filters.treatmentId)) {
+        throw new Error("Invalid treatment ID format")
+      }
       query = query.eq("treatment_id", filters.treatmentId)
     }
 
@@ -497,7 +518,7 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
     const addonsWithTreatments = await Promise.all(
       data.map(async (addon) => {
         try {
-          if (addon.treatment_id) {
+          if (addon.treatment_id && isValidUUID(addon.treatment_id)) {
             const { data: treatment } = await supabase
               .from("treatments")
               .select("id, name")
@@ -527,6 +548,10 @@ export async function getTreatmentAddons(filters: TreatmentFilters = {}): Promis
 // Get treatment addon by ID
 export async function getTreatmentAddonById(id: string): Promise<TreatmentAddon | null> {
   try {
+    if (!isValidUUID(id)) {
+      throw new Error("Invalid addon ID format")
+    }
+
     const { data, error } = await supabase
       .from("treatment_addons")
       .select(`
@@ -552,7 +577,7 @@ export async function getTreatmentAddonById(id: string): Promise<TreatmentAddon 
     }
 
     // Try to add treatment information
-    if (data.treatment_id) {
+    if (data.treatment_id && isValidUUID(data.treatment_id)) {
       try {
         const { data: treatment } = await supabase
           .from("treatments")
@@ -592,6 +617,11 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
       throw new Error("Add-on price must be 0 or greater")
     }
 
+    // Validate treatment_id if provided
+    if (addonData.treatment_id && !isValidUUID(addonData.treatment_id)) {
+      throw new Error("Invalid treatment ID format")
+    }
+
     const { data, error } = await supabase
       .from("treatment_addons")
       .insert({
@@ -623,7 +653,7 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
     }
 
     // Add treatment information if available
-    if (data.treatment_id) {
+    if (data.treatment_id && isValidUUID(data.treatment_id)) {
       try {
         const { data: treatment } = await supabase
           .from("treatments")
@@ -650,6 +680,10 @@ export async function createTreatmentAddon(addonData: CreateAddonData): Promise<
 // Update treatment addon
 export async function updateTreatmentAddon(id: string, updates: UpdateAddonData): Promise<TreatmentAddon> {
   try {
+    if (!isValidUUID(id)) {
+      throw new Error("Invalid addon ID format")
+    }
+
     // Validate updates
     if (updates.name !== undefined && (!updates.name || updates.name.trim().length === 0)) {
       throw new Error("Add-on name cannot be empty")
@@ -661,6 +695,10 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
 
     if (updates.base_price !== undefined && updates.base_price < 0) {
       throw new Error("Add-on price must be 0 or greater")
+    }
+
+    if (updates.treatment_id && !isValidUUID(updates.treatment_id)) {
+      throw new Error("Invalid treatment ID format")
     }
 
     const updateData: any = {
@@ -697,7 +735,7 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
     }
 
     // Add treatment information if available
-    if (data.treatment_id) {
+    if (data.treatment_id && isValidUUID(data.treatment_id)) {
       try {
         const { data: treatment } = await supabase
           .from("treatments")
@@ -724,6 +762,10 @@ export async function updateTreatmentAddon(id: string, updates: UpdateAddonData)
 // Delete treatment addon (soft delete)
 export async function deleteTreatmentAddon(id: string): Promise<void> {
   try {
+    if (!isValidUUID(id)) {
+      throw new Error("Invalid addon ID format")
+    }
+
     const { error } = await supabase
       .from("treatment_addons")
       .update({
@@ -742,42 +784,121 @@ export async function deleteTreatmentAddon(id: string): Promise<void> {
   }
 }
 
-// Associate addon with treatment
+// Associate addon with treatment - FIXED VERSION
 export async function associateAddonWithTreatment(treatmentId: string, addonId: string): Promise<void> {
   try {
-    const { error } = await supabase.from("treatment_addon_associations").upsert({
-      treatment_id: treatmentId,
-      addon_id: addonId,
-      is_active: true,
-      updated_at: new Date().toISOString(),
-    })
+    console.log("🔄 associateAddonWithTreatment called with:", { treatmentId, addonId })
 
-    if (error) {
-      console.error("Error associating addon with treatment:", error)
-      throw new Error(`Failed to associate addon with treatment: ${error.message}`)
+    // Validate UUID formats
+    if (!isValidUUID(treatmentId)) {
+      throw new Error("Invalid treatment ID format")
     }
+    if (!isValidUUID(addonId)) {
+      throw new Error("Invalid addon ID format")
+    }
+
+    // Check if association table exists, if not, use direct relationship
+    const { data: existingAssociation, error: checkError } = await supabase
+      .from("treatment_addon_associations")
+      .select("id")
+      .eq("treatment_id", treatmentId)
+      .eq("addon_id", addonId)
+      .maybeSingle()
+
+    if (checkError && checkError.code !== "42P01") {
+      // 42P01 = table doesn't exist
+      console.error("Error checking existing association:", checkError)
+      throw new Error(`Failed to check existing association: ${checkError.message}`)
+    }
+
+    if (checkError && checkError.code === "42P01") {
+      // Table doesn't exist, use direct relationship by updating the addon
+      console.log("Association table doesn't exist, using direct relationship")
+      const { error: updateError } = await supabase
+        .from("treatment_addons")
+        .update({
+          treatment_id: treatmentId,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", addonId)
+
+      if (updateError) {
+        console.error("Error updating addon treatment relationship:", updateError)
+        throw new Error(`Failed to associate addon with treatment: ${updateError.message}`)
+      }
+    } else {
+      // Association table exists, use it
+      const { error } = await supabase.from("treatment_addon_associations").upsert({
+        treatment_id: treatmentId,
+        addon_id: addonId,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+
+      if (error) {
+        console.error("Error associating addon with treatment:", error)
+        throw new Error(`Failed to associate addon with treatment: ${error.message}`)
+      }
+    }
+
+    console.log("✅ Successfully associated addon with treatment")
   } catch (error) {
     console.error("Error in associateAddonWithTreatment:", error)
     throw error
   }
 }
 
-// Remove addon association from treatment
+// Remove addon association from treatment - FIXED VERSION
 export async function removeAddonFromTreatment(treatmentId: string, addonId: string): Promise<void> {
   try {
-    const { error } = await supabase
-      .from("treatment_addon_associations")
-      .update({
-        is_active: false,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("treatment_id", treatmentId)
-      .eq("addon_id", addonId)
+    console.log("🔄 removeAddonFromTreatment called with:", { treatmentId, addonId })
 
-    if (error) {
-      console.error("Error removing addon from treatment:", error)
-      throw new Error(`Failed to remove addon from treatment: ${error.message}`)
+    // Validate UUID formats
+    if (!isValidUUID(treatmentId)) {
+      throw new Error("Invalid treatment ID format")
     }
+    if (!isValidUUID(addonId)) {
+      throw new Error("Invalid addon ID format")
+    }
+
+    // Check if association table exists
+    const { error: checkError } = await supabase.from("treatment_addon_associations").select("id").limit(1)
+
+    if (checkError && checkError.code === "42P01") {
+      // Table doesn't exist, use direct relationship by clearing the addon's treatment_id
+      console.log("Association table doesn't exist, using direct relationship")
+      const { error: updateError } = await supabase
+        .from("treatment_addons")
+        .update({
+          treatment_id: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", addonId)
+        .eq("treatment_id", treatmentId)
+
+      if (updateError) {
+        console.error("Error removing addon treatment relationship:", updateError)
+        throw new Error(`Failed to remove addon from treatment: ${updateError.message}`)
+      }
+    } else {
+      // Association table exists, use it
+      const { error } = await supabase
+        .from("treatment_addon_associations")
+        .update({
+          is_active: false,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("treatment_id", treatmentId)
+        .eq("addon_id", addonId)
+
+      if (error) {
+        console.error("Error removing addon from treatment:", error)
+        throw new Error(`Failed to remove addon from treatment: ${error.message}`)
+      }
+    }
+
+    console.log("✅ Successfully removed addon from treatment")
   } catch (error) {
     console.error("Error in removeAddonFromTreatment:", error)
     throw error
@@ -789,19 +910,41 @@ export async function getAvailableAddonsForTreatment(treatmentId: string): Promi
   try {
     console.log("🔄 getAvailableAddonsForTreatment called for treatment:", treatmentId)
 
-    // First, get all addon IDs that are already associated with this treatment
-    const { data: associatedAddons, error: associationError } = await supabase
-      .from("treatment_addon_associations")
-      .select("addon_id")
-      .eq("treatment_id", treatmentId)
-      .eq("is_active", true)
-
-    if (associationError) {
-      console.error("Error fetching associated addons:", associationError)
-      throw new Error(`Failed to fetch associated addons: ${associationError.message}`)
+    if (!isValidUUID(treatmentId)) {
+      throw new Error("Invalid treatment ID format")
     }
 
-    const associatedAddonIds = (associatedAddons || []).map((item) => item.addon_id)
+    // Check if association table exists
+    const { error: checkError } = await supabase.from("treatment_addon_associations").select("id").limit(1)
+
+    let associatedAddonIds: string[] = []
+
+    if (checkError && checkError.code === "42P01") {
+      // Table doesn't exist, get addons directly associated via treatment_id
+      console.log("Association table doesn't exist, using direct relationships")
+      const { data: directAssociations } = await supabase
+        .from("treatment_addons")
+        .select("id")
+        .eq("treatment_id", treatmentId)
+        .eq("is_active", true)
+
+      associatedAddonIds = directAssociations?.map((item) => item.id) || []
+    } else {
+      // Association table exists, use it
+      const { data: associatedAddons, error: associationError } = await supabase
+        .from("treatment_addon_associations")
+        .select("addon_id")
+        .eq("treatment_id", treatmentId)
+        .eq("is_active", true)
+
+      if (associationError) {
+        console.error("Error fetching associated addons:", associationError)
+        throw new Error(`Failed to fetch associated addons: ${associationError.message}`)
+      }
+
+      associatedAddonIds = associatedAddons?.map((item) => item.addon_id) || []
+    }
+
     console.log("📋 Associated addon IDs:", associatedAddonIds)
 
     // Build query to get all addons that are NOT in the associated list
@@ -822,7 +965,7 @@ export async function getAvailableAddonsForTreatment(treatmentId: string): Promi
 
     // If there are associated addons, exclude them
     if (associatedAddonIds.length > 0) {
-      query = query.not("id", "in", `(${associatedAddonIds.map((id) => `'${id}'`).join(",")})`)
+      query = query.not("id", "in", associatedAddonIds)
     }
 
     const { data, error } = await query.order("name", { ascending: true })
@@ -867,6 +1010,10 @@ export async function getTreatmentsByCategory(categoryId: string): Promise<{
   addons: TreatmentAddon[]
 }> {
   try {
+    if (!isValidUUID(categoryId)) {
+      throw new Error("Invalid category ID format")
+    }
+
     const [treatments, addons] = await Promise.all([
       getTreatments({ categoryId, isActive: true }),
       getTreatmentAddons({ isActive: true }),
@@ -978,7 +1125,7 @@ export async function createFirstVisitForm(formData: FirstVisitFormData): Promis
         other_medical_conditions: formData.medicalHistory.otherConditions,
         treatment_consent: formData.consent.treatmentConsent,
         photo_consent: formData.consent.photoConsent,
-        privacy_consent: formData.consent.privacyConsent,
+        privacy_consent: formData.consent.photoConsent,
         marketing_consent: formData.consent.marketingConsent,
         selected_treatments: formData.selectedTreatments,
         selected_addons: formData.selectedAddons,

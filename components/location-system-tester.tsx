@@ -1,577 +1,1004 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { ScrollArea } from "@/components/ui/scroll-area"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Separator } from "@/components/ui/separator"
-import { toast } from "@/hooks/use-toast"
-import { MapPin, Users, Activity, DollarSign, TestTube, CheckCircle, XCircle, AlertCircle, Loader2 } from "lucide-react"
 import {
-  getAllLocations,
-  getActiveLocations,
+  getLocations,
   getLocationById,
-  getLocationStaff,
-  getUnassignedUsers,
+  getLocationBySlug,
+  createLocation,
+  updateLocation,
+  deleteLocation,
   getLocationTreatments,
-  getAvailableTreatments,
-  getAllLocationStats,
-  getActiveLocationTreatments,
-  calculateFinalPrice,
-  calculateFinalDuration,
-  addTreatmentToLocation,
   updateLocationTreatments,
-  getLocationTreatmentPriceHistory,
-  copyTreatmentsBetweenLocations,
+  getLocationStats,
+  getAllLocationStats,
+  addTreatmentToLocation,
+  removeTreatmentFromLocation,
+  getAvailableTreatmentsForLocation,
   type Location,
-  type LocationWithStats,
-  type UserProfile,
-  type Treatment,
+  type LocationTreatment,
+  type LocationStats,
+  type CreateLocationData,
+  type UpdateLocationData,
+  type LocationTreatmentUpdate,
 } from "@/lib/locations"
-
-interface TestResult {
-  name: string
-  status: "success" | "error" | "warning"
-  message: string
-  details?: any
-}
+import { getTreatments, type Treatment } from "@/lib/treatments"
+import {
+  MapPin,
+  Phone,
+  Mail,
+  Users,
+  Stethoscope,
+  FileText,
+  DollarSign,
+  Clock,
+  CheckCircle,
+  AlertCircle,
+  RefreshCw,
+  Plus,
+  Trash2,
+  Edit,
+  BarChart3,
+} from "lucide-react"
 
 export function LocationSystemTester() {
-  const [testing, setTesting] = useState(false)
-  const [results, setResults] = useState<TestResult[]>([])
-  const [testData, setTestData] = useState<{
-    locations: Location[]
-    locationStats: LocationWithStats[]
-    treatments: Treatment[]
-    staff: UserProfile[]
-  } | null>(null)
+  const [locations, setLocations] = useState<Location[]>([])
+  const [treatments, setTreatments] = useState<Treatment[]>([])
+  const [locationStats, setLocationStats] = useState<LocationStats[]>([])
+  const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
+  const [locationTreatments, setLocationTreatments] = useState<LocationTreatment[]>([])
+  const [availableTreatments, setAvailableTreatments] = useState<any[]>([])
+  const [loading, setLoading] = useState(false)
+  const [testResults, setTestResults] = useState<string[]>([])
 
-  const addResult = (result: TestResult) => {
-    setResults((prev) => [...prev, result])
+  // Form states
+  const [newLocationForm, setNewLocationForm] = useState<CreateLocationData>({
+    name: "",
+    slug: "",
+    address: "",
+    phone: "",
+    email: "",
+  })
+
+  const [editLocationForm, setEditLocationForm] = useState<UpdateLocationData>({})
+  const [editingLocation, setEditingLocation] = useState<Location | null>(null)
+
+  const [testLocationId, setTestLocationId] = useState("")
+  const [testLocationSlug, setTestLocationSlug] = useState("")
+
+  // Load initial data
+  useEffect(() => {
+    loadInitialData()
+  }, [])
+
+  const addTestResult = (message: string, type: "success" | "error" | "info" = "info") => {
+    const timestamp = new Date().toLocaleTimeString()
+    const icon = type === "success" ? "✅" : type === "error" ? "❌" : "ℹ️"
+    setTestResults((prev) => [`${icon} [${timestamp}] ${message}`, ...prev.slice(0, 49)])
+  }
+
+  const loadInitialData = async () => {
+    setLoading(true)
+    try {
+      addTestResult("Loading initial data...")
+
+      const [locationsData, treatmentsData] = await Promise.all([getLocations(), getTreatments({ isActive: true })])
+
+      setLocations(locationsData)
+      setTreatments(treatmentsData)
+
+      addTestResult(`Loaded ${locationsData.length} locations and ${treatmentsData.length} treatments`, "success")
+
+      // Load stats for all locations
+      if (locationsData.length > 0) {
+        const statsData = await getAllLocationStats()
+        setLocationStats(statsData)
+        addTestResult(`Loaded stats for ${statsData.length} locations`, "success")
+      }
+    } catch (error) {
+      addTestResult(`Error loading initial data: ${error instanceof Error ? error.message : "Unknown error"}`, "error")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testGetLocationById = async () => {
+    if (!testLocationId.trim()) {
+      addTestResult("Please enter a location ID to test", "error")
+      return
+    }
+
+    setLoading(true)
+    try {
+      addTestResult(`Testing getLocationById with ID: ${testLocationId}`)
+      const location = await getLocationById(testLocationId)
+
+      if (location) {
+        setSelectedLocation(location)
+        addTestResult(`Successfully found location: ${location.name}`, "success")
+      } else {
+        addTestResult("Location not found", "error")
+      }
+    } catch (error) {
+      addTestResult(
+        `Error getting location by ID: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testGetLocationBySlug = async () => {
+    if (!testLocationSlug.trim()) {
+      addTestResult("Please enter a location slug to test", "error")
+      return
+    }
+
+    setLoading(true)
+    try {
+      addTestResult(`Testing getLocationBySlug with slug: ${testLocationSlug}`)
+      const location = await getLocationBySlug(testLocationSlug)
+
+      if (location) {
+        setSelectedLocation(location)
+        addTestResult(`Successfully found location: ${location.name}`, "success")
+      } else {
+        addTestResult("Location not found", "error")
+      }
+    } catch (error) {
+      addTestResult(
+        `Error getting location by slug: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testCreateLocation = async () => {
+    if (!newLocationForm.name || !newLocationForm.slug) {
+      addTestResult("Please fill in name and slug to create a location", "error")
+      return
+    }
+
+    setLoading(true)
+    try {
+      addTestResult(`Testing createLocation with name: ${newLocationForm.name}`)
+      const newLocation = await createLocation(newLocationForm)
+
+      setLocations((prev) => [...prev, newLocation])
+      addTestResult(`Successfully created location: ${newLocation.name}`, "success")
+
+      // Reset form
+      setNewLocationForm({
+        name: "",
+        slug: "",
+        address: "",
+        phone: "",
+        email: "",
+      })
+    } catch (error) {
+      addTestResult(`Error creating location: ${error instanceof Error ? error.message : "Unknown error"}`, "error")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testUpdateLocation = async () => {
+    if (!editingLocation) {
+      addTestResult("Please select a location to edit", "error")
+      return
+    }
+
+    setLoading(true)
+    try {
+      addTestResult(`Testing updateLocation for: ${editingLocation.name}`)
+      const updatedLocation = await updateLocation(editingLocation.id, editLocationForm)
+
+      setLocations((prev) => prev.map((loc) => (loc.id === updatedLocation.id ? updatedLocation : loc)))
+      addTestResult(`Successfully updated location: ${updatedLocation.name}`, "success")
+
+      setEditingLocation(null)
+      setEditLocationForm({})
+    } catch (error) {
+      addTestResult(`Error updating location: ${error instanceof Error ? error.message : "Unknown error"}`, "error")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testDeleteLocation = async (location: Location) => {
+    if (!confirm(`Are you sure you want to delete ${location.name}?`)) {
+      return
+    }
+
+    setLoading(true)
+    try {
+      addTestResult(`Testing deleteLocation for: ${location.name}`)
+      await deleteLocation(location.id)
+
+      setLocations((prev) => prev.filter((loc) => loc.id !== location.id))
+      addTestResult(`Successfully deleted location: ${location.name}`, "success")
+    } catch (error) {
+      addTestResult(`Error deleting location: ${error instanceof Error ? error.message : "Unknown error"}`, "error")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testGetLocationTreatments = async (location: Location) => {
+    setLoading(true)
+    try {
+      addTestResult(`Testing getLocationTreatments for: ${location.name}`)
+      const treatments = await getLocationTreatments(location.id)
+
+      setLocationTreatments(treatments)
+      setSelectedLocation(location)
+      addTestResult(`Successfully loaded ${treatments.length} treatments for ${location.name}`, "success")
+    } catch (error) {
+      addTestResult(
+        `Error getting location treatments: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testGetAvailableTreatments = async (location: Location) => {
+    setLoading(true)
+    try {
+      addTestResult(`Testing getAvailableTreatmentsForLocation for: ${location.name}`)
+      const treatments = await getAvailableTreatmentsForLocation(location.id)
+
+      setAvailableTreatments(treatments)
+      addTestResult(`Successfully loaded ${treatments.length} available treatments for ${location.name}`, "success")
+    } catch (error) {
+      addTestResult(
+        `Error getting available treatments: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testAddTreatmentToLocation = async (location: Location, treatment: Treatment) => {
+    setLoading(true)
+    try {
+      addTestResult(`Testing addTreatmentToLocation: ${treatment.name} to ${location.name}`)
+      await addTreatmentToLocation(location.id, treatment.id)
+
+      // Refresh location treatments
+      await testGetLocationTreatments(location)
+      addTestResult(`Successfully added ${treatment.name} to ${location.name}`, "success")
+    } catch (error) {
+      addTestResult(
+        `Error adding treatment to location: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testRemoveTreatmentFromLocation = async (location: Location, treatment: LocationTreatment) => {
+    setLoading(true)
+    try {
+      addTestResult(`Testing removeTreatmentFromLocation: ${treatment.treatment?.name} from ${location.name}`)
+      await removeTreatmentFromLocation(location.id, treatment.treatment_id)
+
+      // Refresh location treatments
+      await testGetLocationTreatments(location)
+      addTestResult(`Successfully removed ${treatment.treatment?.name} from ${location.name}`, "success")
+    } catch (error) {
+      addTestResult(
+        `Error removing treatment from location: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testUpdateLocationTreatments = async () => {
+    if (!selectedLocation || locationTreatments.length === 0) {
+      addTestResult("Please select a location with treatments to test bulk update", "error")
+      return
+    }
+
+    setLoading(true)
+    try {
+      addTestResult(`Testing updateLocationTreatments for: ${selectedLocation.name}`)
+
+      // Create sample updates (toggle availability for first few treatments)
+      const updates: LocationTreatmentUpdate[] = locationTreatments.slice(0, 3).map((lt) => ({
+        location_id: lt.location_id,
+        treatment_id: lt.treatment_id,
+        is_available: !lt.is_available,
+        custom_price: lt.custom_price,
+        custom_duration: lt.custom_duration,
+        notes: lt.notes,
+      }))
+
+      await updateLocationTreatments(updates)
+
+      // Refresh location treatments
+      await testGetLocationTreatments(selectedLocation)
+      addTestResult(`Successfully bulk updated ${updates.length} location treatments`, "success")
+    } catch (error) {
+      addTestResult(
+        `Error bulk updating location treatments: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testGetLocationStats = async (location: Location) => {
+    setLoading(true)
+    try {
+      addTestResult(`Testing getLocationStats for: ${location.name}`)
+      const stats = await getLocationStats(location.id)
+
+      addTestResult(
+        `Successfully loaded stats for ${location.name}: ${stats.totalTreatments} treatments, ${stats.totalStaff} staff, ${stats.totalForms} forms`,
+        "success",
+      )
+    } catch (error) {
+      addTestResult(
+        `Error getting location stats: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const testGetAllLocationStats = async () => {
+    setLoading(true)
+    try {
+      addTestResult("Testing getAllLocationStats")
+      const stats = await getAllLocationStats()
+
+      setLocationStats(stats)
+      addTestResult(`Successfully loaded stats for ${stats.length} locations`, "success")
+    } catch (error) {
+      addTestResult(
+        `Error getting all location stats: ${error instanceof Error ? error.message : "Unknown error"}`,
+        "error",
+      )
+    } finally {
+      setLoading(false)
+    }
   }
 
   const runAllTests = async () => {
-    setTesting(true)
-    setResults([])
-    setTestData(null)
+    setLoading(true)
+    addTestResult("🚀 Running comprehensive location system tests...")
 
     try {
-      // Test 1: Get all locations
-      addResult({ name: "Getting all locations", status: "success", message: "Starting test..." })
-      const allLocationsResult = await getAllLocations()
-      if (allLocationsResult.success && allLocationsResult.locations) {
-        addResult({
-          name: "Get All Locations",
-          status: "success",
-          message: `Found ${allLocationsResult.locations.length} locations`,
-          details: allLocationsResult.locations.map((l) => ({ id: l.id, name: l.name, active: l.is_active })),
-        })
-      } else {
-        addResult({
-          name: "Get All Locations",
-          status: "error",
-          message: allLocationsResult.error || "Failed to get locations",
-        })
-        return
+      // Test basic CRUD operations
+      await loadInitialData()
+
+      if (locations.length > 0) {
+        const firstLocation = locations[0]
+
+        // Test get by ID
+        setTestLocationId(firstLocation.id)
+        await testGetLocationById()
+
+        // Test get by slug
+        setTestLocationSlug(firstLocation.slug)
+        await testGetLocationBySlug()
+
+        // Test location treatments
+        await testGetLocationTreatments(firstLocation)
+        await testGetAvailableTreatments(firstLocation)
+
+        // Test stats
+        await testGetLocationStats(firstLocation)
       }
 
-      // Test 2: Get active locations only
-      const activeLocationsResult = await getActiveLocations()
-      if (activeLocationsResult.success && activeLocationsResult.locations) {
-        addResult({
-          name: "Get Active Locations",
-          status: "success",
-          message: `Found ${activeLocationsResult.locations.length} active locations`,
-        })
-      } else {
-        addResult({
-          name: "Get Active Locations",
-          status: "error",
-          message: activeLocationsResult.error || "Failed to get active locations",
-        })
-      }
+      // Test get all stats
+      await testGetAllLocationStats()
 
-      // Test 3: Get location stats
-      try {
-        const locationStats = await getAllLocationStats()
-        addResult({
-          name: "Get Location Stats",
-          status: "success",
-          message: `Generated stats for ${locationStats.length} locations`,
-          details: locationStats.map((l) => ({
-            name: l.name,
-            staff: l.total_staff,
-            treatments: l.total_treatments,
-            active_treatments: l.active_treatments,
-          })),
-        })
-        setTestData((prev) => ({ ...prev, locationStats }) as any)
-      } catch (error) {
-        addResult({
-          name: "Get Location Stats",
-          status: "error",
-          message: error instanceof Error ? error.message : "Failed to get location stats",
-        })
-      }
-
-      // Test 4: Test individual location functions
-      const testLocation = allLocationsResult.locations[0]
-      if (testLocation) {
-        // Get location by ID
-        const locationByIdResult = await getLocationById(testLocation.id)
-        if (locationByIdResult.success && locationByIdResult.location) {
-          addResult({
-            name: "Get Location By ID",
-            status: "success",
-            message: `Successfully retrieved location: ${locationByIdResult.location.name}`,
-          })
-        } else {
-          addResult({
-            name: "Get Location By ID",
-            status: "error",
-            message: locationByIdResult.error || "Failed to get location by ID",
-          })
-        }
-
-        // Get location staff
-        try {
-          const locationStaff = await getLocationStaff(testLocation.id)
-          addResult({
-            name: "Get Location Staff",
-            status: "success",
-            message: `Found ${locationStaff.length} staff members for ${testLocation.name}`,
-            details: locationStaff.map((s) => ({ name: s.full_name, role: s.role, active: s.is_active })),
-          })
-        } catch (error) {
-          addResult({
-            name: "Get Location Staff",
-            status: "error",
-            message: error instanceof Error ? error.message : "Failed to get location staff",
-          })
-        }
-
-        // Get location treatments
-        try {
-          const locationTreatments = await getLocationTreatments(testLocation.id)
-          addResult({
-            name: "Get Location Treatments",
-            status: "success",
-            message: `Found ${locationTreatments.length} treatments configured for ${testLocation.name}`,
-            details: locationTreatments.map((lt) => ({
-              treatment: lt.treatments?.name,
-              active: lt.is_active,
-              price: lt.price,
-              adjustment: lt.price_adjustment,
-              duration: lt.duration_minutes,
-            })),
-          })
-
-          // Test 5: Test pricing calculations
-          if (locationTreatments.length > 0) {
-            const testTreatment = locationTreatments[0]
-            if (testTreatment.treatments) {
-              const finalPrice = calculateFinalPrice(testTreatment.treatments, testTreatment)
-              const finalDuration = calculateFinalDuration(testTreatment.treatments, testTreatment)
-
-              addResult({
-                name: "Test Pricing Calculations",
-                status: "success",
-                message: `Calculated pricing for ${testTreatment.treatments.name}`,
-                details: {
-                  base_price: testTreatment.treatments.base_price,
-                  price_adjustment: testTreatment.price_adjustment,
-                  custom_price: testTreatment.price,
-                  final_price: finalPrice,
-                  base_duration: testTreatment.treatments.duration,
-                  custom_duration: testTreatment.duration_minutes,
-                  final_duration: finalDuration,
-                },
-              })
-            }
-          } else {
-            addResult({
-              name: "Test Pricing Calculations",
-              status: "warning",
-              message: "No treatments configured to test pricing calculations",
-            })
-          }
-        } catch (error) {
-          addResult({
-            name: "Get Location Treatments",
-            status: "error",
-            message: error instanceof Error ? error.message : "Failed to get location treatments",
-          })
-        }
-
-        // Get active location treatments
-        try {
-          const activeTreatments = await getActiveLocationTreatments(testLocation.id)
-          addResult({
-            name: "Get Active Location Treatments",
-            status: "success",
-            message: `Found ${activeTreatments.length} active treatments for ${testLocation.name}`,
-          })
-        } catch (error) {
-          addResult({
-            name: "Get Active Location Treatments",
-            status: "error",
-            message: error instanceof Error ? error.message : "Failed to get active location treatments",
-          })
-        }
-
-        // Get available treatments
-        try {
-          const availableTreatments = await getAvailableTreatments(testLocation.id)
-          addResult({
-            name: "Get Available Treatments",
-            status: "success",
-            message: `Found ${availableTreatments.length} treatments available to add to ${testLocation.name}`,
-          })
-          setTestData((prev) => ({ ...prev, treatments: availableTreatments }) as any)
-
-          // Test 6: Test adding a treatment (if available)
-          if (availableTreatments.length > 0) {
-            try {
-              const testTreatmentToAdd = availableTreatments[0]
-              const addResult = await addTreatmentToLocation(testLocation.id, testTreatmentToAdd.id, {
-                is_active: false,
-                price_adjustment: 10,
-                price: null,
-                duration_minutes: null,
-              })
-
-              if (addResult.success) {
-                addResult({
-                  name: "Add Treatment to Location",
-                  status: "success",
-                  message: `Successfully added ${testTreatmentToAdd.name} to ${testLocation.name}`,
-                  details: { treatment_id: testTreatmentToAdd.id, location_id: testLocation.id },
-                })
-
-                // Test 7: Test updating the treatment we just added
-                const updateResult = await updateLocationTreatments(testLocation.id, [
-                  {
-                    treatment_id: testTreatmentToAdd.id,
-                    is_active: true,
-                    price_adjustment: 15,
-                    price: 125.0,
-                    duration_minutes: 90,
-                  },
-                ])
-
-                if (updateResult.success) {
-                  addResult({
-                    name: "Update Location Treatment",
-                    status: "success",
-                    message: "Successfully updated treatment configuration",
-                    details: {
-                      treatment_id: testTreatmentToAdd.id,
-                      updates: {
-                        is_active: true,
-                        price_adjustment: 15,
-                        price: 125.0,
-                        duration_minutes: 90,
-                      },
-                    },
-                  })
-                } else {
-                  addResult({
-                    name: "Update Location Treatment",
-                    status: "error",
-                    message: `Failed to update treatment: ${updateResult.error}`,
-                  })
-                }
-              } else {
-                addResult({
-                  name: "Add Treatment to Location",
-                  status: "error",
-                  message: `Failed to add treatment: ${addResult.error}`,
-                })
-              }
-            } catch (error) {
-              addResult({
-                name: "Add Treatment to Location",
-                status: "error",
-                message: `Error adding treatment: ${error instanceof Error ? error.message : "Unknown error"}`,
-              })
-            }
-          }
-        } catch (error) {
-          addResult({
-            name: "Get Available Treatments",
-            status: "error",
-            message: error instanceof Error ? error.message : "Failed to get available treatments",
-          })
-        }
-
-        // Test 8: Test price history
-        try {
-          const priceHistory = await getLocationTreatmentPriceHistory(testLocation.id)
-          addResult({
-            name: "Price History",
-            status: "success",
-            message: `Loaded ${priceHistory.length} price history records`,
-            details: priceHistory.slice(0, 5).map((h) => ({
-              change_type: h.change_type,
-              changed_at: h.changed_at,
-              reason: h.reason,
-            })),
-          })
-        } catch (error) {
-          addResult({
-            name: "Price History",
-            status: "error",
-            message: `Failed to load price history: ${error instanceof Error ? error.message : "Unknown error"}`,
-          })
-        }
-
-        // Test 9: Test copying between locations (if we have multiple locations)
-        if (allLocationsResult.locations.length > 1) {
-          try {
-            const sourceLocation = allLocationsResult.locations[0]
-            const targetLocation = allLocationsResult.locations[1]
-
-            const copyResult = await copyTreatmentsBetweenLocations({
-              from_location_id: sourceLocation.id,
-              to_location_id: targetLocation.id,
-              copy_settings: {
-                copy_pricing: true,
-                copy_duration: true,
-                copy_status: false,
-                overwrite_existing: false,
-              },
-            })
-
-            if (copyResult.success) {
-              addResult({
-                name: "Copy Treatments Between Locations",
-                status: "success",
-                message: `Copied ${copyResult.copied_count || 0} treatments from ${sourceLocation.name} to ${targetLocation.name}`,
-                details: {
-                  from: sourceLocation.name,
-                  to: targetLocation.name,
-                  copied_count: copyResult.copied_count,
-                },
-              })
-            } else {
-              addResult({
-                name: "Copy Treatments Between Locations",
-                status: "error",
-                message: `Failed to copy treatments: ${copyResult.error}`,
-              })
-            }
-          } catch (error) {
-            addResult({
-              name: "Copy Treatments Between Locations",
-              status: "error",
-              message: `Error copying treatments: ${error instanceof Error ? error.message : "Unknown error"}`,
-            })
-          }
-        } else {
-          addResult({
-            name: "Copy Treatments Between Locations",
-            status: "warning",
-            message: "Need at least 2 locations to test copying functionality",
-          })
-        }
-      }
-
-      // Test 10: Get unassigned users
-      try {
-        const unassignedUsers = await getUnassignedUsers()
-        addResult({
-          name: "Get Unassigned Users",
-          status: "success",
-          message: `Found ${unassignedUsers.length} unassigned users`,
-          details: unassignedUsers.map((u) => ({ name: u.full_name, role: u.role, email: u.email })),
-        })
-        setTestData((prev) => ({ ...prev, staff: unassignedUsers }) as any)
-      } catch (error) {
-        addResult({
-          name: "Get Unassigned Users",
-          status: "error",
-          message: error instanceof Error ? error.message : "Failed to get unassigned users",
-        })
-      }
-
-      // Store final test data
-      setTestData({
-        locations: allLocationsResult.locations,
-        locationStats: testData?.locationStats || [],
-        treatments: testData?.treatments || [],
-        staff: testData?.staff || [],
-      })
-
-      const successCount = results.filter((r) => r.status === "success").length
-      const errorCount = results.filter((r) => r.status === "error").length
-      const warningCount = results.filter((r) => r.status === "warning").length
-
-      toast({
-        title: "Location System Test Complete",
-        description: `${successCount} passed, ${errorCount} failed, ${warningCount} warnings`,
-        variant: errorCount > 0 ? "destructive" : "default",
-      })
+      addTestResult("🎉 All location system tests completed!", "success")
     } catch (error) {
-      addResult({
-        name: "System Test",
-        status: "error",
-        message: error instanceof Error ? error.message : "Unexpected error during testing",
-      })
+      addTestResult(`❌ Test suite failed: ${error instanceof Error ? error.message : "Unknown error"}`, "error")
     } finally {
-      setTesting(false)
-    }
-  }
-
-  const getStatusIcon = (status: TestResult["status"]) => {
-    switch (status) {
-      case "success":
-        return <CheckCircle className="h-4 w-4 text-green-500" />
-      case "error":
-        return <XCircle className="h-4 w-4 text-red-500" />
-      case "warning":
-        return <AlertCircle className="h-4 w-4 text-yellow-500" />
-      default:
-        return <TestTube className="h-4 w-4" />
-    }
-  }
-
-  const getStatusColor = (status: TestResult["status"]) => {
-    switch (status) {
-      case "success":
-        return "border-green-200 bg-green-50"
-      case "error":
-        return "border-red-200 bg-red-50"
-      case "warning":
-        return "border-yellow-200 bg-yellow-50"
-      default:
-        return "border-gray-200"
+      setLoading(false)
     }
   }
 
   return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <TestTube className="h-5 w-5" />
-          Location System Tester
-        </CardTitle>
-        <CardDescription>
-          Comprehensive testing of all location management functions including staff assignments, treatment
-          configurations, and pricing calculations.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-center gap-2">
-          <Button onClick={runAllTests} disabled={testing} className="flex items-center gap-2">
-            {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <TestTube className="h-4 w-4" />}
-            {testing ? "Running Tests..." : "Run All Location Tests"}
-          </Button>
-          {results.length > 0 && (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <MapPin className="h-5 w-5" />
+            Location System Tester
+          </CardTitle>
+          <CardDescription>Comprehensive testing tool for all location management functions</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center gap-4 mb-6">
+            <Button onClick={runAllTests} disabled={loading} className="flex items-center gap-2">
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              Run All Tests
+            </Button>
+            <Button onClick={loadInitialData} variant="outline" disabled={loading}>
+              Refresh Data
+            </Button>
             <Badge variant="outline">
-              {results.filter((r) => r.status === "success").length} passed,{" "}
-              {results.filter((r) => r.status === "error").length} failed,{" "}
-              {results.filter((r) => r.status === "warning").length} warnings
+              {locations.length} Locations • {treatments.length} Treatments
             </Badge>
-          )}
-        </div>
+          </div>
 
-        {results.length > 0 && (
-          <div className="space-y-4">
-            <Separator />
-            <div>
-              <h3 className="text-lg font-semibold mb-3">Test Results</h3>
-              <ScrollArea className="h-[400px] pr-4">
-                <div className="space-y-3">
-                  {results.map((result, index) => (
-                    <Card key={index} className={getStatusColor(result.status)}>
-                      <CardContent className="p-4">
-                        <div className="flex items-start gap-3">
-                          {getStatusIcon(result.status)}
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                              <p className="font-medium text-sm">{result.name}</p>
-                              <Badge variant="outline" className="text-xs">
-                                {result.status}
-                              </Badge>
+          <Tabs defaultValue="locations" className="space-y-6">
+            <TabsList className="grid w-full grid-cols-6">
+              <TabsTrigger value="locations">Locations</TabsTrigger>
+              <TabsTrigger value="crud">CRUD Tests</TabsTrigger>
+              <TabsTrigger value="treatments">Treatments</TabsTrigger>
+              <TabsTrigger value="stats">Statistics</TabsTrigger>
+              <TabsTrigger value="bulk">Bulk Ops</TabsTrigger>
+              <TabsTrigger value="results">Results</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="locations" className="space-y-4">
+              <div className="grid gap-4">
+                <h3 className="text-lg font-semibold">Current Locations</h3>
+                {locations.length === 0 ? (
+                  <Alert>
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertDescription>No locations found. Create one to get started.</AlertDescription>
+                  </Alert>
+                ) : (
+                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    {locations.map((location) => (
+                      <Card key={location.id} className="relative">
+                        <CardHeader className="pb-3">
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <CardTitle className="text-base">{location.name}</CardTitle>
+                              <CardDescription className="text-sm">/{location.slug}</CardDescription>
                             </div>
-                            <p className="text-sm text-muted-foreground mt-1">{result.message}</p>
-                            {result.details && (
-                              <details className="mt-2">
-                                <summary className="text-xs text-muted-foreground cursor-pointer hover:text-foreground">
-                                  View Details
-                                </summary>
-                                <pre className="text-xs bg-muted p-2 rounded mt-1 overflow-auto">
-                                  {JSON.stringify(result.details, null, 2)}
-                                </pre>
-                              </details>
-                            )}
+                            <Badge variant={location.is_active ? "default" : "secondary"}>
+                              {location.is_active ? "Active" : "Inactive"}
+                            </Badge>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="space-y-2">
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <MapPin className="h-3 w-3" />
+                            <span className="truncate">{location.address}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <Phone className="h-3 w-3" />
+                            <span>{location.phone}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <Mail className="h-3 w-3" />
+                            <span className="truncate">{location.email}</span>
+                          </div>
+
+                          <Separator className="my-3" />
+
+                          <div className="flex flex-wrap gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => testGetLocationTreatments(location)}
+                              disabled={loading}
+                            >
+                              <Stethoscope className="h-3 w-3 mr-1" />
+                              Treatments
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => testGetLocationStats(location)}
+                              disabled={loading}
+                            >
+                              <BarChart3 className="h-3 w-3 mr-1" />
+                              Stats
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setEditingLocation(location)
+                                setEditLocationForm({
+                                  name: location.name,
+                                  slug: location.slug,
+                                  address: location.address,
+                                  phone: location.phone,
+                                  email: location.email,
+                                  is_active: location.is_active,
+                                })
+                              }}
+                            >
+                              <Edit className="h-3 w-3 mr-1" />
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => testDeleteLocation(location)}
+                              disabled={loading}
+                            >
+                              <Trash2 className="h-3 w-3 mr-1" />
+                              Delete
+                            </Button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="crud" className="space-y-6">
+              <div className="grid gap-6 md:grid-cols-2">
+                {/* Create Location */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Create New Location</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid gap-2">
+                      <Label htmlFor="new-name">Name</Label>
+                      <Input
+                        id="new-name"
+                        value={newLocationForm.name}
+                        onChange={(e) => setNewLocationForm((prev) => ({ ...prev, name: e.target.value }))}
+                        placeholder="Location name"
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="new-slug">Slug</Label>
+                      <Input
+                        id="new-slug"
+                        value={newLocationForm.slug}
+                        onChange={(e) => setNewLocationForm((prev) => ({ ...prev, slug: e.target.value }))}
+                        placeholder="location-slug"
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="new-address">Address</Label>
+                      <Textarea
+                        id="new-address"
+                        value={newLocationForm.address}
+                        onChange={(e) => setNewLocationForm((prev) => ({ ...prev, address: e.target.value }))}
+                        placeholder="Full address"
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="new-phone">Phone</Label>
+                      <Input
+                        id="new-phone"
+                        value={newLocationForm.phone}
+                        onChange={(e) => setNewLocationForm((prev) => ({ ...prev, phone: e.target.value }))}
+                        placeholder="Phone number"
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="new-email">Email</Label>
+                      <Input
+                        id="new-email"
+                        type="email"
+                        value={newLocationForm.email}
+                        onChange={(e) => setNewLocationForm((prev) => ({ ...prev, email: e.target.value }))}
+                        placeholder="Email address"
+                      />
+                    </div>
+                    <Button onClick={testCreateLocation} disabled={loading} className="w-full">
+                      <Plus className="h-4 w-4 mr-2" />
+                      Create Location
+                    </Button>
+                  </CardContent>
+                </Card>
+
+                {/* Update Location */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Update Location</CardTitle>
+                    <CardDescription>
+                      {editingLocation ? `Editing: ${editingLocation.name}` : "Select a location to edit"}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {editingLocation ? (
+                      <>
+                        <div className="grid gap-2">
+                          <Label htmlFor="edit-name">Name</Label>
+                          <Input
+                            id="edit-name"
+                            value={editLocationForm.name || ""}
+                            onChange={(e) => setEditLocationForm((prev) => ({ ...prev, name: e.target.value }))}
+                          />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="edit-slug">Slug</Label>
+                          <Input
+                            id="edit-slug"
+                            value={editLocationForm.slug || ""}
+                            onChange={(e) => setEditLocationForm((prev) => ({ ...prev, slug: e.target.value }))}
+                          />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="edit-address">Address</Label>
+                          <Textarea
+                            id="edit-address"
+                            value={editLocationForm.address || ""}
+                            onChange={(e) => setEditLocationForm((prev) => ({ ...prev, address: e.target.value }))}
+                          />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="edit-phone">Phone</Label>
+                          <Input
+                            id="edit-phone"
+                            value={editLocationForm.phone || ""}
+                            onChange={(e) => setEditLocationForm((prev) => ({ ...prev, phone: e.target.value }))}
+                          />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="edit-email">Email</Label>
+                          <Input
+                            id="edit-email"
+                            type="email"
+                            value={editLocationForm.email || ""}
+                            onChange={(e) => setEditLocationForm((prev) => ({ ...prev, email: e.target.value }))}
+                          />
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <Switch
+                            id="edit-active"
+                            checked={editLocationForm.is_active ?? true}
+                            onCheckedChange={(checked) =>
+                              setEditLocationForm((prev) => ({ ...prev, is_active: checked }))
+                            }
+                          />
+                          <Label htmlFor="edit-active">Active</Label>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button onClick={testUpdateLocation} disabled={loading} className="flex-1">
+                            Update Location
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() => {
+                              setEditingLocation(null)
+                              setEditLocationForm({})
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <Alert>
+                        <AlertCircle className="h-4 w-4" />
+                        <AlertDescription>Click "Edit" on a location card to start editing.</AlertDescription>
+                      </Alert>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Get by ID/Slug Tests */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Get Location Tests</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid gap-2">
+                      <Label htmlFor="test-id">Test Get by ID</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          id="test-id"
+                          value={testLocationId}
+                          onChange={(e) => setTestLocationId(e.target.value)}
+                          placeholder="Location ID"
+                        />
+                        <Button onClick={testGetLocationById} disabled={loading}>
+                          Test
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="test-slug">Test Get by Slug</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          id="test-slug"
+                          value={testLocationSlug}
+                          onChange={(e) => setTestLocationSlug(e.target.value)}
+                          placeholder="location-slug"
+                        />
+                        <Button onClick={testGetLocationBySlug} disabled={loading}>
+                          Test
+                        </Button>
+                      </div>
+                    </div>
+                    {selectedLocation && (
+                      <Alert>
+                        <CheckCircle className="h-4 w-4" />
+                        <AlertDescription>
+                          Found: {selectedLocation.name} (/{selectedLocation.slug})
+                        </AlertDescription>
+                      </Alert>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="treatments" className="space-y-4">
+              <div className="grid gap-6">
+                {selectedLocation && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Location Treatments: {selectedLocation.name}</CardTitle>
+                      <CardDescription>Manage treatments available at this location</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="flex gap-2">
+                        <Button
+                          onClick={() => testGetLocationTreatments(selectedLocation)}
+                          disabled={loading}
+                          variant="outline"
+                        >
+                          Refresh Treatments
+                        </Button>
+                        <Button
+                          onClick={() => testGetAvailableTreatments(selectedLocation)}
+                          disabled={loading}
+                          variant="outline"
+                        >
+                          Get Available
+                        </Button>
+                      </div>
+
+                      {locationTreatments.length > 0 && (
+                        <div className="space-y-2">
+                          <h4 className="font-medium">Current Location Treatments ({locationTreatments.length})</h4>
+                          <div className="grid gap-2">
+                            {locationTreatments.map((lt) => (
+                              <div key={lt.id} className="flex items-center justify-between p-3 border rounded-lg">
+                                <div className="flex-1">
+                                  <div className="font-medium">{lt.treatment?.name}</div>
+                                  <div className="text-sm text-muted-foreground">
+                                    ${lt.custom_price || lt.treatment?.base_price || 0} •{" "}
+                                    {lt.custom_duration || lt.treatment?.duration || 0} min
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <Badge variant={lt.is_available ? "default" : "secondary"}>
+                                    {lt.is_available ? "Available" : "Unavailable"}
+                                  </Badge>
+                                  <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    onClick={() => testRemoveTreatmentFromLocation(selectedLocation, lt)}
+                                    disabled={loading}
+                                  >
+                                    Remove
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {treatments.length > 0 && (
+                        <div className="space-y-2">
+                          <h4 className="font-medium">Add Treatments</h4>
+                          <div className="grid gap-2 max-h-60 overflow-y-auto">
+                            {treatments
+                              .filter((t) => !locationTreatments.some((lt) => lt.treatment_id === t.id))
+                              .map((treatment) => (
+                                <div
+                                  key={treatment.id}
+                                  className="flex items-center justify-between p-2 border rounded"
+                                >
+                                  <div>
+                                    <div className="font-medium text-sm">{treatment.name}</div>
+                                    <div className="text-xs text-muted-foreground">
+                                      ${treatment.base_price} • {treatment.duration} min
+                                    </div>
+                                  </div>
+                                  <Button
+                                    size="sm"
+                                    onClick={() => testAddTreatmentToLocation(selectedLocation, treatment)}
+                                    disabled={loading}
+                                  >
+                                    Add
+                                  </Button>
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {availableTreatments.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Available Treatments for Forms</CardTitle>
+                      <CardDescription>Treatments that would appear on first visit forms</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="grid gap-2">
+                        {availableTreatments.map((treatment) => (
+                          <div key={treatment.id} className="flex items-center justify-between p-3 border rounded-lg">
+                            <div>
+                              <div className="font-medium">{treatment.name}</div>
+                              <div className="text-sm text-muted-foreground">
+                                ${treatment.effectivePrice} • {treatment.effectiveDuration} min
+                              </div>
+                            </div>
+                            <Badge variant="default">Available</Badge>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="stats" className="space-y-4">
+              <div className="flex gap-2 mb-4">
+                <Button onClick={testGetAllLocationStats} disabled={loading}>
+                  Refresh All Stats
+                </Button>
+              </div>
+
+              {locationStats.length > 0 && (
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {locationStats.map((stats) => (
+                    <Card key={stats.id}>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-base">{stats.name}</CardTitle>
+                        <CardDescription>/{stats.slug}</CardDescription>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="grid grid-cols-2 gap-3 text-sm">
+                          <div className="flex items-center gap-2">
+                            <Stethoscope className="h-4 w-4 text-blue-500" />
+                            <div>
+                              <div className="font-medium">
+                                {stats.activeTreatments}/{stats.totalTreatments}
+                              </div>
+                              <div className="text-xs text-muted-foreground">Treatments</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Users className="h-4 w-4 text-green-500" />
+                            <div>
+                              <div className="font-medium">
+                                {stats.activeStaff}/{stats.totalStaff}
+                              </div>
+                              <div className="text-xs text-muted-foreground">Staff</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <FileText className="h-4 w-4 text-purple-500" />
+                            <div>
+                              <div className="font-medium">
+                                {stats.recentForms}/{stats.totalForms}
+                              </div>
+                              <div className="text-xs text-muted-foreground">Forms (30d/total)</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <DollarSign className="h-4 w-4 text-yellow-500" />
+                            <div>
+                              <div className="font-medium">${stats.totalRevenue.toFixed(0)}</div>
+                              <div className="text-xs text-muted-foreground">Revenue</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-4 w-4 text-orange-500" />
+                            <div>
+                              <div className="font-medium">{Math.round(stats.averageFormTime)}s</div>
+                              <div className="text-xs text-muted-foreground">Avg Form Time</div>
+                            </div>
                           </div>
                         </div>
                       </CardContent>
                     </Card>
                   ))}
                 </div>
-              </ScrollArea>
-            </div>
-          </div>
-        )}
+              )}
+            </TabsContent>
 
-        {testData && (
-          <div className="space-y-4">
-            <Separator />
-            <div>
-              <h3 className="text-lg font-semibold mb-3">Test Data Summary</h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <Card>
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-2">
-                      <MapPin className="h-4 w-4 text-blue-500" />
-                      <div>
-                        <p className="text-sm font-medium">Locations</p>
-                        <p className="text-2xl font-bold">{testData.locations?.length || 0}</p>
-                      </div>
+            <TabsContent value="bulk" className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Bulk Operations</CardTitle>
+                  <CardDescription>Test bulk update operations for location treatments</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {selectedLocation && locationTreatments.length > 0 ? (
+                    <div className="space-y-4">
+                      <Alert>
+                        <AlertCircle className="h-4 w-4" />
+                        <AlertDescription>
+                          This will toggle availability for the first 3 treatments in {selectedLocation.name}
+                        </AlertDescription>
+                      </Alert>
+                      <Button onClick={testUpdateLocationTreatments} disabled={loading}>
+                        Test Bulk Update
+                      </Button>
                     </div>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-2">
-                      <Users className="h-4 w-4 text-green-500" />
-                      <div>
-                        <p className="text-sm font-medium">Unassigned Staff</p>
-                        <p className="text-2xl font-bold">{testData.staff?.length || 0}</p>
+                  ) : (
+                    <Alert>
+                      <AlertCircle className="h-4 w-4" />
+                      <AlertDescription>Select a location with treatments to test bulk operations</AlertDescription>
+                    </Alert>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            <TabsContent value="results" className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Test Results</CardTitle>
+                  <CardDescription>Real-time log of all test operations</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2 max-h-96 overflow-y-auto">
+                    {testResults.length === 0 ? (
+                      <div className="text-center text-muted-foreground py-8">
+                        No test results yet. Run some tests to see results here.
                       </div>
+                    ) : (
+                      testResults.map((result, index) => (
+                        <div
+                          key={index}
+                          className={`p-2 rounded text-sm font-mono ${
+                            result.startsWith("✅")
+                              ? "bg-green-50 text-green-800 border border-green-200"
+                              : result.startsWith("❌")
+                                ? "bg-red-50 text-red-800 border border-red-200"
+                                : "bg-blue-50 text-blue-800 border border-blue-200"
+                          }`}
+                        >
+                          {result}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  {testResults.length > 0 && (
+                    <div className="mt-4 pt-4 border-t">
+                      <Button variant="outline" onClick={() => setTestResults([])} className="w-full">
+                        Clear Results
+                      </Button>
                     </div>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-2">
-                      <Activity className="h-4 w-4 text-purple-500" />
-                      <div>
-                        <p className="text-sm font-medium">Available Treatments</p>
-                        <p className="text-2xl font-bold">{testData.treatments?.length || 0}</p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-2">
-                      <DollarSign className="h-4 w-4 text-orange-500" />
-                      <div>
-                        <p className="text-sm font-medium">Location Stats</p>
-                        <p className="text-2xl font-bold">{testData.locationStats?.length || 0}</p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
+    </div>
   )
 }

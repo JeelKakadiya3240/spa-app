@@ -48,6 +48,8 @@ interface TreatmentAssociation {
   treatment_id: string
   addon_id: string
   is_active: boolean
+  created_at?: string
+  updated_at?: string
 }
 
 interface TreatmentsTableProps {
@@ -76,14 +78,22 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
       const counts: Record<string, number> = {}
 
       for (const treatment of treatments) {
-        const { data, error } = await supabase
-          .from("treatment_addon_associations")
-          .select("id")
-          .eq("treatment_id", treatment.id)
-          .eq("is_active", true)
+        try {
+          const { data, error } = await supabase
+            .from("treatment_addon_associations")
+            .select("id")
+            .eq("treatment_id", treatment.id)
+            .eq("is_active", true)
 
-        if (!error) {
-          counts[treatment.id] = data?.length || 0
+          if (error) {
+            console.warn(`Could not load addon count for treatment ${treatment.id}:`, error.message)
+            counts[treatment.id] = 0
+          } else {
+            counts[treatment.id] = data?.length || 0
+          }
+        } catch (err) {
+          console.warn(`Error loading addon count for treatment ${treatment.id}:`, err)
+          counts[treatment.id] = 0
         }
       }
 
@@ -104,38 +114,65 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
         .select("*")
         .eq("treatment_id", treatment.id)
 
-      if (error) throw error
+      if (error) {
+        console.warn("Could not load associations:", error.message)
+        toast({
+          title: "Warning",
+          description: "Could not load existing associations. Starting fresh.",
+          variant: "default",
+        })
+        setTreatmentAssociations([])
+      } else {
+        setTreatmentAssociations(data || [])
+      }
 
-      setTreatmentAssociations(data || [])
       setShowAssociationDialog(true)
     } catch (error) {
       console.error("Error loading associations:", error)
       toast({
-        title: "Error",
-        description: "Failed to load treatment associations",
-        variant: "destructive",
+        title: "Warning",
+        description: "Could not load existing associations. You can still manage add-ons.",
+        variant: "default",
       })
+      setTreatmentAssociations([])
+      setShowAssociationDialog(true)
     } finally {
       setLoading(false)
     }
   }
 
-  const handleToggleAssociation = async (addonId: string, isAssociated: boolean) => {
+  const handleToggleAssociation = async (addonId: string, isCurrentlyAssociated: boolean) => {
     if (!selectedTreatment) return
 
     try {
-      if (isAssociated) {
-        // Remove association
+      if (isCurrentlyAssociated) {
+        // Remove association by setting is_active to false or deleting
         const { error } = await supabase
           .from("treatment_addon_associations")
-          .delete()
+          .update({ is_active: false, updated_at: new Date().toISOString() })
           .eq("treatment_id", selectedTreatment.id)
           .eq("addon_id", addonId)
 
-        if (error) throw error
+        if (error) {
+          // If update fails, try to delete the record
+          const { error: deleteError } = await supabase
+            .from("treatment_addon_associations")
+            .delete()
+            .eq("treatment_id", selectedTreatment.id)
+            .eq("addon_id", addonId)
 
+          if (deleteError) {
+            throw deleteError
+          }
+        }
+
+        // Update local state
         setTreatmentAssociations((prev) =>
-          prev.filter((assoc) => !(assoc.treatment_id === selectedTreatment.id && assoc.addon_id === addonId)),
+          prev.map((assoc) =>
+            assoc.treatment_id === selectedTreatment.id && assoc.addon_id === addonId
+              ? { ...assoc, is_active: false }
+              : assoc,
+          ),
         )
 
         toast({
@@ -146,19 +183,33 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
         // Add association
         const { data, error } = await supabase
           .from("treatment_addon_associations")
-          .insert([
+          .upsert(
             {
               treatment_id: selectedTreatment.id,
               addon_id: addonId,
               is_active: true,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
             },
-          ])
+            {
+              onConflict: "treatment_id,addon_id",
+            },
+          )
           .select()
 
-        if (error) throw error
+        if (error) {
+          throw error
+        }
 
+        // Update local state
         if (data && data[0]) {
-          setTreatmentAssociations((prev) => [...prev, data[0]])
+          setTreatmentAssociations((prev) => {
+            // Remove any existing association first, then add the new one
+            const filtered = prev.filter(
+              (assoc) => !(assoc.treatment_id === selectedTreatment.id && assoc.addon_id === addonId),
+            )
+            return [...filtered, data[0]]
+          })
         }
 
         toast({
@@ -168,12 +219,12 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
       }
 
       // Refresh addon counts
-      loadAddonCounts()
+      await loadAddonCounts()
     } catch (error) {
       console.error("Error toggling association:", error)
       toast({
         title: "Error",
-        description: "Failed to update association",
+        description: `Failed to update association: ${error instanceof Error ? error.message : "Unknown error"}`,
         variant: "destructive",
       })
     }
