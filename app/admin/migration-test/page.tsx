@@ -1,58 +1,56 @@
 import { Suspense } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Loader2 } from "lucide-react"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import MigrationTestComponent from "@/components/migration-test-component"
 
-export default function MigrationTestPage() {
+function LoadingSkeleton() {
   return (
-    <div className="container mx-auto py-8 space-y-6">
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Migration Test Dashboard</h1>
-        <p className="text-muted-foreground">
-          Test and verify the migration from JSONB location_ids to normalized user_location_assignments table.
-        </p>
+    <div className="container mx-auto p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-4 w-96" />
+        </div>
+        <Skeleton className="h-10 w-32" />
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Card key={i}>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-4 w-4" />
+            </CardHeader>
+            <CardContent>
+              <Skeleton className="h-8 w-16 mb-2" />
+              <Skeleton className="h-3 w-32" />
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Migration Status</CardTitle>
-          <CardDescription>
-            This page helps verify that the location assignment migration was successful and all functions are working
-            properly.
-          </CardDescription>
+          <Skeleton className="h-6 w-32" />
+          <Skeleton className="h-4 w-64" />
         </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-            <div className="space-y-2">
-              <h4 className="font-medium text-green-600">✅ Migration Benefits</h4>
-              <ul className="space-y-1 text-muted-foreground">
-                <li>• Proper normalized database design</li>
-                <li>• Full audit trail (who assigned what, when)</li>
-                <li>• Better data integrity with foreign keys</li>
-                <li>• Backward compatibility maintained</li>
-              </ul>
+        <CardContent className="space-y-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="flex items-center space-x-2">
+              <Skeleton className="h-5 w-5 rounded-full" />
+              <Skeleton className="h-4 w-48" />
             </div>
-            <div className="space-y-2">
-              <h4 className="font-medium text-blue-600">🔧 What Changed</h4>
-              <ul className="space-y-1 text-muted-foreground">
-                <li>• location_ids moved from JSONB to separate table</li>
-                <li>• Added assignment tracking and audit trail</li>
-                <li>• Created helper functions for management</li>
-                <li>• Maintained computed location_ids for compatibility</li>
-              </ul>
-            </div>
-          </div>
+          ))}
         </CardContent>
       </Card>
+    </div>
+  )
+}
 
-      <Suspense
-        fallback={
-          <div className="flex items-center justify-center p-8">
-            <Loader2 className="h-8 w-8 animate-spin" />
-            <span className="ml-2">Loading migration test dashboard...</span>
-          </div>
-        }
-      >
+export default function MigrationTestPage() {
+  return (
+    <div className="min-h-screen bg-background">
+      <Suspense fallback={<LoadingSkeleton />}>
         <MigrationTestComponent />
       </Suspense>
     </div>
