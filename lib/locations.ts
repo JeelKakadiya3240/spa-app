@@ -19,6 +19,11 @@ export interface Location {
 export interface LocationWithStats extends Location {
   user_count: number
   treatment_count: number
+  active_staff: number
+  active_treatments: number
+  active_addons: number
+  total_staff: number
+  total_treatments: number
 }
 
 export interface UserLocationAssignment {
@@ -757,7 +762,7 @@ export async function getLocationAddons(locationId: string): Promise<{
   }
 }
 
-// Get location statistics
+// Get location statistics for a specific location
 export async function getLocationStats(locationId: string): Promise<{
   totalTreatments: number
   activeTreatments: number
@@ -787,6 +792,107 @@ export async function getLocationStats(locationId: string): Promise<{
     return stats
   } catch (error) {
     console.error("❌ [DEBUG] Error in getLocationStats:", error)
+    throw error
+  }
+}
+
+// Get comprehensive stats for all locations (for dashboard)
+export async function getAllLocationStats(): Promise<LocationWithStats[]> {
+  try {
+    console.log("🔍 [DEBUG] getAllLocationStats called")
+
+    // Get all locations
+    const { data: locations, error: locationsError } = await supabase
+      .from("locations")
+      .select("*")
+      .eq("is_active", true)
+      .order("name")
+
+    if (locationsError) {
+      console.error("❌ [DEBUG] Error fetching locations:", locationsError)
+      throw new Error(locationsError.message)
+    }
+
+    const locationStats: LocationWithStats[] = []
+
+    for (const location of locations || []) {
+      try {
+        // Get staff count for this location
+        const { data: staffData, error: staffError } = await supabase
+          .from("user_profiles")
+          .select("id, is_active")
+          .contains("location_ids", [location.id])
+
+        const totalStaff = staffData?.length || 0
+        const activeStaff = staffData?.filter((s) => s.is_active).length || 0
+
+        // Get treatment count for this location
+        const { data: treatmentData, error: treatmentError } = await supabase
+          .from("location_treatments")
+          .select("id, is_available, is_active")
+          .eq("location_id", location.id)
+
+        const totalTreatments = treatmentData?.length || 0
+        const activeTreatments = treatmentData?.filter((t) => t.is_available && t.is_active).length || 0
+
+        // Get addon count through treatments
+        const { data: addonData, error: addonError } = await supabase
+          .from("location_treatments")
+          .select(`
+            treatments (
+              treatment_addons (
+                addons (id, is_active)
+              )
+            )
+          `)
+          .eq("location_id", location.id)
+          .eq("is_available", true)
+          .eq("is_active", true)
+
+        let totalAddons = 0
+        let activeAddons = 0
+
+        addonData?.forEach((lt) => {
+          lt.treatments?.treatment_addons?.forEach((ta: any) => {
+            if (ta.addons) {
+              totalAddons++
+              if (ta.addons.is_active) {
+                activeAddons++
+              }
+            }
+          })
+        })
+
+        locationStats.push({
+          ...location,
+          user_count: totalStaff,
+          treatment_count: totalTreatments,
+          active_staff: activeStaff,
+          active_treatments: activeTreatments,
+          active_addons: activeAddons,
+          total_staff: totalStaff,
+          total_treatments: totalTreatments,
+        })
+      } catch (locationError) {
+        console.error(`❌ [DEBUG] Error processing location ${location.id}:`, locationError)
+        // Add location with zero stats if there's an error
+        locationStats.push({
+          ...location,
+          user_count: 0,
+          treatment_count: 0,
+          active_staff: 0,
+          active_treatments: 0,
+          active_addons: 0,
+          total_staff: 0,
+          total_treatments: 0,
+        })
+      }
+    }
+
+    console.log("✅ [DEBUG] All location stats:", locationStats.length)
+    return locationStats
+  } catch (error) {
+    console.error("❌ [DEBUG] Error in getAllLocationStats:", error)
     throw error
   }
 }

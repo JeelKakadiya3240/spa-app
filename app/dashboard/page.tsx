@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Loader2, Users, MapPin, Calendar, TrendingUp, Settings, LogOut } from "lucide-react"
 import { getCurrentUserWithProfile, signOutUser } from "@/lib/user"
-import { getLocationStats } from "@/lib/locations"
+import { getAllLocationStats, type LocationWithStats } from "@/lib/locations"
 import { DashboardLayout } from "@/components/dashboard-layout"
 
 interface DashboardStats {
@@ -25,7 +25,7 @@ export default function DashboardPage() {
     totalAppointments: 0,
     monthlyRevenue: 0,
   })
-  const [locationStats, setLocationStats] = useState<any[]>([])
+  const [locationStats, setLocationStats] = useState<LocationWithStats[]>([])
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -46,16 +46,16 @@ export default function DashboardPage() {
         setUser(userResult.user)
         console.log("✅ [DEBUG] User loaded:", userResult.user.email)
 
-        // Load location stats
-        const locationStatsData = await getLocationStats()
+        // Load location stats using the correct function
+        const locationStatsData = await getAllLocationStats()
         setLocationStats(locationStatsData)
 
         // Calculate dashboard stats
         const dashboardStats: DashboardStats = {
-          totalUsers: 0, // Would be calculated from actual data
+          totalUsers: locationStatsData.reduce((sum, loc) => sum + loc.total_staff, 0),
           totalLocations: locationStatsData.length,
-          totalAppointments: 0, // Would be calculated from actual data
-          monthlyRevenue: 0, // Would be calculated from actual data
+          totalAppointments: 0, // Would be calculated from actual appointment data
+          monthlyRevenue: 0, // Would be calculated from actual revenue data
         }
 
         setStats(dashboardStats)
@@ -128,12 +128,12 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Users</CardTitle>
+              <CardTitle className="text-sm font-medium">Total Staff</CardTitle>
               <Users className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{stats.totalUsers}</div>
-              <p className="text-xs text-muted-foreground">Active system users</p>
+              <p className="text-xs text-muted-foreground">Across all locations</p>
             </CardContent>
           </Card>
 
@@ -185,6 +185,9 @@ export default function DashboardPage() {
                     <div>
                       <h3 className="font-semibold">{location.name}</h3>
                       <p className="text-sm text-gray-600">
+                        {location.city}, {location.state}
+                      </p>
+                      <p className="text-sm text-gray-500">
                         {location.active_staff} active staff • {location.active_treatments} treatments •{" "}
                         {location.active_addons} add-ons
                       </p>
@@ -208,15 +211,27 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
+              <Button
+                variant="outline"
+                className="h-20 flex flex-col items-center justify-center bg-transparent"
+                onClick={() => (window.location.href = "/users")}
+              >
                 <Users className="h-6 w-6 mb-2" />
                 Manage Users
               </Button>
-              <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
+              <Button
+                variant="outline"
+                className="h-20 flex flex-col items-center justify-center bg-transparent"
+                onClick={() => (window.location.href = "/locations")}
+              >
                 <MapPin className="h-6 w-6 mb-2" />
                 Manage Locations
               </Button>
-              <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
+              <Button
+                variant="outline"
+                className="h-20 flex flex-col items-center justify-center bg-transparent"
+                onClick={() => (window.location.href = "/settings")}
+              >
                 <Settings className="h-6 w-6 mb-2" />
                 System Settings
               </Button>
