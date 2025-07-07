@@ -28,13 +28,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { toast } from "@/hooks/use-toast"
+import { DashboardLayout } from "@/components/dashboard-layout"
 import { Users, Plus, Search, Edit, Trash2, UserCheck, UserX, Shield, MapPin, AlertCircle, Loader2 } from "lucide-react"
 import { getAllUsers, deleteUser, type UserProfile } from "@/lib/user"
 import { getAllLocations, type Location } from "@/lib/locations"
 import { CreateUserForm } from "@/components/create-user-form"
 import { EditUserForm } from "@/components/edit-user-form"
-import { UserActivityDialog } from "@/components/user-activity-dialog"
-import { UserLocationStatsDialog } from "@/components/user-location-stats-dialog"
 
 export default function UsersPage() {
   const [users, setUsers] = useState<UserProfile[]>([])
@@ -57,20 +57,35 @@ export default function UsersPage() {
       setLoading(true)
       setError(null)
 
+      console.log("🔍 Loading users and locations...")
+
+      // Load users and locations in parallel
       const [usersResult, locationsResult] = await Promise.all([getAllUsers(), getAllLocations()])
 
+      console.log("📡 Users result:", usersResult)
+      console.log("📡 Locations result:", locationsResult)
+
+      // Handle users
       if (usersResult.success && usersResult.users) {
         setUsers(usersResult.users)
+        console.log("✅ Loaded users:", usersResult.users.length)
       } else {
+        console.error("❌ Failed to load users:", usersResult.error)
         setError(usersResult.error || "Failed to load users")
+        setUsers([])
       }
 
+      // Handle locations
       if (locationsResult.success && locationsResult.locations) {
         setLocations(locationsResult.locations)
+        console.log("✅ Loaded locations:", locationsResult.locations.length)
+      } else {
+        console.error("❌ Failed to load locations:", locationsResult.error)
+        setLocations([])
       }
-    } catch (error) {
-      console.error("Error loading data:", error)
-      setError("Failed to load data")
+    } catch (err) {
+      console.error("❌ Error loading data:", err)
+      setError(err instanceof Error ? err.message : "Failed to load data")
     } finally {
       setLoading(false)
     }
@@ -82,27 +97,47 @@ export default function UsersPage() {
       const result = await deleteUser(userId)
 
       if (result.success) {
-        setUsers((prev) => prev.filter((user) => user.id !== userId))
+        setUsers((prev) => prev.map((user) => (user.id === userId ? { ...user, is_active: false } : user)))
+        toast({
+          title: "User Deactivated",
+          description: "User has been successfully deactivated",
+        })
       } else {
-        setError(result.error || "Failed to delete user")
+        toast({
+          title: "Error",
+          description: result.error || "Failed to deactivate user",
+          variant: "destructive",
+        })
       }
     } catch (error) {
-      console.error("Error deleting user:", error)
-      setError("Failed to delete user")
+      console.error("Error deactivating user:", error)
+      toast({
+        title: "Error",
+        description: "Failed to deactivate user",
+        variant: "destructive",
+      })
     } finally {
       setDeletingUserId(null)
     }
   }
 
   const handleUserCreated = (newUser: UserProfile) => {
-    setUsers((prev) => [...prev, newUser])
+    setUsers((prev) => [newUser, ...prev])
     setShowCreateDialog(false)
+    toast({
+      title: "User Created",
+      description: "User has been successfully created",
+    })
   }
 
   const handleUserUpdated = (updatedUser: UserProfile) => {
     setUsers((prev) => prev.map((user) => (user.id === updatedUser.id ? updatedUser : user)))
     setShowEditDialog(false)
     setSelectedUser(null)
+    toast({
+      title: "User Updated",
+      description: "User has been successfully updated",
+    })
   }
 
   const filteredUsers = users.filter((user) => {
@@ -111,6 +146,7 @@ export default function UsersPage() {
       user.email.toLowerCase().includes(searchLower) ||
       (user.first_name && user.first_name.toLowerCase().includes(searchLower)) ||
       (user.last_name && user.last_name.toLowerCase().includes(searchLower)) ||
+      (user.full_name && user.full_name.toLowerCase().includes(searchLower)) ||
       user.role.toLowerCase().includes(searchLower)
     )
   })
@@ -149,9 +185,19 @@ export default function UsersPage() {
     return userLocations.map((loc) => loc.name).join(", ")
   }
 
+  const getUserDisplayName = (user: UserProfile) => {
+    if (user.first_name && user.last_name) {
+      return `${user.first_name} ${user.last_name}`
+    }
+    if (user.full_name) {
+      return user.full_name
+    }
+    return user.email
+  }
+
   if (loading) {
     return (
-      <div className="container mx-auto py-8">
+      <DashboardLayout>
         <div className="space-y-6">
           <div className="flex items-center justify-between">
             <Skeleton className="h-8 w-48" />
@@ -177,12 +223,12 @@ export default function UsersPage() {
             </CardContent>
           </Card>
         </div>
-      </div>
+      </DashboardLayout>
     )
   }
 
   return (
-    <div className="container mx-auto py-8">
+    <DashboardLayout>
       <div className="space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -223,9 +269,54 @@ export default function UsersPage() {
         {error && (
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>
+              {error}
+              <Button variant="outline" size="sm" onClick={loadData} className="ml-4 bg-transparent">
+                Try Again
+              </Button>
+            </AlertDescription>
           </Alert>
         )}
+
+        {/* Stats Cards */}
+        <div className="grid gap-4 md:grid-cols-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Total Users</CardTitle>
+              <Users className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{users.length}</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Active Users</CardTitle>
+              <UserCheck className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{users.filter((u) => u.is_active).length}</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Admins</CardTitle>
+              <Shield className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{users.filter((u) => u.role === "admin").length}</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Locations</CardTitle>
+              <MapPin className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{locations.length}</div>
+            </CardContent>
+          </Card>
+        </div>
 
         {/* Search */}
         <div className="flex items-center space-x-2">
@@ -276,11 +367,7 @@ export default function UsersPage() {
                               <AvatarFallback>{getUserInitials(user)}</AvatarFallback>
                             </Avatar>
                             <div>
-                              <div className="font-medium">
-                                {user.first_name && user.last_name
-                                  ? `${user.first_name} ${user.last_name}`
-                                  : user.email}
-                              </div>
+                              <div className="font-medium">{getUserDisplayName(user)}</div>
                               <div className="text-sm text-muted-foreground">{user.email}</div>
                             </div>
                           </div>
@@ -314,9 +401,6 @@ export default function UsersPage() {
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end space-x-2">
-                            <UserActivityDialog userId={user.id} />
-                            <UserLocationStatsDialog user={user} />
-
                             <Button
                               variant="outline"
                               size="sm"
@@ -330,15 +414,16 @@ export default function UsersPage() {
 
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
-                                <Button variant="outline" size="sm">
+                                <Button variant="outline" size="sm" disabled={!user.is_active}>
                                   <Trash2 className="h-4 w-4" />
                                 </Button>
                               </AlertDialogTrigger>
                               <AlertDialogContent>
                                 <AlertDialogHeader>
-                                  <AlertDialogTitle>Delete User</AlertDialogTitle>
+                                  <AlertDialogTitle>Deactivate User</AlertDialogTitle>
                                   <AlertDialogDescription>
-                                    Are you sure you want to delete this user? This action cannot be undone.
+                                    Are you sure you want to deactivate this user? They will no longer be able to access
+                                    the system.
                                   </AlertDialogDescription>
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
@@ -351,10 +436,10 @@ export default function UsersPage() {
                                     {deletingUserId === user.id ? (
                                       <>
                                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                        Deleting...
+                                        Deactivating...
                                       </>
                                     ) : (
-                                      "Delete"
+                                      "Deactivate"
                                     )}
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -391,6 +476,6 @@ export default function UsersPage() {
           </DialogContent>
         </Dialog>
       </div>
-    </div>
+    </DashboardLayout>
   )
 }
