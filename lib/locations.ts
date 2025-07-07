@@ -633,8 +633,14 @@ export async function getAvailableTreatments(locationId?: string): Promise<Treat
 
       const existingIds = existingTreatments?.map((lt) => lt.treatment_id) || []
 
+      // Replace this problematic section:
+      // if (existingIds.length > 0) {
+      //   query = query.not("id", "in", `(${existingIds.map((id) => `'${id}'`).join(",")})`)
+      // }
+
+      // With this corrected version:
       if (existingIds.length > 0) {
-        query = query.not("id", "in", `(${existingIds.map((id) => `'${id}'`).join(",")})`)
+        query = query.not("id", "in", existingIds)
       }
     }
 
