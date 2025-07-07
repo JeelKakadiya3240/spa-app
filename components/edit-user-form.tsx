@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -14,17 +14,19 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { updateUser, type UserProfile, type UpdateUserData } from "@/lib/user"
-import { getAllLocations, type Location } from "@/lib/locations"
+import type { Location } from "@/lib/locations"
 import { User, MapPin, Shield, AlertCircle, Eye, EyeOff } from "lucide-react"
 import { toast } from "sonner"
 
 interface EditUserFormProps {
   user: UserProfile
-  onSuccess: () => void
+  locations: Location[]
+  onSuccess: (user: UserProfile) => void
   onCancel: () => void
 }
 
-export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
+export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserFormProps) {
+  // Remove the locations state and loading since it's passed as prop
   const [formData, setFormData] = useState({
     first_name: user.first_name || "",
     last_name: user.last_name || "",
@@ -35,25 +37,11 @@ export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
     current_location_id: user.current_location_id || "",
   })
 
-  const [locations, setLocations] = useState<Location[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [showDebug, setShowDebug] = useState(false)
 
-  // Load locations
-  useEffect(() => {
-    async function loadLocations() {
-      console.log("🔍 [DEBUG] Loading locations for edit form")
-      const result = await getAllLocations()
-      if (result.success && result.locations) {
-        setLocations(result.locations)
-        console.log("✅ [DEBUG] Locations loaded:", result.locations.length)
-      } else {
-        console.error("❌ [DEBUG] Failed to load locations:", result.error)
-      }
-    }
-    loadLocations()
-  }, [])
+  // Remove the useEffect for loading locations since they're passed as props
 
   // Get assigned locations for display
   const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id))
@@ -84,10 +72,10 @@ export function EditUserForm({ user, onSuccess, onCancel }: EditUserFormProps) {
 
       console.log("📡 [DEBUG] Update result:", result)
 
-      if (result.success) {
+      if (result.success && result.user) {
         console.log("✅ [DEBUG] User updated successfully")
         toast.success("User updated successfully")
-        onSuccess()
+        onSuccess(result.user)
       } else {
         console.error("❌ [DEBUG] Update failed:", result.error)
         setError(result.error || "Failed to update user")

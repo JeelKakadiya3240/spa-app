@@ -51,6 +51,28 @@ export interface ApiResponse<T> {
   error?: string
 }
 
+// Create user data interface
+export interface CreateUserData {
+  email: string
+  password: string
+  first_name: string
+  last_name: string
+  role: UserRole
+  location_ids: string[]
+  current_location_id: string | null
+}
+
+// Update user data interface
+export interface UpdateUserData {
+  first_name?: string
+  last_name?: string
+  role?: UserRole
+  view_all_locations?: boolean
+  is_active?: boolean
+  location_ids?: string[]
+  current_location_id?: string | null
+}
+
 // Get current user with profile and location context
 export async function getCurrentUserWithProfile(): Promise<{
   success: boolean
@@ -358,39 +380,52 @@ export async function getAllLocations(): Promise<{ success: boolean; locations?:
   }
 }
 
-// Create a new user
-export async function createUser(userData: {
-  email: string
-  full_name: string
-  role: string
-  view_all_locations?: boolean
-  location_ids?: string[]
-}): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+// Update createUser function signature
+export async function createUser(userData: CreateUserData): Promise<{
+  success: boolean
+  profile?: UserProfile
+  error?: string
+}> {
   try {
     const supabase = createClient()
-    // First create the user profile
-    const { data: user, error: userError } = await supabase
+
+    // Create auth user first
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email: userData.email,
+      password: userData.password,
+      email_confirm: true,
+    })
+
+    if (authError) throw authError
+    if (!authData.user) throw new Error("No user created")
+
+    // Create user profile
+    const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .insert({
+        id: authData.user.id,
         email: userData.email,
-        full_name: userData.full_name,
+        first_name: userData.first_name,
+        last_name: userData.last_name,
+        full_name: `${userData.first_name} ${userData.last_name}`,
         role: userData.role,
-        view_all_locations: userData.view_all_locations || false,
+        view_all_locations: userData.role === "admin",
+        current_location_id: userData.current_location_id,
         is_active: true,
       })
       .select()
       .single()
 
-    if (userError) throw userError
+    if (profileError) throw profileError
 
-    // If location_ids are provided and user doesn't have view_all_locations, assign them
-    if (userData.location_ids && userData.location_ids.length > 0 && !userData.view_all_locations) {
+    // Assign locations if not admin
+    if (userData.role !== "admin" && userData.location_ids.length > 0) {
       for (const locationId of userData.location_ids) {
-        await assignUserToLocation(user.id, locationId)
+        await assignUserToLocation(authData.user.id, locationId)
       }
     }
 
-    return { success: true, user }
+    return { success: true, profile }
   } catch (error) {
     console.error("Error creating user:", error)
     return {
@@ -400,31 +435,33 @@ export async function createUser(userData: {
   }
 }
 
-// Update user
+// Update updateUser function signature
 export async function updateUser(
   userId: string,
-  userData: {
-    full_name?: string
-    role?: string
-    view_all_locations?: boolean
-    is_active?: boolean
-    location_ids?: string[]
-    current_location_id?: string
-  },
+  userData: UpdateUserData,
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
   try {
     const supabase = createClient()
+
+    // Build update object
+    const updateData: any = {
+      updated_at: new Date().toISOString(),
+    }
+
+    if (userData.first_name !== undefined) updateData.first_name = userData.first_name
+    if (userData.last_name !== undefined) updateData.last_name = userData.last_name
+    if (userData.first_name !== undefined || userData.last_name !== undefined) {
+      updateData.full_name = `${userData.first_name || ""} ${userData.last_name || ""}`.trim()
+    }
+    if (userData.role !== undefined) updateData.role = userData.role
+    if (userData.view_all_locations !== undefined) updateData.view_all_locations = userData.view_all_locations
+    if (userData.is_active !== undefined) updateData.is_active = userData.is_active
+    if (userData.current_location_id !== undefined) updateData.current_location_id = userData.current_location_id
+
     // Update user profile
     const { data: user, error: userError } = await supabase
       .from("user_profiles")
-      .update({
-        full_name: userData.full_name,
-        role: userData.role,
-        view_all_locations: userData.view_all_locations,
-        is_active: userData.is_active,
-        updated_at: new Date().toISOString(),
-        current_location_id: userData.current_location_id,
-      })
+      .update(updateData)
       .eq("id", userId)
       .select()
       .single()

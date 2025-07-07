@@ -36,6 +36,14 @@ import { getAllLocations, type Location } from "@/lib/locations"
 import { CreateUserForm } from "@/components/create-user-form"
 import { EditUserForm } from "@/components/edit-user-form"
 
+// Update the EditUserForm component props interface
+interface EditUserFormProps {
+  user: UserProfile
+  locations: Location[]
+  onSuccess: (user: UserProfile) => void
+  onCancel: () => void
+}
+
 export default function UsersPage() {
   const [users, setUsers] = useState<UserProfile[]>([])
   const [locations, setLocations] = useState<Location[]>([])
@@ -466,6 +474,7 @@ export default function UsersPage() {
             {selectedUser && (
               <EditUserForm
                 user={selectedUser}
+                locations={locations}
                 onSuccess={handleUserUpdated}
                 onCancel={() => {
                   setShowEditDialog(false)
