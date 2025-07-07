@@ -14,19 +14,44 @@ import { toast } from "@/hooks/use-toast"
 import { MapPin, Phone, Mail, Users, Activity, DollarSign, Clock, Plus, Minus, Save, Edit2, X } from "lucide-react"
 import {
   type Location,
-  type LocationTreatment,
-  type Treatment,
   type UserProfile,
   updateLocation,
   getLocationTreatments,
   getAvailableTreatments,
   updateLocationTreatments,
-  getLocationStats,
   getLocationStaff,
   getUnassignedUsers,
   assignUserToLocation,
   removeUserFromLocation,
 } from "@/lib/locations"
+
+interface Treatment {
+  id: string
+  name: string
+  description: string | null
+  duration: number
+  base_price: number
+  treatment_categories: string | null
+  is_active: boolean
+  category?: {
+    id: string
+    name: string
+    color: string
+    icon: string | null
+  }
+}
+
+interface LocationTreatment {
+  id: string
+  location_id: string
+  treatment_id: string
+  is_available: boolean
+  is_active: boolean
+  price_adjustment: number
+  price: number | null
+  duration_minutes: number | null
+  treatments?: Treatment
+}
 
 interface LocationManagementDialogProps {
   location: Location | null
@@ -49,6 +74,7 @@ export function LocationManagementDialog({
   const [locationStats, setLocationStats] = useState({
     totalTreatments: 0,
     activeTreatments: 0,
+    availableTreatments: 0,
     inactiveTreatments: 0,
   })
   const [locationStaff, setLocationStaff] = useState<UserProfile[]>([])
@@ -66,12 +92,14 @@ export function LocationManagementDialog({
     timezone: "",
   })
 
-  // Treatment states
+  // Treatment states - using your existing table structure
   const [treatmentUpdates, setTreatmentUpdates] = useState<
     Record<
       string,
       {
+        is_available: boolean
         is_active: boolean
+        price_adjustment: number
         price: number | null
         duration_minutes: number | null
       }
@@ -101,29 +129,54 @@ export function LocationManagementDialog({
     setLoading(true)
     try {
       // Load all data in parallel
-      const [treatments, available, stats, staff, unassigned] = await Promise.all([
+      const [treatments, available, staff, unassigned] = await Promise.all([
         getLocationTreatments(location.id),
         getAvailableTreatments(),
-        getLocationStats(location.id),
         getLocationStaff(location.id),
         getUnassignedUsers(),
       ])
 
       setLocationTreatments(treatments)
       setAvailableTreatments(available)
-      setLocationStats(stats)
       setLocationStaff(staff)
       setUnassignedUsers(unassigned)
 
-      // Initialize treatment updates
+      // Calculate stats
+      const stats = {
+        totalTreatments: treatments.length,
+        availableTreatments: treatments.filter((t) => t.is_available).length,
+        activeTreatments: treatments.filter((t) => t.is_available && t.is_active).length,
+        inactiveTreatments: treatments.filter((t) => !t.is_available || !t.is_active).length,
+      }
+      setLocationStats(stats)
+
+      // Initialize treatment updates with existing data
       const updates: Record<string, any> = {}
+
+      // First, add all existing location treatments
       treatments.forEach((lt) => {
         updates[lt.treatment_id] = {
+          is_available: lt.is_available,
           is_active: lt.is_active,
+          price_adjustment: lt.price_adjustment || 0,
           price: lt.price,
           duration_minutes: lt.duration_minutes,
         }
       })
+
+      // Then add treatments that aren't configured yet with defaults
+      available.forEach((treatment) => {
+        if (!updates[treatment.id]) {
+          updates[treatment.id] = {
+            is_available: false,
+            is_active: false,
+            price_adjustment: 0,
+            price: null, // Will use base price + adjustment
+            duration_minutes: null, // Will use base duration
+          }
+        }
+      })
+
       setTreatmentUpdates(updates)
     } catch (error) {
       console.error("Error loading location data:", error)
@@ -143,7 +196,7 @@ export function LocationManagementDialog({
     setLoading(true)
     try {
       const result = await updateLocation(location.id, formData)
-      if (result.success) {
+      if (result.success && result.location) {
         setLocationData(result.location)
         setEditingOverview(false)
         onLocationUpdated?.()
@@ -152,7 +205,7 @@ export function LocationManagementDialog({
           description: "Location updated successfully",
         })
       } else {
-        throw new Error(result.error)
+        throw new Error(result.error || "Failed to update location")
       }
     } catch (error) {
       console.error("Error updating location:", error)
@@ -166,34 +219,78 @@ export function LocationManagementDialog({
     }
   }
 
-  const handleTreatmentToggle = (treatmentId: string, isActive: boolean) => {
+  const handleTreatmentToggle = (treatmentId: string, field: "is_available" | "is_active", value: boolean) => {
+    setTreatmentUpdates((prev) => {
+      const current = prev[treatmentId] || {
+        is_available: false,
+        is_active: false,
+        price_adjustment: 0,
+        price: null,
+        duration_minutes: null,
+      }
+
+      // If setting is_active to true, also set is_available to true
+      if (field === "is_active" && value === true && !current.is_available) {
+        return {
+          ...prev,
+          [treatmentId]: {
+            ...current,
+            is_available: true,
+            is_active: true,
+          },
+        }
+      }
+
+      // If setting is_available to false, also set is_active to false
+      if (field === "is_available" && value === false) {
+        return {
+          ...prev,
+          [treatmentId]: {
+            ...current,
+            is_available: false,
+            is_active: false,
+          },
+        }
+      }
+
+      return {
+        ...prev,
+        [treatmentId]: {
+          ...current,
+          [field]: value,
+        },
+      }
+    })
+  }
+
+  const handlePriceChange = (treatmentId: string, price: string) => {
+    const numericPrice = price === "" ? null : Number.parseFloat(price)
     setTreatmentUpdates((prev) => ({
       ...prev,
       [treatmentId]: {
         ...prev[treatmentId],
-        is_active: isActive,
+        price: numericPrice,
       },
     }))
   }
 
-  const handleTreatmentPriceChange = (treatmentId: string, price: string) => {
-    const numPrice = price === "" ? null : Number.parseFloat(price)
+  const handlePriceAdjustmentChange = (treatmentId: string, adjustment: number) => {
     setTreatmentUpdates((prev) => ({
       ...prev,
       [treatmentId]: {
         ...prev[treatmentId],
-        price: numPrice,
+        price_adjustment: adjustment,
       },
     }))
   }
 
-  const handleTreatmentDurationChange = (treatmentId: string, duration: string) => {
-    const numDuration = duration === "" ? null : Number.parseInt(duration)
+  const handleDurationChange = (treatmentId: string, duration: string) => {
+    const numericDuration = duration === "" ? null : Number.parseInt(duration)
     setTreatmentUpdates((prev) => ({
       ...prev,
       [treatmentId]: {
         ...prev[treatmentId],
-        duration_minutes: numDuration,
+        duration_minutes: numericDuration,
       },
     }))
   }
@@ -205,7 +302,9 @@ export function LocationManagementDialog({
     try {
       const updates = Object.entries(treatmentUpdates).map(([treatmentId, data]) => ({
         treatment_id: treatmentId,
+        is_available: data.is_available,
         is_active: data.is_active,
+        price_adjustment: data.price_adjustment,
         price: data.price,
         duration_minutes: data.duration_minutes,
       }))
@@ -218,7 +317,7 @@ export function LocationManagementDialog({
           description: "Treatments updated successfully",
         })
       } else {
-        throw new Error(result.error)
+        throw new Error(result.error || "Failed to update treatments")
       }
     } catch (error) {
       console.error("Error updating treatments:", error)
@@ -245,7 +344,7 @@ export function LocationManagementDialog({
           description: "User assigned successfully",
         })
       } else {
-        throw new Error(result.error)
+        throw new Error(result.error || "Failed to assign user")
       }
     } catch (error) {
       console.error("Error assigning user:", error)
@@ -272,7 +371,7 @@ export function LocationManagementDialog({
           description: "User removed successfully",
         })
       } else {
-        throw new Error(result.error)
+        throw new Error(result.error || "Failed to remove user")
       }
     } catch (error) {
       console.error("Error removing user:", error)
@@ -286,11 +385,29 @@ export function LocationManagementDialog({
     }
   }
 
+  const calculateFinalPrice = (treatment: Treatment, updates: any) => {
+    // If custom price is set, use it
+    if (updates.price !== null && updates.price !== undefined) {
+      return updates.price
+    }
+    // Otherwise use base price + adjustment
+    return treatment.base_price + (updates.price_adjustment || 0)
+  }
+
+  const getFinalDuration = (treatment: Treatment, updates: any) => {
+    // If custom duration is set, use it
+    if (updates.duration_minutes !== null && updates.duration_minutes !== undefined) {
+      return updates.duration_minutes
+    }
+    // Otherwise use base duration
+    return treatment.duration
+  }
+
   if (!location) return null
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
+      <DialogContent className="max-w-6xl max-h-[90vh] overflow-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MapPin className="h-5 w-5" />
@@ -303,7 +420,8 @@ export function LocationManagementDialog({
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="staff">Staff ({locationStaff.length})</TabsTrigger>
             <TabsTrigger value="treatments">
-              Treatments ({locationStats.activeTreatments}/{locationStats.totalTreatments})
+              Treatments ({locationStats.activeTreatments}/{locationStats.availableTreatments}/
+              {locationStats.totalTreatments})
             </TabsTrigger>
           </TabsList>
 
@@ -312,7 +430,7 @@ export function LocationManagementDialog({
               <ScrollArea className="h-[500px] pr-4">
                 <div className="space-y-6">
                   {/* Stats Cards */}
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-4 gap-4">
                     <Card>
                       <CardContent className="p-4">
                         <div className="flex items-center gap-2">
@@ -329,7 +447,7 @@ export function LocationManagementDialog({
                         <div className="flex items-center gap-2">
                           <Activity className="h-4 w-4 text-green-500" />
                           <div>
-                            <p className="text-sm font-medium">Active Treatments</p>
+                            <p className="text-sm font-medium">Active</p>
                             <p className="text-2xl font-bold">{locationStats.activeTreatments}</p>
                           </div>
                         </div>
@@ -338,9 +456,20 @@ export function LocationManagementDialog({
                     <Card>
                       <CardContent className="p-4">
                         <div className="flex items-center gap-2">
-                          <DollarSign className="h-4 w-4 text-yellow-500" />
+                          <DollarSign className="h-4 w-4 text-blue-500" />
                           <div>
-                            <p className="text-sm font-medium">Total Treatments</p>
+                            <p className="text-sm font-medium">Available</p>
+                            <p className="text-2xl font-bold">{locationStats.availableTreatments}</p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-4">
+                        <div className="flex items-center gap-2">
+                          <Clock className="h-4 w-4 text-gray-500" />
+                          <div>
+                            <p className="text-sm font-medium">Total</p>
                             <p className="text-2xl font-bold">{locationStats.totalTreatments}</p>
                           </div>
                         </div>
@@ -548,8 +677,22 @@ export function LocationManagementDialog({
                     <div>
                       <h3 className="text-lg font-semibold">Treatment Configuration</h3>
                       <p className="text-sm text-muted-foreground">
-                        Enable/disable treatments and set custom pricing for this location
+                        Configure treatments for this location with custom pricing and duration
                       </p>
+                      <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-1">
+                          <div className="w-3 h-3 bg-green-100 border border-green-300 rounded"></div>
+                          <span>Active & Available</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <div className="w-3 h-3 bg-blue-100 border border-blue-300 rounded"></div>
+                          <span>Available Only</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <div className="w-3 h-3 bg-gray-100 border border-gray-300 rounded"></div>
+                          <span>Not Available</span>
+                        </div>
+                      </div>
                     </div>
                     <Button onClick={handleSaveTreatments} disabled={loading}>
                       <Save className="h-4 w-4 mr-2" />
@@ -559,64 +702,176 @@ export function LocationManagementDialog({
 
                   <div className="space-y-3">
                     {availableTreatments.map((treatment) => {
-                      const locationTreatment = locationTreatments.find((lt) => lt.treatment_id === treatment.id)
                       const updates = treatmentUpdates[treatment.id] || {
-                        is_active: locationTreatment?.is_active || false,
-                        price: locationTreatment?.price || treatment.base_price,
-                        duration_minutes: locationTreatment?.duration_minutes || treatment.duration,
+                        is_available: false,
+                        is_active: false,
+                        price_adjustment: 0,
+                        price: null,
+                        duration_minutes: null,
+                      }
+
+                      const finalPrice = calculateFinalPrice(treatment, updates)
+                      const finalDuration = getFinalDuration(treatment, updates)
+
+                      // Determine card styling based on status
+                      let cardClassName = "border"
+                      if (updates.is_available && updates.is_active) {
+                        cardClassName = "border-green-200 bg-green-50"
+                      } else if (updates.is_available) {
+                        cardClassName = "border-blue-200 bg-blue-50"
                       }
 
                       return (
-                        <Card key={treatment.id}>
+                        <Card key={treatment.id} className={cardClassName}>
                           <CardContent className="p-4">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-3">
-                                <Switch
-                                  checked={updates.is_active}
-                                  onCheckedChange={(checked) => handleTreatmentToggle(treatment.id, checked)}
-                                />
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <p className="font-medium">{treatment.name}</p>
-                                    {treatment.category && (
-                                      <Badge
-                                        variant="secondary"
-                                        style={{ backgroundColor: treatment.category.color + "20" }}
-                                      >
-                                        {treatment.category.name}
-                                      </Badge>
-                                    )}
+                            <div className="space-y-4">
+                              {/* Header with treatment info and status */}
+                              <div className="flex items-start justify-between">
+                                <div className="flex items-start gap-3">
+                                  <div className="flex flex-col gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <Switch
+                                        checked={updates.is_available}
+                                        onCheckedChange={(checked) =>
+                                          handleTreatmentToggle(treatment.id, "is_available", checked)
+                                        }
+                                      />
+                                      <span className="text-sm font-medium">Available</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <Switch
+                                        checked={updates.is_active}
+                                        onCheckedChange={(checked) =>
+                                          handleTreatmentToggle(treatment.id, "is_active", checked)
+                                        }
+                                        disabled={!updates.is_available}
+                                      />
+                                      <span className="text-sm font-medium">Active</span>
+                                    </div>
                                   </div>
-                                  {treatment.description && (
-                                    <p className="text-sm text-muted-foreground">{treatment.description}</p>
-                                  )}
+                                  <div className="flex-1">
+                                    <div className="flex items-center gap-2">
+                                      <p className="font-medium">{treatment.name}</p>
+                                      {treatment.category && (
+                                        <Badge
+                                          variant="secondary"
+                                          style={{ backgroundColor: treatment.category.color + "20" }}
+                                        >
+                                          {treatment.category.name}
+                                        </Badge>
+                                      )}
+                                      {!updates.is_available && (
+                                        <Badge variant="outline" className="text-gray-500">
+                                          Not Available
+                                        </Badge>
+                                      )}
+                                      {updates.is_available && !updates.is_active && (
+                                        <Badge variant="outline" className="text-blue-600">
+                                          Available Only
+                                        </Badge>
+                                      )}
+                                      {updates.is_available && updates.is_active && (
+                                        <Badge variant="default" className="bg-green-600">
+                                          Active
+                                        </Badge>
+                                      )}
+                                    </div>
+                                    {treatment.description && (
+                                      <p className="text-sm text-muted-foreground mt-1">{treatment.description}</p>
+                                    )}
+                                    <div className="flex items-center gap-4 text-sm text-muted-foreground mt-2">
+                                      <span className="flex items-center gap-1">
+                                        <DollarSign className="h-3 w-3" />
+                                        Base: ${treatment.base_price}
+                                      </span>
+                                      <span className="flex items-center gap-1">
+                                        <Clock className="h-3 w-3" />
+                                        Base: {treatment.duration} min
+                                      </span>
+                                    </div>
+                                  </div>
                                 </div>
+                                {updates.is_available && (
+                                  <div className="text-right">
+                                    <div className="text-lg font-bold text-green-600">${finalPrice}</div>
+                                    <div className="text-sm text-muted-foreground">{finalDuration} min</div>
+                                    <div className="text-xs text-muted-foreground">Final Price & Duration</div>
+                                  </div>
+                                )}
                               </div>
-                              <div className="flex items-center gap-4">
-                                <div className="flex items-center gap-2">
-                                  <DollarSign className="h-4 w-4 text-muted-foreground" />
-                                  <Input
-                                    type="number"
-                                    placeholder={treatment.base_price.toString()}
-                                    value={updates.price || ""}
-                                    onChange={(e) => handleTreatmentPriceChange(treatment.id, e.target.value)}
-                                    className="w-20"
-                                    disabled={!updates.is_active}
-                                  />
+
+                              {/* Configuration options when available */}
+                              {updates.is_available && (
+                                <div className="grid grid-cols-3 gap-4 pt-4 border-t">
+                                  <div className="space-y-2">
+                                    <Label className="text-xs font-medium">Custom Price ($)</Label>
+                                    <Input
+                                      type="number"
+                                      step="0.01"
+                                      value={updates.price || ""}
+                                      onChange={(e) => handlePriceChange(treatment.id, e.target.value)}
+                                      placeholder={`Base: $${treatment.base_price}`}
+                                      className="h-8"
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                      Leave empty to use base price + adjustment
+                                    </p>
+                                  </div>
+                                  <div className="space-y-2">
+                                    <Label className="text-xs font-medium">Price Adjustment ($)</Label>
+                                    <div className="flex items-center gap-1">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                          handlePriceAdjustmentChange(treatment.id, updates.price_adjustment - 5)
+                                        }
+                                        className="h-8 w-8 p-0"
+                                      >
+                                        <Minus className="h-3 w-3" />
+                                      </Button>
+                                      <Input
+                                        type="number"
+                                        step="0.01"
+                                        value={updates.price_adjustment}
+                                        onChange={(e) =>
+                                          handlePriceAdjustmentChange(
+                                            treatment.id,
+                                            Number.parseFloat(e.target.value) || 0,
+                                          )
+                                        }
+                                        className="h-8 text-center"
+                                      />
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                          handlePriceAdjustmentChange(treatment.id, updates.price_adjustment + 5)
+                                        }
+                                        className="h-8 w-8 p-0"
+                                      >
+                                        <Plus className="h-3 w-3" />
+                                      </Button>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">
+                                      {updates.price
+                                        ? "Ignored when custom price is set"
+                                        : `= $${treatment.base_price + updates.price_adjustment}`}
+                                    </p>
+                                  </div>
+                                  <div className="space-y-2">
+                                    <Label className="text-xs font-medium">Custom Duration (min)</Label>
+                                    <Input
+                                      type="number"
+                                      value={updates.duration_minutes || ""}
+                                      onChange={(e) => handleDurationChange(treatment.id, e.target.value)}
+                                      placeholder={`Base: ${treatment.duration} min`}
+                                      className="h-8"
+                                    />
+                                    <p className="text-xs text-muted-foreground">Leave empty to use base duration</p>
+                                  </div>
                                 </div>
-                                <div className="flex items-center gap-2">
-                                  <Clock className="h-4 w-4 text-muted-foreground" />
-                                  <Input
-                                    type="number"
-                                    placeholder={treatment.duration.toString()}
-                                    value={updates.duration_minutes || ""}
-                                    onChange={(e) => handleTreatmentDurationChange(treatment.id, e.target.value)}
-                                    className="w-20"
-                                    disabled={!updates.is_active}
-                                  />
-                                  <span className="text-sm text-muted-foreground">min</span>
-                                </div>
-                              </div>
+                              )}
                             </div>
                           </CardContent>
                         </Card>

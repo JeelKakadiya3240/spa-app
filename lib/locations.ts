@@ -11,6 +11,7 @@ export interface Location {
   email?: string
   is_active: boolean
   slug: string
+  timezone?: string
   created_at: string
   updated_at?: string
 }
@@ -37,15 +38,24 @@ export interface Treatment {
   treatment_categories?: string
   is_active: boolean
   created_at: string
+  category?: {
+    id: string
+    name: string
+    color: string
+    icon: string | null
+  }
 }
 
 export interface LocationTreatment {
   id: string
   location_id: string
   treatment_id: string
-  custom_price?: number
   is_available: boolean
-  treatments: Treatment
+  is_active: boolean
+  price_adjustment: number
+  price: number | null
+  duration_minutes: number | null
+  treatments?: Treatment
 }
 
 export interface Addon {
@@ -88,6 +98,7 @@ export interface UpdateLocationData {
   phone?: string
   email?: string
   slug?: string
+  timezone?: string
   is_active?: boolean
 }
 
@@ -114,9 +125,11 @@ export interface UserProfile {
 
 export interface LocationTreatmentUpdate {
   treatment_id: string
+  is_available: boolean
   is_active: boolean
-  price?: number
-  duration_minutes?: number
+  price_adjustment?: number
+  price?: number | null
+  duration_minutes?: number | null
 }
 
 // Get all locations
@@ -353,87 +366,6 @@ export async function deleteLocation(id: string): Promise<{
   }
 }
 
-// Get locations with stats
-export async function getLocationsWithStats(): Promise<{
-  success: boolean
-  locations?: LocationWithStats[]
-  error?: string
-}> {
-  try {
-    console.log("🔍 [DEBUG] getLocationsWithStats called")
-
-    const { data, error } = await supabase
-      .from("locations")
-      .select(`
-        *,
-        user_profiles!location_ids (count),
-        location_treatments (count)
-      `)
-      .eq("is_active", true)
-      .order("name")
-
-    console.log("📡 [DEBUG] getLocationsWithStats response:", { count: data?.length, error })
-
-    if (error) {
-      console.error("❌ [DEBUG] Error fetching locations with stats:", error)
-      return { success: false, error: error.message }
-    }
-
-    const locationsWithStats: LocationWithStats[] = (data || []).map((location) => ({
-      ...location,
-      user_count: location.user_profiles?.[0]?.count || 0,
-      treatment_count: location.location_treatments?.[0]?.count || 0,
-    }))
-
-    return { success: true, locations: locationsWithStats }
-  } catch (error) {
-    console.error("❌ [DEBUG] Error in getLocationsWithStats:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
-  }
-}
-
-// Get all users with their location assignments
-export async function getAllUsersWithAssignments(): Promise<{
-  success: boolean
-  users?: any[]
-  error?: string
-}> {
-  try {
-    console.log("🔍 [DEBUG] getAllUsersWithAssignments called")
-
-    const { data, error } = await supabase
-      .from("user_profiles")
-      .select(`
-        *,
-        locations:location_ids (
-          id,
-          name,
-          city,
-          state
-        )
-      `)
-      .order("full_name")
-
-    console.log("📡 [DEBUG] getAllUsersWithAssignments response:", { count: data?.length, error })
-
-    if (error) {
-      console.error("❌ [DEBUG] Error fetching users with assignments:", error)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true, users: data || [] }
-  } catch (error) {
-    console.error("❌ [DEBUG] Error in getAllUsersWithAssignments:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
-  }
-}
-
 // Assign user to location
 export async function assignUserToLocation(
   userId: string,
@@ -537,7 +469,7 @@ export async function removeUserFromLocation(
 }
 
 // Get location staff
-export async function getLocationStaff(locationId: string): Promise<StaffMember[]> {
+export async function getLocationStaff(locationId: string): Promise<UserProfile[]> {
   try {
     console.log("🔍 [DEBUG] getLocationStaff called with:", locationId)
 
@@ -555,18 +487,7 @@ export async function getLocationStaff(locationId: string): Promise<StaffMember[
       throw new Error(error.message)
     }
 
-    // Transform to StaffMember format
-    const staff: StaffMember[] = (data || []).map((user) => ({
-      id: user.id,
-      user_id: user.id,
-      first_name: user.first_name || user.full_name?.split(" ")[0] || "",
-      last_name: user.last_name || user.full_name?.split(" ").slice(1).join(" ") || "",
-      email: user.email,
-      role: user.role || "user",
-      is_active: user.is_active,
-    }))
-
-    return staff
+    return data || []
   } catch (error) {
     console.error("❌ [DEBUG] Error in getLocationStaff:", error)
     throw error
@@ -599,129 +520,7 @@ export async function getUnassignedUsers(): Promise<UserProfile[]> {
   }
 }
 
-// Debug location staff
-export async function debugLocationStaff(locationId: string): Promise<any> {
-  try {
-    console.log("🔍 [DEBUG] debugLocationStaff called with:", locationId)
-
-    const { data, error } = await supabase
-      .from("user_profiles")
-      .select("id, email, full_name, location_ids, role, is_active")
-      .order("full_name")
-
-    console.log("📡 [DEBUG] debugLocationStaff response:", { count: data?.length, error })
-
-    if (error) {
-      console.error("❌ [DEBUG] Error in debug query:", error)
-      throw new Error(error.message)
-    }
-
-    const debug = {
-      location: { id: locationId },
-      assignments: data?.filter((user) => user.location_ids?.includes(locationId)),
-      testQuery: data,
-      altQuery: data?.filter((user) => !user.location_ids || user.location_ids.length === 0),
-    }
-
-    return debug
-  } catch (error) {
-    console.error("❌ [DEBUG] Error in debugLocationStaff:", error)
-    throw error
-  }
-}
-
-// Get available location treatments
-export async function getAvailableLocationTreatments(locationId: string): Promise<{
-  success: boolean
-  treatments?: any[]
-  error?: string
-}> {
-  try {
-    console.log("🔍 [DEBUG] getAvailableLocationTreatments called with:", locationId)
-
-    const { data, error } = await supabase
-      .from("location_treatments")
-      .select(`
-        *,
-        treatments (*)
-      `)
-      .eq("location_id", locationId)
-      .eq("is_active", true)
-      .order("treatments(name)")
-
-    console.log("📡 [DEBUG] getAvailableLocationTreatments response:", { count: data?.length, error })
-
-    if (error) {
-      console.error("❌ [DEBUG] Error fetching location treatments:", error)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true, treatments: data || [] }
-  } catch (error) {
-    console.error("❌ [DEBUG] Error in getAvailableLocationTreatments:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
-  }
-}
-
-// Get available location addons
-export async function getAvailableLocationAddons(locationId: string): Promise<{
-  success: boolean
-  addons?: any[]
-  error?: string
-}> {
-  try {
-    console.log("🔍 [DEBUG] getAvailableLocationAddons called with:", locationId)
-
-    const { data, error } = await supabase
-      .from("location_treatments")
-      .select(`
-        *,
-        treatments (
-          *,
-          treatment_addons (
-            *,
-            addons (*)
-          )
-        )
-      `)
-      .eq("location_id", locationId)
-      .eq("is_active", true)
-
-    console.log("📡 [DEBUG] getAvailableLocationAddons response:", { count: data?.length, error })
-
-    if (error) {
-      console.error("❌ [DEBUG] Error fetching location addons:", error)
-      return { success: false, error: error.message }
-    }
-
-    // Flatten addons from treatments
-    const addons: any[] = []
-    data?.forEach((locationTreatment) => {
-      locationTreatment.treatments?.treatment_addons?.forEach((treatmentAddon: any) => {
-        if (treatmentAddon.addons) {
-          addons.push({
-            ...treatmentAddon.addons,
-            treatment_id: locationTreatment.treatment_id,
-            location_price: treatmentAddon.location_price || treatmentAddon.addons.price,
-          })
-        }
-      })
-    })
-
-    return { success: true, addons }
-  } catch (error) {
-    console.error("❌ [DEBUG] Error in getAvailableLocationAddons:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
-  }
-}
-
-// Get location treatments
+// Get location treatments - using your existing table structure
 export async function getLocationTreatments(locationId: string): Promise<LocationTreatment[]> {
   try {
     console.log("🔍 [DEBUG] getLocationTreatments called with:", locationId)
@@ -730,7 +529,7 @@ export async function getLocationTreatments(locationId: string): Promise<Locatio
       .from("location_treatments")
       .select(`
         *,
-        treatment:treatments (
+        treatments (
           *,
           category:treatment_categories (*)
         )
@@ -780,7 +579,7 @@ export async function getAvailableTreatments(): Promise<Treatment[]> {
   }
 }
 
-// Update location treatments
+// Update location treatments - using your existing table structure
 export async function updateLocationTreatments(
   locationId: string,
   updates: LocationTreatmentUpdate[],
@@ -792,7 +591,9 @@ export async function updateLocationTreatments(
       const { error } = await supabase.from("location_treatments").upsert({
         location_id: locationId,
         treatment_id: update.treatment_id,
+        is_available: update.is_available,
         is_active: update.is_active,
+        price_adjustment: update.price_adjustment || 0,
         price: update.price,
         duration_minutes: update.duration_minutes,
         updated_at: new Date().toISOString(),
@@ -814,7 +615,94 @@ export async function updateLocationTreatments(
   }
 }
 
-// Get location addons
+// Copy treatments to location
+export async function copyTreatmentsToLocation(
+  fromLocationId: string,
+  toLocationId: string,
+): Promise<{
+  success: boolean
+  error?: string
+}> {
+  try {
+    console.log("🔍 [DEBUG] copyTreatmentsToLocation called with:", { fromLocationId, toLocationId })
+
+    // Get treatments from source location
+    const { data: sourceTreatments, error: sourceError } = await supabase
+      .from("location_treatments")
+      .select("treatment_id, price_adjustment, price, duration_minutes, is_available, is_active")
+      .eq("location_id", fromLocationId)
+      .eq("is_available", true)
+
+    if (sourceError) {
+      console.error("❌ [DEBUG] Error fetching source treatments:", sourceError)
+      return { success: false, error: sourceError.message }
+    }
+
+    // Copy treatments to destination location
+    for (const treatment of sourceTreatments || []) {
+      const { error: insertError } = await supabase.from("location_treatments").upsert({
+        location_id: toLocationId,
+        treatment_id: treatment.treatment_id,
+        price_adjustment: treatment.price_adjustment,
+        price: treatment.price,
+        duration_minutes: treatment.duration_minutes,
+        is_available: treatment.is_available,
+        is_active: treatment.is_active,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+
+      if (insertError) {
+        console.error("❌ [DEBUG] Error copying treatment:", insertError)
+        return { success: false, error: insertError.message }
+      }
+    }
+
+    return { success: true }
+  } catch (error) {
+    console.error("❌ [DEBUG] Error in copyTreatmentsToLocation:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+// Update location treatment
+export async function updateLocationTreatment(
+  locationId: string,
+  treatmentId: string,
+  updates: any,
+): Promise<{
+  success: boolean
+  error?: string
+}> {
+  try {
+    console.log("🔍 [DEBUG] updateLocationTreatment called with:", { locationId, treatmentId, updates })
+
+    const { error } = await supabase.from("location_treatments").upsert({
+      location_id: locationId,
+      treatment_id: treatmentId,
+      ...updates,
+      updated_at: new Date().toISOString(),
+    })
+
+    if (error) {
+      console.error("❌ [DEBUG] Error updating location treatment:", error)
+      return { success: false, error: error.message }
+    }
+
+    return { success: true }
+  } catch (error) {
+    console.error("❌ [DEBUG] Error in updateLocationTreatment:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+// Get location addons - Since addons are associated with treatments, we get them through location_treatments
 export async function getLocationAddons(locationId: string): Promise<{
   success: boolean
   addons?: any[]
@@ -835,6 +723,7 @@ export async function getLocationAddons(locationId: string): Promise<{
         )
       `)
       .eq("location_id", locationId)
+      .eq("is_available", true)
       .eq("is_active", true)
 
     console.log("📡 [DEBUG] getLocationAddons response:", { count: data?.length, error })
@@ -868,85 +757,121 @@ export async function getLocationAddons(locationId: string): Promise<{
   }
 }
 
-// Copy treatments to location
-export async function copyTreatmentsToLocation(
-  fromLocationId: string,
-  toLocationId: string,
-): Promise<{
-  success: boolean
-  error?: string
+// Get location statistics
+export async function getLocationStats(locationId: string): Promise<{
+  totalTreatments: number
+  activeTreatments: number
+  inactiveTreatments: number
 }> {
   try {
-    console.log("🔍 [DEBUG] copyTreatmentsToLocation called with:", { fromLocationId, toLocationId })
+    console.log("🔍 [DEBUG] getLocationStats called with:", locationId)
 
-    // Get treatments from source location
-    const { data: sourceTreatments, error: sourceError } = await supabase
+    // Get treatment count from your existing location_treatments table
+    const { data: treatmentData, error: treatmentError } = await supabase
       .from("location_treatments")
-      .select("treatment_id, location_price")
-      .eq("location_id", fromLocationId)
-      .eq("is_active", true)
+      .select("id, is_available, is_active")
+      .eq("location_id", locationId)
 
-    if (sourceError) {
-      console.error("❌ [DEBUG] Error fetching source treatments:", sourceError)
-      return { success: false, error: sourceError.message }
+    if (treatmentError) {
+      console.error("❌ [DEBUG] Error fetching treatment count:", treatmentError)
+      throw new Error(treatmentError.message)
     }
 
-    // Copy treatments to destination location
-    for (const treatment of sourceTreatments || []) {
-      const { error: insertError } = await supabase.from("location_treatments").upsert({
-        location_id: toLocationId,
-        treatment_id: treatment.treatment_id,
-        location_price: treatment.location_price,
-        is_active: true,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-
-      if (insertError) {
-        console.error("❌ [DEBUG] Error copying treatment:", insertError)
-        return { success: false, error: insertError.message }
-      }
+    const stats = {
+      totalTreatments: treatmentData?.length || 0,
+      activeTreatments: treatmentData?.filter((t) => t.is_available && t.is_active).length || 0,
+      inactiveTreatments: treatmentData?.filter((t) => !t.is_available || !t.is_active).length || 0,
     }
 
-    return { success: true }
+    console.log("✅ [DEBUG] Location stats:", stats)
+    return stats
   } catch (error) {
-    console.error("❌ [DEBUG] Error in copyTreatmentsToLocation:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
+    console.error("❌ [DEBUG] Error in getLocationStats:", error)
+    throw error
   }
 }
 
-// Update location treatment
-export async function updateLocationTreatment(
-  locationId: string,
-  treatmentId: string,
-  updates: any,
-): Promise<{
+// Get available location treatments (active and available only)
+export async function getAvailableLocationTreatments(locationId: string): Promise<LocationTreatment[]> {
+  try {
+    console.log("🔍 [DEBUG] getAvailableLocationTreatments called with:", locationId)
+
+    const { data, error } = await supabase
+      .from("location_treatments")
+      .select(`
+        *,
+        treatments (
+          *,
+          category:treatment_categories (*)
+        )
+      `)
+      .eq("location_id", locationId)
+      .eq("is_available", true)
+      .eq("is_active", true)
+      .order("treatments(name)")
+
+    console.log("📡 [DEBUG] getAvailableLocationTreatments response:", { count: data?.length, error })
+
+    if (error) {
+      console.error("❌ [DEBUG] Error fetching available location treatments:", error)
+      throw new Error(error.message)
+    }
+
+    return data || []
+  } catch (error) {
+    console.error("❌ [DEBUG] Error in getAvailableLocationTreatments:", error)
+    throw error
+  }
+}
+
+// Get available location addons (through active treatments)
+export async function getAvailableLocationAddons(locationId: string): Promise<{
   success: boolean
+  addons?: any[]
   error?: string
 }> {
   try {
-    console.log("🔍 [DEBUG] updateLocationTreatment called with:", { locationId, treatmentId, updates })
+    console.log("🔍 [DEBUG] getAvailableLocationAddons called with:", locationId)
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("location_treatments")
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
+      .select(`
+        treatment_id,
+        treatments (
+          treatment_addons (
+            *,
+            addons (*)
+          )
+        )
+      `)
       .eq("location_id", locationId)
-      .eq("treatment_id", treatmentId)
+      .eq("is_available", true)
+      .eq("is_active", true)
+
+    console.log("📡 [DEBUG] getAvailableLocationAddons response:", { count: data?.length, error })
 
     if (error) {
-      console.error("❌ [DEBUG] Error updating location treatment:", error)
+      console.error("❌ [DEBUG] Error fetching available location addons:", error)
       return { success: false, error: error.message }
     }
 
-    return { success: true }
+    // Flatten the addons from active treatments
+    const addons: any[] = []
+    data?.forEach((locationTreatment) => {
+      locationTreatment.treatments?.treatment_addons?.forEach((treatmentAddon: any) => {
+        if (treatmentAddon.addons && treatmentAddon.addons.is_active) {
+          addons.push({
+            ...treatmentAddon.addons,
+            treatment_id: locationTreatment.treatment_id,
+            association_id: treatmentAddon.id,
+          })
+        }
+      })
+    })
+
+    return { success: true, addons }
   } catch (error) {
-    console.error("❌ [DEBUG] Error in updateLocationTreatment:", error)
+    console.error("❌ [DEBUG] Error in getAvailableLocationAddons:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
@@ -954,7 +879,66 @@ export async function updateLocationTreatment(
   }
 }
 
-// Update location addon
+// Debug location staff assignments
+export async function debugLocationStaff(locationId: string): Promise<{
+  success: boolean
+  debug?: any
+  error?: string
+}> {
+  try {
+    console.log("🔍 [DEBUG] debugLocationStaff called with:", locationId)
+
+    // Get all users and their location assignments
+    const { data: allUsers, error: usersError } = await supabase
+      .from("user_profiles")
+      .select("id, email, full_name, role, is_active, location_ids")
+      .order("full_name")
+
+    if (usersError) {
+      console.error("❌ [DEBUG] Error fetching all users:", usersError)
+      return { success: false, error: usersError.message }
+    }
+
+    // Get location info
+    const { data: location, error: locationError } = await supabase
+      .from("locations")
+      .select("*")
+      .eq("id", locationId)
+      .single()
+
+    if (locationError) {
+      console.error("❌ [DEBUG] Error fetching location:", locationError)
+      return { success: false, error: locationError.message }
+    }
+
+    const assignedUsers = allUsers?.filter((user) => user.location_ids && user.location_ids.includes(locationId)) || []
+
+    const unassignedUsers =
+      allUsers?.filter(
+        (user) => !user.location_ids || user.location_ids.length === 0 || !user.location_ids.includes(locationId),
+      ) || []
+
+    const debug = {
+      location,
+      totalUsers: allUsers?.length || 0,
+      assignedUsers: assignedUsers.length,
+      unassignedUsers: unassignedUsers.length,
+      assignedUsersList: assignedUsers,
+      unassignedUsersList: unassignedUsers,
+    }
+
+    console.log("📊 [DEBUG] Location staff debug:", debug)
+    return { success: true, debug }
+  } catch (error) {
+    console.error("❌ [DEBUG] Error in debugLocationStaff:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+// Update location addon (placeholder - addons are managed through treatments)
 export async function updateLocationAddon(
   locationId: string,
   addonId: string,
@@ -966,99 +950,18 @@ export async function updateLocationAddon(
   try {
     console.log("🔍 [DEBUG] updateLocationAddon called with:", { locationId, addonId, updates })
 
-    // This would need to be implemented based on your addon structure
-    // For now, return success
-    return { success: true }
+    // Since addons are managed through treatment_addons table and location_treatments,
+    // we don't have a direct location_addons table. This function is a placeholder
+    // for future addon-specific location customizations if needed.
+
+    console.log("ℹ️ [DEBUG] Addon updates are managed through treatment associations")
+
+    return {
+      success: true,
+      error: "Addon updates are managed through treatment associations. Use updateLocationTreatments instead.",
+    }
   } catch (error) {
     console.error("❌ [DEBUG] Error in updateLocationAddon:", error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
-  }
-}
-
-// Get location statistics
-export async function getLocationStats(locationId: string): Promise<{
-  success: boolean
-  stats?: {
-    staff_count: number
-    treatment_count: number
-    addon_count: number
-    active_treatments: number
-    active_addons: number
-  }
-  error?: string
-}> {
-  try {
-    console.log("🔍 [DEBUG] getLocationStats called with:", locationId)
-
-    // Get staff count
-    const { data: staffData, error: staffError } = await supabase
-      .from("user_profiles")
-      .select("id")
-      .contains("location_ids", [locationId])
-      .eq("is_active", true)
-
-    if (staffError) {
-      console.error("❌ [DEBUG] Error fetching staff count:", staffError)
-      return { success: false, error: staffError.message }
-    }
-
-    // Get treatment count
-    const { data: treatmentData, error: treatmentError } = await supabase
-      .from("location_treatments")
-      .select("id, is_active")
-      .eq("location_id", locationId)
-
-    if (treatmentError) {
-      console.error("❌ [DEBUG] Error fetching treatment count:", treatmentError)
-      return { success: false, error: treatmentError.message }
-    }
-
-    // Get addon count (from treatments associated with this location)
-    const { data: addonData, error: addonError } = await supabase
-      .from("location_treatments")
-      .select(`
-        treatments (
-          treatment_addons (
-            id,
-            is_active
-          )
-        )
-      `)
-      .eq("location_id", locationId)
-      .eq("is_active", true)
-
-    if (addonError) {
-      console.error("❌ [DEBUG] Error fetching addon count:", addonError)
-      return { success: false, error: addonError.message }
-    }
-
-    // Count addons from all treatments
-    let totalAddons = 0
-    let activeAddons = 0
-    addonData?.forEach((locationTreatment: any) => {
-      locationTreatment.treatments?.treatment_addons?.forEach((addon: any) => {
-        totalAddons++
-        if (addon.is_active) {
-          activeAddons++
-        }
-      })
-    })
-
-    const stats = {
-      staff_count: staffData?.length || 0,
-      treatment_count: treatmentData?.length || 0,
-      addon_count: totalAddons,
-      active_treatments: treatmentData?.filter((t) => t.is_active).length || 0,
-      active_addons: activeAddons,
-    }
-
-    console.log("✅ [DEBUG] Location stats:", stats)
-    return { success: true, stats }
-  } catch (error) {
-    console.error("❌ [DEBUG] Error in getLocationStats:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
