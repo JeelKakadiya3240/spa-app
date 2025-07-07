@@ -10,7 +10,7 @@ import { TreatmentsTable } from "@/components/treatments-table"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { CategoryManagement } from "@/components/category-management"
 import { TreatmentSystemTester } from "@/components/treatment-system-tester"
-import { Sidebar } from "@/components/sidebar"
+import { DashboardLayout } from "@/components/dashboard-layout"
 import {
   Dialog,
   DialogContent,
@@ -71,7 +71,7 @@ interface TreatmentCategory {
   is_active: boolean
 }
 
-export default function TreatmentsPage() {
+function TreatmentsPageContent() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
   const [categories, setCategories] = useState<TreatmentCategory[]>([])
@@ -347,392 +347,385 @@ export default function TreatmentsPage() {
 
   if (loading) {
     return (
-      <div className="flex h-screen">
-        <Sidebar />
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin" />
-        </div>
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin" />
       </div>
     )
   }
 
   return (
-    <div className="flex h-screen">
-      <Sidebar />
-      <div className="flex-1 overflow-auto">
-        <div className="container mx-auto py-6 space-y-6">
-          <div className="flex justify-between items-center">
-            <div>
-              <h1 className="text-3xl font-bold">Treatment Management</h1>
-              <p className="text-muted-foreground">Manage treatments, add-ons, and categories</p>
-            </div>
-          </div>
+    <div className="container mx-auto py-6 space-y-6">
+      <div className="flex justify-between items-center">
+        <div>
+          <h1 className="text-3xl font-bold">Treatment Management</h1>
+          <p className="text-muted-foreground">Manage treatments, add-ons, and categories</p>
+        </div>
+      </div>
 
-          <Tabs defaultValue="treatments" className="space-y-4">
-            <TabsList>
-              <TabsTrigger value="treatments">Treatments</TabsTrigger>
-              <TabsTrigger value="addons">Add-ons</TabsTrigger>
-              <TabsTrigger value="categories">Categories</TabsTrigger>
-              <TabsTrigger value="tester">System Tester</TabsTrigger>
-            </TabsList>
+      <Tabs defaultValue="treatments" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="treatments">Treatments</TabsTrigger>
+          <TabsTrigger value="addons">Add-ons</TabsTrigger>
+          <TabsTrigger value="categories">Categories</TabsTrigger>
+          <TabsTrigger value="tester">System Tester</TabsTrigger>
+        </TabsList>
 
-            <TabsContent value="treatments" className="space-y-4">
-              <Card>
-                <CardHeader>
-                  <div className="flex justify-between items-center">
-                    <div>
-                      <CardTitle>Treatments ({treatments.length})</CardTitle>
-                      <CardDescription>Manage your spa treatments and services</CardDescription>
-                    </div>
-                    <Dialog open={createTreatmentOpen} onOpenChange={setCreateTreatmentOpen}>
-                      <DialogTrigger asChild>
-                        <Button onClick={resetTreatmentForm}>
-                          <Plus className="mr-2 h-4 w-4" />
-                          Add Treatment
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
-                        <DialogHeader>
-                          <DialogTitle>Create New Treatment</DialogTitle>
-                          <DialogDescription>Add a new treatment to your spa services</DialogDescription>
-                        </DialogHeader>
-                        <form onSubmit={handleCreateTreatment} className="space-y-4">
-                          <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                              <Label htmlFor="treatment-name">Name *</Label>
-                              <Input
-                                id="treatment-name"
-                                value={treatmentForm.name}
-                                onChange={(e) => setTreatmentForm({ ...treatmentForm, name: e.target.value })}
-                                placeholder="Treatment name"
-                                required
-                              />
-                            </div>
-                            <div className="space-y-2">
-                              <Label htmlFor="treatment-category">Category</Label>
-                              <Select
-                                value={treatmentForm.treatment_categories}
-                                onValueChange={(value) =>
-                                  setTreatmentForm({ ...treatmentForm, treatment_categories: value })
-                                }
-                              >
-                                <SelectTrigger>
-                                  <SelectValue placeholder="Select category" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="none">No category</SelectItem>
-                                  {categories.map((category) => (
-                                    <SelectItem key={category.id} value={category.id}>
-                                      <div className="flex items-center gap-2">
-                                        <div
-                                          className="w-3 h-3 rounded-full"
-                                          style={{ backgroundColor: category.color }}
-                                        />
-                                        {category.name}
-                                      </div>
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          </div>
+        <TabsContent value="treatments" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <div className="flex justify-between items-center">
+                <div>
+                  <CardTitle>Treatments ({treatments.length})</CardTitle>
+                  <CardDescription>Manage your spa treatments and services</CardDescription>
+                </div>
+                <Dialog open={createTreatmentOpen} onOpenChange={setCreateTreatmentOpen}>
+                  <DialogTrigger asChild>
+                    <Button onClick={resetTreatmentForm}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add Treatment
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                      <DialogTitle>Create New Treatment</DialogTitle>
+                      <DialogDescription>Add a new treatment to your spa services</DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleCreateTreatment} className="space-y-4">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="treatment-name">Name *</Label>
+                          <Input
+                            id="treatment-name"
+                            value={treatmentForm.name}
+                            onChange={(e) => setTreatmentForm({ ...treatmentForm, name: e.target.value })}
+                            placeholder="Treatment name"
+                            required
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="treatment-category">Category</Label>
+                          <Select
+                            value={treatmentForm.treatment_categories}
+                            onValueChange={(value) =>
+                              setTreatmentForm({ ...treatmentForm, treatment_categories: value })
+                            }
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select category" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">No category</SelectItem>
+                              {categories.map((category) => (
+                                <SelectItem key={category.id} value={category.id}>
+                                  <div className="flex items-center gap-2">
+                                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                                    {category.name}
+                                  </div>
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
 
+                      <div className="space-y-2">
+                        <Label htmlFor="treatment-description">Description</Label>
+                        <Textarea
+                          id="treatment-description"
+                          value={treatmentForm.description}
+                          onChange={(e) => setTreatmentForm({ ...treatmentForm, description: e.target.value })}
+                          placeholder="Treatment description"
+                          rows={3}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="treatment-duration">Duration (minutes)</Label>
+                          <Input
+                            id="treatment-duration"
+                            type="number"
+                            value={treatmentForm.duration}
+                            onChange={(e) =>
+                              setTreatmentForm({
+                                ...treatmentForm,
+                                duration: Number.parseInt(e.target.value) || 0,
+                              })
+                            }
+                            min="1"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="treatment-price">Price ($)</Label>
+                          <Input
+                            id="treatment-price"
+                            type="number"
+                            step="0.01"
+                            value={treatmentForm.base_price}
+                            onChange={(e) =>
+                              setTreatmentForm({
+                                ...treatmentForm,
+                                base_price: Number.parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            min="0"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-4 border-t pt-4">
+                        <div className="flex items-center space-x-2">
+                          <Switch
+                            id="treatment-consent"
+                            checked={treatmentForm.consent_required}
+                            onCheckedChange={(checked) =>
+                              setTreatmentForm({ ...treatmentForm, consent_required: checked })
+                            }
+                          />
+                          <Label htmlFor="treatment-consent">Requires special consent</Label>
+                        </div>
+
+                        {treatmentForm.consent_required && (
                           <div className="space-y-2">
-                            <Label htmlFor="treatment-description">Description</Label>
+                            <Label htmlFor="consent-text">Consent Text</Label>
                             <Textarea
-                              id="treatment-description"
-                              value={treatmentForm.description}
-                              onChange={(e) => setTreatmentForm({ ...treatmentForm, description: e.target.value })}
-                              placeholder="Treatment description"
+                              id="consent-text"
+                              value={treatmentForm.consent_text}
+                              onChange={(e) => setTreatmentForm({ ...treatmentForm, consent_text: e.target.value })}
+                              placeholder="I understand that this treatment involves..."
                               rows={3}
                             />
                           </div>
+                        )}
 
-                          <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                              <Label htmlFor="treatment-duration">Duration (minutes)</Label>
-                              <Input
-                                id="treatment-duration"
-                                type="number"
-                                value={treatmentForm.duration}
-                                onChange={(e) =>
-                                  setTreatmentForm({
-                                    ...treatmentForm,
-                                    duration: Number.parseInt(e.target.value) || 0,
-                                  })
-                                }
-                                min="1"
-                              />
-                            </div>
-                            <div className="space-y-2">
-                              <Label htmlFor="treatment-price">Price ($)</Label>
-                              <Input
-                                id="treatment-price"
-                                type="number"
-                                step="0.01"
-                                value={treatmentForm.base_price}
-                                onChange={(e) =>
-                                  setTreatmentForm({
-                                    ...treatmentForm,
-                                    base_price: Number.parseFloat(e.target.value) || 0,
-                                  })
-                                }
-                                min="0"
-                              />
-                            </div>
-                          </div>
+                        <div className="flex items-center space-x-2">
+                          <Switch
+                            id="treatment-active"
+                            checked={treatmentForm.is_active}
+                            onCheckedChange={(checked) => setTreatmentForm({ ...treatmentForm, is_active: checked })}
+                          />
+                          <Label htmlFor="treatment-active">Active</Label>
+                        </div>
+                      </div>
 
-                          <div className="space-y-4 border-t pt-4">
-                            <div className="flex items-center space-x-2">
-                              <Switch
-                                id="treatment-consent"
-                                checked={treatmentForm.consent_required}
-                                onCheckedChange={(checked) =>
-                                  setTreatmentForm({ ...treatmentForm, consent_required: checked })
-                                }
-                              />
-                              <Label htmlFor="treatment-consent">Requires special consent</Label>
-                            </div>
+                      <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setCreateTreatmentOpen(false)}>
+                          Cancel
+                        </Button>
+                        <Button type="submit" disabled={creating}>
+                          {creating ? (
+                            <>
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              Creating...
+                            </>
+                          ) : (
+                            "Create Treatment"
+                          )}
+                        </Button>
+                      </div>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <TreatmentsTable
+                treatments={treatments}
+                onEdit={handleEditTreatment}
+                onDelete={handleDeleteTreatment}
+                addons={addons}
+                onRefresh={loadData}
+              />
+            </CardContent>
+          </Card>
 
-                            {treatmentForm.consent_required && (
-                              <div className="space-y-2">
-                                <Label htmlFor="consent-text">Consent Text</Label>
-                                <Textarea
-                                  id="consent-text"
-                                  value={treatmentForm.consent_text}
-                                  onChange={(e) => setTreatmentForm({ ...treatmentForm, consent_text: e.target.value })}
-                                  placeholder="I understand that this treatment involves..."
-                                  rows={3}
-                                />
-                              </div>
-                            )}
-
-                            <div className="flex items-center space-x-2">
-                              <Switch
-                                id="treatment-active"
-                                checked={treatmentForm.is_active}
-                                onCheckedChange={(checked) =>
-                                  setTreatmentForm({ ...treatmentForm, is_active: checked })
-                                }
-                              />
-                              <Label htmlFor="treatment-active">Active</Label>
-                            </div>
-                          </div>
-
-                          <div className="flex justify-end gap-2">
-                            <Button type="button" variant="outline" onClick={() => setCreateTreatmentOpen(false)}>
-                              Cancel
-                            </Button>
-                            <Button type="submit" disabled={creating}>
-                              {creating ? (
-                                <>
-                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                  Creating...
-                                </>
-                              ) : (
-                                "Create Treatment"
-                              )}
-                            </Button>
-                          </div>
-                        </form>
-                      </DialogContent>
-                    </Dialog>
+          {/* Edit Treatment Dialog */}
+          <Dialog open={editTreatmentOpen} onOpenChange={setEditTreatmentOpen}>
+            <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Edit Treatment</DialogTitle>
+                <DialogDescription>Update treatment information</DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleUpdateTreatment} className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-treatment-name">Name *</Label>
+                    <Input
+                      id="edit-treatment-name"
+                      value={treatmentForm.name}
+                      onChange={(e) => setTreatmentForm({ ...treatmentForm, name: e.target.value })}
+                      placeholder="Treatment name"
+                      required
+                    />
                   </div>
-                </CardHeader>
-                <CardContent>
-                  <TreatmentsTable
-                    treatments={treatments}
-                    onEdit={handleEditTreatment}
-                    onDelete={handleDeleteTreatment}
-                    addons={addons}
-                    onRefresh={loadData}
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-treatment-category">Category</Label>
+                    <Select
+                      value={treatmentForm.treatment_categories}
+                      onValueChange={(value) => setTreatmentForm({ ...treatmentForm, treatment_categories: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">No category</SelectItem>
+                        {categories.map((category) => (
+                          <SelectItem key={category.id} value={category.id}>
+                            <div className="flex items-center gap-2">
+                              <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                              {category.name}
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="edit-treatment-description">Description</Label>
+                  <Textarea
+                    id="edit-treatment-description"
+                    value={treatmentForm.description}
+                    onChange={(e) => setTreatmentForm({ ...treatmentForm, description: e.target.value })}
+                    placeholder="Treatment description"
+                    rows={3}
                   />
-                </CardContent>
-              </Card>
+                </div>
 
-              {/* Edit Treatment Dialog */}
-              <Dialog open={editTreatmentOpen} onOpenChange={setEditTreatmentOpen}>
-                <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
-                  <DialogHeader>
-                    <DialogTitle>Edit Treatment</DialogTitle>
-                    <DialogDescription>Update treatment information</DialogDescription>
-                  </DialogHeader>
-                  <form onSubmit={handleUpdateTreatment} className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-treatment-name">Name *</Label>
-                        <Input
-                          id="edit-treatment-name"
-                          value={treatmentForm.name}
-                          onChange={(e) => setTreatmentForm({ ...treatmentForm, name: e.target.value })}
-                          placeholder="Treatment name"
-                          required
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-treatment-category">Category</Label>
-                        <Select
-                          value={treatmentForm.treatment_categories}
-                          onValueChange={(value) => setTreatmentForm({ ...treatmentForm, treatment_categories: value })}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select category" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">No category</SelectItem>
-                            {categories.map((category) => (
-                              <SelectItem key={category.id} value={category.id}>
-                                <div className="flex items-center gap-2">
-                                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                                  {category.name}
-                                </div>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-treatment-duration">Duration (minutes)</Label>
+                    <Input
+                      id="edit-treatment-duration"
+                      type="number"
+                      value={treatmentForm.duration}
+                      onChange={(e) =>
+                        setTreatmentForm({
+                          ...treatmentForm,
+                          duration: Number.parseInt(e.target.value) || 0,
+                        })
+                      }
+                      min="1"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-treatment-price">Price ($)</Label>
+                    <Input
+                      id="edit-treatment-price"
+                      type="number"
+                      step="0.01"
+                      value={treatmentForm.base_price}
+                      onChange={(e) =>
+                        setTreatmentForm({ ...treatmentForm, base_price: Number.parseFloat(e.target.value) || 0 })
+                      }
+                      min="0"
+                    />
+                  </div>
+                </div>
 
+                <div className="space-y-4 border-t pt-4">
+                  <div className="flex items-center space-x-2">
+                    <Switch
+                      id="edit-treatment-consent"
+                      checked={treatmentForm.consent_required}
+                      onCheckedChange={(checked) => setTreatmentForm({ ...treatmentForm, consent_required: checked })}
+                    />
+                    <Label htmlFor="edit-treatment-consent">Requires special consent</Label>
+                  </div>
+
+                  {treatmentForm.consent_required && (
                     <div className="space-y-2">
-                      <Label htmlFor="edit-treatment-description">Description</Label>
+                      <Label htmlFor="edit-consent-text">Consent Text</Label>
                       <Textarea
-                        id="edit-treatment-description"
-                        value={treatmentForm.description}
-                        onChange={(e) => setTreatmentForm({ ...treatmentForm, description: e.target.value })}
-                        placeholder="Treatment description"
+                        id="edit-consent-text"
+                        value={treatmentForm.consent_text}
+                        onChange={(e) => setTreatmentForm({ ...treatmentForm, consent_text: e.target.value })}
+                        placeholder="I understand that this treatment involves..."
                         rows={3}
                       />
                     </div>
+                  )}
 
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-treatment-duration">Duration (minutes)</Label>
-                        <Input
-                          id="edit-treatment-duration"
-                          type="number"
-                          value={treatmentForm.duration}
-                          onChange={(e) =>
-                            setTreatmentForm({
-                              ...treatmentForm,
-                              duration: Number.parseInt(e.target.value) || 0,
-                            })
-                          }
-                          min="1"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-treatment-price">Price ($)</Label>
-                        <Input
-                          id="edit-treatment-price"
-                          type="number"
-                          step="0.01"
-                          value={treatmentForm.base_price}
-                          onChange={(e) =>
-                            setTreatmentForm({ ...treatmentForm, base_price: Number.parseFloat(e.target.value) || 0 })
-                          }
-                          min="0"
-                        />
-                      </div>
-                    </div>
+                  <div className="flex items-center space-x-2">
+                    <Switch
+                      id="edit-treatment-active"
+                      checked={treatmentForm.is_active}
+                      onCheckedChange={(checked) => setTreatmentForm({ ...treatmentForm, is_active: checked })}
+                    />
+                    <Label htmlFor="edit-treatment-active">Active</Label>
+                  </div>
+                </div>
 
-                    <div className="space-y-4 border-t pt-4">
-                      <div className="flex items-center space-x-2">
-                        <Switch
-                          id="edit-treatment-consent"
-                          checked={treatmentForm.consent_required}
-                          onCheckedChange={(checked) =>
-                            setTreatmentForm({ ...treatmentForm, consent_required: checked })
-                          }
-                        />
-                        <Label htmlFor="edit-treatment-consent">Requires special consent</Label>
-                      </div>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setEditTreatmentOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={creating}>
+                    {creating ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Updating...
+                      </>
+                    ) : (
+                      "Update Treatment"
+                    )}
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </TabsContent>
 
-                      {treatmentForm.consent_required && (
-                        <div className="space-y-2">
-                          <Label htmlFor="edit-consent-text">Consent Text</Label>
-                          <Textarea
-                            id="edit-consent-text"
-                            value={treatmentForm.consent_text}
-                            onChange={(e) => setTreatmentForm({ ...treatmentForm, consent_text: e.target.value })}
-                            placeholder="I understand that this treatment involves..."
-                            rows={3}
-                          />
-                        </div>
-                      )}
+        <TabsContent value="addons" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Treatment Add-ons ({addons.length})</CardTitle>
+              <CardDescription>Manage additional services and enhancements</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TreatmentAddonManager
+                addons={addons}
+                onEdit={handleEditAddon}
+                onDelete={handleDeleteAddon}
+                onRefresh={loadData}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-                      <div className="flex items-center space-x-2">
-                        <Switch
-                          id="edit-treatment-active"
-                          checked={treatmentForm.is_active}
-                          onCheckedChange={(checked) => setTreatmentForm({ ...treatmentForm, is_active: checked })}
-                        />
-                        <Label htmlFor="edit-treatment-active">Active</Label>
-                      </div>
-                    </div>
+        <TabsContent value="categories" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Treatment Categories</CardTitle>
+              <CardDescription>Organize treatments into categories for better management</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <CategoryManagement />
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-                    <div className="flex justify-end gap-2">
-                      <Button type="button" variant="outline" onClick={() => setEditTreatmentOpen(false)}>
-                        Cancel
-                      </Button>
-                      <Button type="submit" disabled={creating}>
-                        {creating ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Updating...
-                          </>
-                        ) : (
-                          "Update Treatment"
-                        )}
-                      </Button>
-                    </div>
-                  </form>
-                </DialogContent>
-              </Dialog>
-            </TabsContent>
-
-            <TabsContent value="addons" className="space-y-4">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Treatment Add-ons ({addons.length})</CardTitle>
-                  <CardDescription>Manage additional services and enhancements</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <TreatmentAddonManager
-                    addons={addons}
-                    onEdit={handleEditAddon}
-                    onDelete={handleDeleteAddon}
-                    onRefresh={loadData}
-                  />
-                </CardContent>
-              </Card>
-            </TabsContent>
-
-            <TabsContent value="categories" className="space-y-4">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Treatment Categories</CardTitle>
-                  <CardDescription>Organize treatments into categories for better management</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <CategoryManagement />
-                </CardContent>
-              </Card>
-            </TabsContent>
-
-            <TabsContent value="tester" className="space-y-4">
-              <Card>
-                <CardHeader>
-                  <CardTitle>System Tester</CardTitle>
-                  <CardDescription>Test and validate the treatment system functionality</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <TreatmentSystemTester />
-                </CardContent>
-              </Card>
-            </TabsContent>
-          </Tabs>
-        </div>
-      </div>
+        <TabsContent value="tester" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>System Tester</CardTitle>
+              <CardDescription>Test and validate the treatment system functionality</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TreatmentSystemTester />
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
+  )
+}
+
+export default function TreatmentsPage() {
+  return (
+    <DashboardLayout currentPath="/treatments">
+      <TreatmentsPageContent />
+    </DashboardLayout>
   )
 }
