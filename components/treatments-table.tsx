@@ -1,5 +1,5 @@
 "use client"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -23,6 +23,13 @@ interface Treatment {
   consent_text: string | null
   created_at: string
   updated_at: string
+  // Joined data
+  category?: {
+    id: string
+    name: string
+    color: string
+    icon: string | null
+  }
 }
 
 interface TreatmentAddon {
@@ -55,8 +62,36 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
   const [showAssociationDialog, setShowAssociationDialog] = useState(false)
   const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
   const [treatmentAssociations, setTreatmentAssociations] = useState<TreatmentAssociation[]>([])
+  const [addonCounts, setAddonCounts] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
+
+  // Load addon counts for all treatments
+  useEffect(() => {
+    loadAddonCounts()
+  }, [treatments])
+
+  const loadAddonCounts = async () => {
+    try {
+      const counts: Record<string, number> = {}
+
+      for (const treatment of treatments) {
+        const { data, error } = await supabase
+          .from("treatment_addon_associations")
+          .select("id")
+          .eq("treatment_id", treatment.id)
+          .eq("is_active", true)
+
+        if (!error) {
+          counts[treatment.id] = data?.length || 0
+        }
+      }
+
+      setAddonCounts(counts)
+    } catch (error) {
+      console.error("Error loading addon counts:", error)
+    }
+  }
 
   const handleManageAddons = async (treatment: Treatment) => {
     setSelectedTreatment(treatment)
@@ -102,6 +137,7 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
         setTreatmentAssociations((prev) =>
           prev.filter((assoc) => !(assoc.treatment_id === selectedTreatment.id && assoc.addon_id === addonId)),
         )
+
         toast({
           title: "Success",
           description: "Add-on removed from treatment",
@@ -124,11 +160,15 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
         if (data && data[0]) {
           setTreatmentAssociations((prev) => [...prev, data[0]])
         }
+
         toast({
           title: "Success",
           description: "Add-on added to treatment",
         })
       }
+
+      // Refresh addon counts
+      loadAddonCounts()
     } catch (error) {
       console.error("Error toggling association:", error)
       toast({
@@ -143,22 +183,6 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
     return treatmentAssociations.some(
       (assoc) => assoc.treatment_id === selectedTreatment?.id && assoc.addon_id === addonId && assoc.is_active,
     )
-  }
-
-  const getAssociatedAddonsCount = async (treatmentId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from("treatment_addon_associations")
-        .select("id")
-        .eq("treatment_id", treatmentId)
-        .eq("is_active", true)
-
-      if (error) throw error
-      return data?.length || 0
-    } catch (error) {
-      console.error("Error getting addon count:", error)
-      return 0
-    }
   }
 
   const handleDeleteTreatment = async (id: string) => {
@@ -250,7 +274,14 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="secondary">{treatment.treatment_categories || "No Category"}</Badge>
+                    {treatment.category ? (
+                      <Badge variant="secondary" className="flex items-center gap-1 w-fit">
+                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: treatment.category.color }} />
+                        {treatment.category.name}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">No Category</Badge>
+                    )}
                   </TableCell>
                   <TableCell>{treatment.duration} min</TableCell>
                   <TableCell>${treatment.base_price.toFixed(2)}</TableCell>
@@ -263,7 +294,7 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center space-x-2">
-                      <Badge variant="outline">0 add-ons</Badge>
+                      <Badge variant="outline">{addonCounts[treatment.id] || 0} add-ons</Badge>
                       <Button variant="ghost" size="sm" onClick={() => handleManageAddons(treatment)}>
                         <Settings className="h-4 w-4" />
                       </Button>
@@ -322,33 +353,35 @@ export function TreatmentsTable({ treatments, onEdit, onDelete, addons, onRefres
                   No add-ons available. Create some add-ons first.
                 </div>
               ) : (
-                addons.map((addon) => {
-                  const isAssociated = isAddonAssociated(addon.id)
-                  return (
-                    <div key={addon.id} className="flex items-start space-x-3 p-3 border rounded-lg">
-                      <Checkbox
-                        id={`addon-${addon.id}`}
-                        checked={isAssociated}
-                        onCheckedChange={(checked) => handleToggleAssociation(addon.id, isAssociated)}
-                      />
-                      <div className="flex-1 space-y-1">
-                        <div className="flex items-center space-x-2">
-                          <label htmlFor={`addon-${addon.id}`} className="text-sm font-medium cursor-pointer">
-                            {addon.name}
-                          </label>
-                          <Badge variant="outline">${addon.base_price.toFixed(2)}</Badge>
-                          <Badge variant="outline">{addon.duration} min</Badge>
-                          {addon.consent_required && (
-                            <Badge variant="destructive" className="text-xs">
-                              Consent Required
-                            </Badge>
-                          )}
+                addons
+                  .filter((addon) => addon.is_active)
+                  .map((addon) => {
+                    const isAssociated = isAddonAssociated(addon.id)
+                    return (
+                      <div key={addon.id} className="flex items-start space-x-3 p-3 border rounded-lg">
+                        <Checkbox
+                          id={`addon-${addon.id}`}
+                          checked={isAssociated}
+                          onCheckedChange={(checked) => handleToggleAssociation(addon.id, isAssociated)}
+                        />
+                        <div className="flex-1 space-y-1">
+                          <div className="flex items-center space-x-2">
+                            <label htmlFor={`addon-${addon.id}`} className="text-sm font-medium cursor-pointer">
+                              {addon.name}
+                            </label>
+                            <Badge variant="outline">${addon.base_price.toFixed(2)}</Badge>
+                            <Badge variant="outline">{addon.duration} min</Badge>
+                            {addon.consent_required && (
+                              <Badge variant="destructive" className="text-xs">
+                                Consent Required
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-sm text-muted-foreground">{addon.description}</p>
                         </div>
-                        <p className="text-sm text-muted-foreground">{addon.description}</p>
                       </div>
-                    </div>
-                  )
-                })
+                    )
+                  })
               )}
             </div>
           )}
