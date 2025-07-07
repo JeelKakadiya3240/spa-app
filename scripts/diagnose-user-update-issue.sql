@@ -94,3 +94,47 @@ SELECT 'RLS Status' as check_type,
        rowsecurity as rls_enabled
 FROM pg_tables 
 WHERE tablename = 'user_profiles';
+
+-- Diagnose user update issues
+-- Run this to check the current state and test updates
+
+-- 1. Check if the user exists
+SELECT 'User exists check:' as step;
+SELECT id, email, first_name, last_name, location_ids, current_location_id, view_all_locations
+FROM user_profiles 
+WHERE id = '2678b8b5-c92f-47d7-b8ec-8b7ce18029a7';
+
+-- 2. Check the data type of location_ids column
+SELECT 'Column info:' as step;
+SELECT column_name, data_type, is_nullable
+FROM information_schema.columns 
+WHERE table_name = 'user_profiles' 
+AND column_name = 'location_ids';
+
+-- 3. Test a simple update without location_ids
+SELECT 'Testing simple update:' as step;
+UPDATE user_profiles 
+SET updated_at = NOW()
+WHERE id = '2678b8b5-c92f-47d7-b8ec-8b7ce18029a7'
+RETURNING id, email, updated_at;
+
+-- 4. Test updating location_ids with proper JSONB format
+SELECT 'Testing location_ids update:' as step;
+UPDATE user_profiles 
+SET 
+  location_ids = '["eef8dc30-5e34-4c12-9c98-771ee37290b7", "550e8400-e29b-41d4-a716-446655440002"]'::jsonb,
+  updated_at = NOW()
+WHERE id = '2678b8b5-c92f-47d7-b8ec-8b7ce18029a7'
+RETURNING id, email, location_ids, updated_at;
+
+-- 5. Verify the update worked
+SELECT 'Final verification:' as step;
+SELECT id, email, first_name, last_name, location_ids, current_location_id, view_all_locations, updated_at
+FROM user_profiles 
+WHERE id = '2678b8b5-c92f-47d7-b8ec-8b7ce18029a7';
+
+-- 6. Check RLS policies that might affect the query
+SELECT 'RLS policies check:' as step;
+SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
+FROM pg_policies 
+WHERE tablename = 'user_profiles';

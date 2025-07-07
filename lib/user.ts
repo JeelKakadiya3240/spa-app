@@ -238,7 +238,7 @@ export async function createUser(userData: CreateUserData): Promise<{
       full_name: `${userData.first_name} ${userData.last_name}`,
       role: userData.role,
       current_location_id: userData.current_location_id || null,
-      location_ids: JSON.stringify(userData.location_ids || []), // Convert to JSON string
+      location_ids: userData.location_ids || [],
       view_all_locations: userData.role === "admin",
       is_active: true,
       created_at: new Date().toISOString(),
@@ -278,7 +278,7 @@ export async function createUser(userData: CreateUserData): Promise<{
   }
 }
 
-// Update user - FIXED VERSION with proper JSONB handling
+// Update user - SIMPLIFIED VERSION since JSONB is now working correctly
 export async function updateUser(
   userId: string,
   updates: UpdateUserData,
@@ -292,84 +292,122 @@ export async function updateUser(
     console.log("🆔 [DEBUG] User ID:", userId)
     console.log("📝 [DEBUG] Update data:", JSON.stringify(updates, null, 2))
 
-    // First, get the current user data to ensure they exist and to correctly update full_name
-    const { data: existingProfile, error: fetchError } = await supabase
+    // First, verify the user exists and get current data
+    const { data: existingUser, error: fetchError } = await supabase
       .from("user_profiles")
-      .select("first_name, last_name")
+      .select("*")
       .eq("id", userId)
       .single()
 
     if (fetchError) {
       console.error("❌ [DEBUG] Error fetching user before update:", fetchError)
-      return { success: false, error: "User not found. Cannot apply updates." }
+      return { success: false, error: `User not found: ${fetchError.message}` }
+    }
+
+    if (!existingUser) {
+      console.error("❌ [DEBUG] User not found")
+      return { success: false, error: "User not found" }
     }
 
     console.log("✅ [DEBUG] User exists, proceeding with update")
+    console.log("📄 [DEBUG] Existing user data:", JSON.stringify(existingUser, null, 2))
 
-    // Prepare the update data, including any provided updates
+    // Build the update object
     const updateData: any = {
       updated_at: new Date().toISOString(),
     }
 
     // Add fields that are being updated
-    if (updates.first_name !== undefined) updateData.first_name = updates.first_name
-    if (updates.last_name !== undefined) updateData.last_name = updates.last_name
-    if (updates.role !== undefined) updateData.role = updates.role
-    if (updates.is_active !== undefined) updateData.is_active = updates.is_active
-    if (updates.current_location_id !== undefined) updateData.current_location_id = updates.current_location_id
-    if (updates.view_all_locations !== undefined) updateData.view_all_locations = updates.view_all_locations
+    if (updates.first_name !== undefined) {
+      updateData.first_name = updates.first_name
+    }
+    if (updates.last_name !== undefined) {
+      updateData.last_name = updates.last_name
+    }
+    if (updates.role !== undefined) {
+      updateData.role = updates.role
+    }
+    if (updates.is_active !== undefined) {
+      updateData.is_active = updates.is_active
+    }
+    if (updates.current_location_id !== undefined) {
+      updateData.current_location_id = updates.current_location_id
+    }
+    if (updates.view_all_locations !== undefined) {
+      updateData.view_all_locations = updates.view_all_locations
+    }
 
-    // Handle location_ids as JSONB - convert array to JSON string
+    // Handle location_ids - now that JSONB is working, pass array directly
     if (updates.location_ids !== undefined) {
-      updateData.location_ids = JSON.stringify(updates.location_ids)
-      console.log("📍 [DEBUG] Converting location_ids to JSON:", updateData.location_ids)
+      updateData.location_ids = updates.location_ids
+      console.log("📍 [DEBUG] Setting location_ids as array:", updates.location_ids)
     }
 
-    // Correctly construct full_name if first_name or last_name is being changed
+    // Update full_name if first_name or last_name changed
     if (updates.first_name !== undefined || updates.last_name !== undefined) {
-      const firstName = updates.first_name ?? existingProfile.first_name
-      const lastName = updates.last_name ?? existingProfile.last_name
-      updateData.full_name = `${firstName || ""} ${lastName || ""}`.trim()
+      const firstName = updates.first_name ?? existingUser.first_name ?? ""
+      const lastName = updates.last_name ?? existingUser.last_name ?? ""
+      updateData.full_name = `${firstName} ${lastName}`.trim()
+      console.log("📝 [DEBUG] Updated full_name:", updateData.full_name)
     }
 
-    console.log("📝 [DEBUG] Final update payload:", JSON.stringify(updateData, null, 2))
+    console.log("📤 [DEBUG] Final update payload:", JSON.stringify(updateData, null, 2))
 
-    // Perform the update without .single() first to avoid the error
-    const { data, error, count } = await supabase.from("user_profiles").update(updateData).eq("id", userId).select()
+    // Perform the update and return the updated record
+    const { data: updatedData, error: updateError } = await supabase
+      .from("user_profiles")
+      .update(updateData)
+      .eq("id", userId)
+      .select("*")
+      .single()
 
-    console.log("📡 [DEBUG] Update query response:", {
-      dataCount: data?.length,
-      count,
-      error,
-      firstRecord: data?.[0]?.id,
+    console.log("📡 [DEBUG] Update response:", {
+      hasData: !!updatedData,
+      error: updateError,
+      updatedId: updatedData?.id,
     })
 
-    if (error) {
-      console.error("❌ [DEBUG] Update error:", error)
-      return { success: false, error: error.message }
+    if (updateError) {
+      console.error("❌ [DEBUG] Update error:", updateError)
+      return { success: false, error: `Update failed: ${updateError.message}` }
     }
 
-    if (!data || data.length === 0) {
+    if (!updatedData) {
       console.error("❌ [DEBUG] No data returned from update")
-      return { success: false, error: "Update succeeded but no data was returned." }
+
+      // Try to fetch the user again to verify the update worked
+      const { data: refetchedUser, error: refetchError } = await supabase
+        .from("user_profiles")
+        .select("*")
+        .eq("id", userId)
+        .single()
+
+      if (refetchError) {
+        console.error("❌ [DEBUG] Refetch error:", refetchError)
+        return { success: false, error: "Update may have succeeded but cannot verify" }
+      }
+
+      if (refetchedUser) {
+        console.log("✅ [DEBUG] Update succeeded, returning refetched data")
+        console.log("📄 [DEBUG] Refetched profile:", JSON.stringify(refetchedUser, null, 2))
+        return { success: true, profile: refetchedUser }
+      }
+
+      return { success: false, error: "Update succeeded but no data was returned" }
     }
 
-    if (data.length > 1) {
-      console.warn("⚠️ [DEBUG] Multiple records returned, using first one")
-    }
-
-    const updatedProfile = data[0]
-    console.log("✅ [DEBUG] User updated successfully:", updatedProfile.id)
+    console.log("✅ [DEBUG] User updated successfully:", updatedData.id)
+    console.log("📄 [DEBUG] Updated profile:", JSON.stringify(updatedData, null, 2))
 
     return {
       success: true,
-      profile: updatedProfile,
+      profile: updatedData,
     }
   } catch (error) {
     console.error("❌ [DEBUG] updateUser catch block:", error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: error instanceof Error ? error.message : "Unknown error occurred",
     }
   }
 }
