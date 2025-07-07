@@ -5,11 +5,12 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
-import { Plus, Loader2 } from "lucide-react"
+import { Plus, Loader2, TestTube, MapPin, Activity, DollarSign } from "lucide-react"
 import { TreatmentsTable } from "@/components/treatments-table"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { CategoryManagement } from "@/components/category-management"
 import { TreatmentSystemTester } from "@/components/treatment-system-tester"
+import { LocationSystemTester } from "@/components/location-system-tester"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import {
   Dialog,
@@ -93,6 +94,14 @@ function TreatmentsPageContent() {
     is_active: true,
   })
 
+  // Stats
+  const [stats, setStats] = useState({
+    total: 0,
+    active: 0,
+    inactive: 0,
+    avgPrice: 0,
+  })
+
   useEffect(() => {
     loadData()
   }, [])
@@ -119,6 +128,14 @@ function TreatmentsPageContent() {
         console.error("Error loading treatments:", treatmentsError)
       } else {
         setTreatments(treatmentsData || [])
+
+        // Calculate stats
+        const total = treatmentsData?.length || 0
+        const active = treatmentsData?.filter((t) => t.is_active).length || 0
+        const inactive = total - active
+        const avgPrice = total > 0 ? treatmentsData.reduce((sum, t) => sum + t.base_price, 0) / total : 0
+
+        setStats({ total, active, inactive, avgPrice })
       }
 
       // Load addons
@@ -355,19 +372,76 @@ function TreatmentsPageContent() {
 
   return (
     <div className="container mx-auto py-6 space-y-6">
-      <div className="flex justify-between items-center">
+      {/* Header */}
+      <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold">Treatment Management</h1>
-          <p className="text-muted-foreground">Manage treatments, add-ons, and categories</p>
+          <h1 className="text-3xl font-bold">Treatments</h1>
+          <p className="text-muted-foreground">Manage treatments, pricing, and location-specific configurations</p>
         </div>
       </div>
 
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-blue-500" />
+              <div>
+                <p className="text-sm font-medium">Total Treatments</p>
+                <p className="text-2xl font-bold">{stats.total}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-green-500" />
+              <div>
+                <p className="text-sm font-medium">Active</p>
+                <p className="text-2xl font-bold">{stats.active}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-red-500" />
+              <div>
+                <p className="text-sm font-medium">Inactive</p>
+                <p className="text-2xl font-bold">{stats.inactive}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <DollarSign className="h-4 w-4 text-purple-500" />
+              <div>
+                <p className="text-sm font-medium">Avg Price</p>
+                <p className="text-2xl font-bold">${stats.avgPrice.toFixed(0)}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Main Content */}
       <Tabs defaultValue="treatments" className="space-y-4">
         <TabsList>
           <TabsTrigger value="treatments">Treatments</TabsTrigger>
           <TabsTrigger value="addons">Add-ons</TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
-          <TabsTrigger value="tester">System Tester</TabsTrigger>
+          <TabsTrigger value="test-treatments">
+            <TestTube className="h-4 w-4 mr-2" />
+            Test Treatments
+          </TabsTrigger>
+          <TabsTrigger value="test-locations">
+            <MapPin className="h-4 w-4 mr-2" />
+            Test Locations
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="treatments" className="space-y-4">
@@ -706,16 +780,12 @@ function TreatmentsPageContent() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="tester" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>System Tester</CardTitle>
-              <CardDescription>Test and validate the treatment system functionality</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <TreatmentSystemTester />
-            </CardContent>
-          </Card>
+        <TabsContent value="test-treatments" className="space-y-4">
+          <TreatmentSystemTester />
+        </TabsContent>
+
+        <TabsContent value="test-locations" className="space-y-4">
+          <LocationSystemTester />
         </TabsContent>
       </Tabs>
     </div>

@@ -1,17 +1,19 @@
 "use client"
 
-import type React from "react"
+import { useEffect } from "react"
 
-import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
-import { supabase } from "@/lib/supabase"
+import { useState } from "react"
+
+import type { ReactNode } from "react"
 import { Sidebar } from "@/components/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { AlertCircle } from "lucide-react"
+import { supabase } from "@/lib/supabase"
+import { useRouter } from "next/navigation"
 
 interface DashboardLayoutProps {
-  children: React.ReactNode
+  children: ReactNode
 }
 
 export function DashboardLayout({ children }: DashboardLayoutProps) {
@@ -116,11 +118,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   }
 
   return (
-    <div className="flex h-screen bg-gray-50">
+    <div className="flex h-screen bg-gray-100">
       <Sidebar user={user} />
-      <main className="flex-1 ml-64 overflow-auto">
+      <main className="flex-1 overflow-y-auto">
         <div className="p-6">{children}</div>
       </main>
     </div>
   )
 }
+
+export default DashboardLayout
