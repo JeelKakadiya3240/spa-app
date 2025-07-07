@@ -292,29 +292,34 @@ export async function updateUser(
     console.log("🆔 [DEBUG] User ID:", userId)
     console.log("📝 [DEBUG] Update data:", JSON.stringify(updates, null, 2))
 
-    // Prepare the update data
+    // First, get the current user data to ensure they exist and to correctly update full_name
+    const { data: existingProfile, error: fetchError } = await supabase
+      .from("user_profiles")
+      .select("first_name, last_name")
+      .eq("id", userId)
+      .single()
+
+    if (fetchError) {
+      console.error("❌ [DEBUG] Error fetching user before update:", fetchError)
+      return { success: false, error: "User not found. Cannot apply updates." }
+    }
+
+    // Prepare the update data, including any provided updates
     const updateData: any = {
+      ...updates,
       updated_at: new Date().toISOString(),
     }
 
-    if (updates.first_name !== undefined) updateData.first_name = updates.first_name
-    if (updates.last_name !== undefined) updateData.last_name = updates.last_name
-    if (updates.role !== undefined) updateData.role = updates.role
-    if (updates.is_active !== undefined) updateData.is_active = updates.is_active
-    if (updates.current_location_id !== undefined) updateData.current_location_id = updates.current_location_id
-    if (updates.view_all_locations !== undefined) updateData.view_all_locations = updates.view_all_locations
-    if (updates.location_ids !== undefined) updateData.location_ids = updates.location_ids
-
-    // Update full_name if first_name or last_name changed
+    // Correctly construct full_name if first_name or last_name is being changed
     if (updates.first_name !== undefined || updates.last_name !== undefined) {
-      const firstName = updates.first_name || ""
-      const lastName = updates.last_name || ""
-      updateData.full_name = `${firstName} ${lastName}`.trim()
+      const firstName = updates.first_name ?? existingProfile.first_name
+      const lastName = updates.last_name ?? existingProfile.last_name
+      updateData.full_name = `${firstName || ""} ${lastName || ""}`.trim()
     }
 
     console.log("📝 [DEBUG] Final update payload:", JSON.stringify(updateData, null, 2))
 
-    // Perform the update
+    // Perform the update. We use .single() here because we've already confirmed the user exists.
     const { data, error } = await supabase.from("user_profiles").update(updateData).eq("id", userId).select().single()
 
     console.log("📡 [DEBUG] Update query response:", { data: data?.id, error })
@@ -326,7 +331,7 @@ export async function updateUser(
 
     if (!data) {
       console.error("❌ [DEBUG] No data returned from update")
-      return { success: false, error: "Update succeeded but no data returned" }
+      return { success: false, error: "Update succeeded but no data was returned." }
     }
 
     console.log("✅ [DEBUG] User updated successfully:", data.id)
