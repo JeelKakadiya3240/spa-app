@@ -14,16 +14,16 @@ import { MapPin, ChevronDown, Check, Globe } from "lucide-react"
 import { setCurrentLocation } from "@/lib/user"
 
 interface LocationSwitcherProps {
-  currentLocation: any
-  availableLocations: any[]
-  userRole: string
-  onLocationChange: (location: any) => void
+  currentLocation?: any
+  availableLocations?: any[]
+  userRole?: string
+  onLocationChange?: (location: any) => void
 }
 
 export function LocationSwitcher({
   currentLocation,
-  availableLocations,
-  userRole,
+  availableLocations = [],
+  userRole = "staff",
   onLocationChange,
 }: LocationSwitcherProps) {
   const [isLoading, setIsLoading] = useState(false)
@@ -40,7 +40,7 @@ export function LocationSwitcher({
         return
       }
 
-      onLocationChange(location)
+      onLocationChange?.(location)
     } catch (error) {
       console.error("Error changing location:", error)
     } finally {
