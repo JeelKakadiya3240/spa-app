@@ -38,6 +38,19 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
   })
   const [validationErrors, setValidationErrors] = useState<string[]>([])
 
+  if (!locations || !Array.isArray(locations)) {
+    return (
+      <div className="p-4">
+        <Alert className="border-red-200 bg-red-50">
+          <AlertTriangle className="h-4 w-4 text-red-600" />
+          <AlertDescription className="text-red-800">
+            Error: Locations data is not available. Please try refreshing the page.
+          </AlertDescription>
+        </Alert>
+      </div>
+    )
+  }
+
   const addDebugLog = (message: string) => {
     const timestamp = new Date().toLocaleTimeString()
     const logMessage = `[${timestamp}] ${message}`
@@ -276,10 +289,10 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
     }
   }
 
-  // Get available locations for current location selection
+  // Replace the existing availableCurrentLocations calculation with:
   const availableCurrentLocations = formData.view_all_locations
-    ? locations
-    : locations.filter((loc) => formData.location_ids.includes(loc.id))
+    ? locations || []
+    : (locations || []).filter((loc) => formData.location_ids.includes(loc.id))
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
@@ -536,7 +549,8 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
                 <Label className="text-sm font-medium">Assigned Locations</Label>
                 <p className="text-xs text-muted-foreground mb-3">Select which locations this user can access</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {locations.map((location) => (
+                  {/* In the location selection grid, wrap the locations.map with a safety check: */}
+                  {(locations || []).map((location) => (
                     <div key={location.id} className="flex items-center space-x-2">
                       <Checkbox
                         id={`location-${location.id}`}
@@ -589,8 +603,9 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
                 <div>
                   <Label className="text-sm font-medium">Selected Locations ({formData.location_ids.length})</Label>
                   <div className="flex flex-wrap gap-2 mt-2">
+                    {/* In the selected locations summary, update the map function: */}
                     {formData.location_ids.map((locationId) => {
-                      const location = locations.find((l) => l.id === locationId)
+                      const location = (locations || []).find((l) => l.id === locationId)
                       return location ? (
                         <Badge key={locationId} variant="secondary" className="text-xs">
                           {location.name}
