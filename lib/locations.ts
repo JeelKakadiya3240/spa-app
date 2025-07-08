@@ -95,8 +95,11 @@ export interface UserProfile {
   id: string
   email: string
   full_name: string
+  first_name?: string
+  last_name?: string
   role: string
   is_active: boolean
+  view_all_locations?: boolean
   created_at: string
   updated_at: string
 }
@@ -363,38 +366,51 @@ export async function getAllLocationStats(): Promise<{
   }
 }
 
-// Get unassigned users
+// Get unassigned users - improved to work with existing data
 export async function getUnassignedUsers(): Promise<UserProfile[]> {
   try {
     console.log("🔍 [DEBUG] getUnassignedUsers called")
 
-    // Get all users who are not assigned to any location
-    const { data, error } = await supabase
+    // First, try to get all active users
+    const { data: allUsers, error: allUsersError } = await supabase
       .from("user_profiles")
-      .select(`
-        *
-      `)
+      .select("*")
       .eq("is_active", true)
-      .not(
-        "id",
-        "in",
-        `(
-        SELECT DISTINCT user_id 
-        FROM user_location_assignments 
-        WHERE is_active = true
-      )`,
-      )
 
-    if (error) {
-      console.error("❌ [DEBUG] Error fetching unassigned users:", error)
-      throw new Error(error.message)
+    if (allUsersError) {
+      console.error("❌ [DEBUG] Error fetching all users:", allUsersError)
+      return []
     }
 
+    console.log("📡 [DEBUG] Found total active users:", allUsers?.length || 0)
+
+    if (!allUsers || allUsers.length === 0) {
+      console.log("📡 [DEBUG] No active users found")
+      return []
+    }
+
+    // Get all user IDs that are currently assigned to locations
+    const { data: assignments, error: assignmentsError } = await supabase
+      .from("user_location_assignments")
+      .select("user_id")
+      .eq("is_active", true)
+
+    if (assignmentsError) {
+      console.error("❌ [DEBUG] Error fetching assignments:", assignmentsError)
+      // If we can't get assignments, return all users as potentially unassigned
+      return allUsers as UserProfile[]
+    }
+
+    const assignedUserIds = new Set(assignments?.map((a) => a.user_id) || [])
+    const unassignedUsers = allUsers.filter((user) => !assignedUserIds.has(user.id))
+
     console.log("📡 [DEBUG] getUnassignedUsers response:", {
-      userCount: data?.length || 0,
+      totalUsers: allUsers.length,
+      assignedUsers: assignedUserIds.size,
+      unassignedUsers: unassignedUsers.length,
     })
 
-    return data || []
+    return unassignedUsers as UserProfile[]
   } catch (error) {
     console.error("❌ [DEBUG] Error in getUnassignedUsers:", error)
     return []
@@ -423,7 +439,7 @@ export async function getLocationStaff(locationId: string): Promise<UserProfile[
 
     if (error) {
       console.error("❌ [DEBUG] Error fetching location staff:", error)
-      throw new Error(error.message)
+      return []
     }
 
     // Extract user profiles from the nested structure
@@ -606,7 +622,7 @@ export async function getLocationTreatments(locationId: string): Promise<Locatio
 
     if (error) {
       console.error("❌ Error fetching location treatments:", error)
-      throw new Error(`Failed to fetch location treatments: ${error.message}`)
+      return []
     }
 
     return data as LocationTreatment[]
@@ -616,7 +632,7 @@ export async function getLocationTreatments(locationId: string): Promise<Locatio
   }
 }
 
-// Get available treatments (not assigned to location)
+// Get available treatments (not assigned to location) - improved to work with existing data
 export async function getAvailableTreatments(locationId: string): Promise<Treatment[]> {
   try {
     console.log("🔄 getAvailableTreatments called for location:", locationId)
@@ -625,31 +641,50 @@ export async function getAvailableTreatments(locationId: string): Promise<Treatm
       throw new Error("Invalid location ID format")
     }
 
-    // Get treatments not assigned to this location
-    const { data, error } = await supabase
+    // First, get all active treatments
+    const { data: allTreatments, error: allTreatmentsError } = await supabase
       .from("treatments")
       .select(`
         *,
         treatment_categories(*)
       `)
       .eq("is_active", true)
-      .not(
-        "id",
-        "in",
-        `(
-        SELECT treatment_id 
-        FROM location_treatments 
-        WHERE location_id = '${locationId}'
-      )`,
-      )
       .order("name")
 
-    if (error) {
-      console.error("❌ Error fetching available treatments:", error)
-      throw new Error(`Failed to fetch available treatments: ${error.message}`)
+    if (allTreatmentsError) {
+      console.error("❌ Error fetching all treatments:", allTreatmentsError)
+      return []
     }
 
-    return data as Treatment[]
+    console.log("📡 [DEBUG] Found total active treatments:", allTreatments?.length || 0)
+
+    if (!allTreatments || allTreatments.length === 0) {
+      console.log("📡 [DEBUG] No active treatments found")
+      return []
+    }
+
+    // Get treatments already assigned to this location
+    const { data: assignedTreatments, error: assignedError } = await supabase
+      .from("location_treatments")
+      .select("treatment_id")
+      .eq("location_id", locationId)
+
+    if (assignedError) {
+      console.error("❌ Error fetching assigned treatments:", assignedError)
+      // If we can't get assigned treatments, return all treatments as potentially available
+      return allTreatments as Treatment[]
+    }
+
+    const assignedTreatmentIds = new Set(assignedTreatments?.map((lt) => lt.treatment_id) || [])
+    const availableTreatments = allTreatments.filter((treatment) => !assignedTreatmentIds.has(treatment.id))
+
+    console.log("📡 [DEBUG] getAvailableTreatments response:", {
+      totalTreatments: allTreatments.length,
+      assignedTreatments: assignedTreatmentIds.size,
+      availableTreatments: availableTreatments.length,
+    })
+
+    return availableTreatments as Treatment[]
   } catch (error) {
     console.error("❌ Error in getAvailableTreatments:", error)
     return []
