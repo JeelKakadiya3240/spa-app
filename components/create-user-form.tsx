@@ -7,353 +7,497 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { createUser, type CreateUserData, type UserProfile } from "@/lib/user"
-import type { Location } from "@/lib/locations"
-import { User, MapPin, Shield, AlertCircle, Eye, EyeOff } from "lucide-react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { toast } from "sonner"
+import { createUser, type Location, type CreateUserData } from "@/lib/user"
+import { Users, MapPin, Shield, AlertTriangle, Info, CheckCircle, Eye, EyeOff } from "lucide-react"
 
 interface CreateUserFormProps {
   locations: Location[]
-  onSuccess: (user: UserProfile) => void
+  onSuccess: () => void
   onCancel: () => void
 }
 
 export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFormProps) {
-  const [formData, setFormData] = useState<CreateUserData>({
+  const [loading, setLoading] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [formData, setFormData] = useState({
     email: "",
     password: "",
     first_name: "",
     last_name: "",
-    role: "office",
-    location_ids: [],
-    current_location_id: null,
+    role: "office" as "admin" | "office" | "aesthetician" | "consultant",
+    view_all_locations: false,
+    location_ids: [] as string[],
+    current_location_id: "",
   })
+  const [validationErrors, setValidationErrors] = useState<string[]>([])
 
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [showPassword, setShowPassword] = useState(false)
-  const [showDebug, setShowDebug] = useState(false)
+  // Get role-based constraints
+  const getRoleConstraints = (role: string) => {
+    switch (role) {
+      case "admin":
+        return {
+          forceViewAllLocations: true,
+          canChangeViewAllLocations: false,
+          requiresLocationAssignment: false,
+          requiresCurrentLocation: false,
+          description: "Admins always have access to all locations and cannot be restricted to specific locations.",
+        }
+      case "office":
+        return {
+          forceViewAllLocations: false,
+          canChangeViewAllLocations: true,
+          requiresLocationAssignment: true,
+          requiresCurrentLocation: true,
+          description: "Office staff can have access to all locations or be assigned to specific locations.",
+        }
+      case "aesthetician":
+      case "consultant":
+        return {
+          forceViewAllLocations: false,
+          canChangeViewAllLocations: false,
+          requiresLocationAssignment: true,
+          requiresCurrentLocation: true,
+          description: `${role.charAt(0).toUpperCase() + role.slice(1)}s must be assigned to specific locations and cannot have access to all locations.`,
+        }
+      default:
+        return {
+          forceViewAllLocations: false,
+          canChangeViewAllLocations: true,
+          requiresLocationAssignment: true,
+          requiresCurrentLocation: true,
+          description: "Standard location access rules apply.",
+        }
+    }
+  }
 
+  const roleConstraints = getRoleConstraints(formData.role)
+
+  // Handle role change
+  const handleRoleChange = (newRole: string) => {
+    const newConstraints = getRoleConstraints(newRole)
+    const updatedFormData = {
+      ...formData,
+      role: newRole as "admin" | "office" | "aesthetician" | "consultant",
+    }
+
+    // Apply role-based constraints
+    if (newConstraints.forceViewAllLocations) {
+      updatedFormData.view_all_locations = true
+      updatedFormData.location_ids = []
+      updatedFormData.current_location_id = ""
+    } else if (newRole === "aesthetician" || newRole === "consultant") {
+      updatedFormData.view_all_locations = false
+      // Keep existing location assignments if any
+    }
+
+    setFormData(updatedFormData)
+    validateForm(updatedFormData)
+  }
+
+  // Handle view all locations toggle
+  const handleViewAllLocationsChange = (checked: boolean) => {
+    const updatedFormData = {
+      ...formData,
+      view_all_locations: checked,
+    }
+
+    if (checked) {
+      // Switching to all locations access
+      updatedFormData.location_ids = []
+      updatedFormData.current_location_id = ""
+    } else {
+      // Switching to specific locations access
+      // Default to first location if available
+      if (locations.length > 0) {
+        updatedFormData.location_ids = [locations[0].id]
+        updatedFormData.current_location_id = locations[0].id
+      }
+    }
+
+    setFormData(updatedFormData)
+    validateForm(updatedFormData)
+  }
+
+  // Handle location selection
+  const handleLocationToggle = (locationId: string) => {
+    const updatedLocationIds = formData.location_ids.includes(locationId)
+      ? formData.location_ids.filter((id) => id !== locationId)
+      : [...formData.location_ids, locationId]
+
+    const updatedFormData = {
+      ...formData,
+      location_ids: updatedLocationIds,
+    }
+
+    // If current location is no longer in the selected locations, clear it
+    if (!updatedLocationIds.includes(formData.current_location_id)) {
+      updatedFormData.current_location_id = updatedLocationIds.length > 0 ? updatedLocationIds[0] : ""
+    }
+
+    setFormData(updatedFormData)
+    validateForm(updatedFormData)
+  }
+
+  // Validate form
+  const validateForm = (data = formData) => {
+    const errors: string[] = []
+
+    // Basic validation
+    if (!data.email.trim()) {
+      errors.push("Email is required")
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+      errors.push("Please enter a valid email address")
+    }
+
+    if (!data.password.trim()) {
+      errors.push("Password is required")
+    } else if (data.password.length < 6) {
+      errors.push("Password must be at least 6 characters long")
+    }
+
+    if (!data.first_name.trim()) {
+      errors.push("First name is required")
+    }
+    if (!data.last_name.trim()) {
+      errors.push("Last name is required")
+    }
+
+    // Role-based validation
+    const constraints = getRoleConstraints(data.role)
+
+    if (!data.view_all_locations) {
+      // Specific location access validation
+      if (constraints.requiresLocationAssignment && data.location_ids.length === 0) {
+        errors.push(
+          `${data.role.charAt(0).toUpperCase() + data.role.slice(1)}s must have at least one location assigned`,
+        )
+      }
+
+      if (constraints.requiresCurrentLocation && data.location_ids.length > 0 && !data.current_location_id) {
+        errors.push("A current location must be selected")
+      }
+
+      if (data.current_location_id && !data.location_ids.includes(data.current_location_id)) {
+        errors.push("Current location must be one of the assigned locations")
+      }
+    }
+
+    setValidationErrors(errors)
+    return errors.length === 0
+  }
+
+  // Handle form submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setLoading(true)
-    setError(null)
 
-    console.log("🚀 [DEBUG] Create user form submission started")
-    console.log("📝 [DEBUG] Form data being submitted:", { ...formData, password: "[REDACTED]" })
+    if (!validateForm()) {
+      toast.error("Please fix the validation errors before submitting")
+      return
+    }
+
+    setLoading(true)
 
     try {
-      // Validate required fields
-      if (!formData.email || !formData.password || !formData.first_name || !formData.last_name) {
-        throw new Error("Please fill in all required fields")
+      console.log("🔄 [DEBUG] Submitting user creation:", { ...formData, password: "[REDACTED]" })
+
+      const createData: CreateUserData = {
+        email: formData.email.trim(),
+        password: formData.password,
+        first_name: formData.first_name.trim(),
+        last_name: formData.last_name.trim(),
+        role: formData.role,
+        location_ids: formData.view_all_locations ? [] : formData.location_ids,
+        current_location_id: formData.view_all_locations ? null : formData.current_location_id || null,
       }
 
-      if (formData.role !== "admin" && formData.location_ids.length === 0) {
-        throw new Error("Please select at least one location for non-admin users")
-      }
+      const result = await createUser(createData)
 
-      const result = await createUser(formData)
-
-      console.log("📡 [DEBUG] Create user result:", result)
-
-      if (result.success && result.profile) {
-        console.log("✅ [DEBUG] User created successfully")
+      if (result.success) {
         toast.success("User created successfully")
-        onSuccess(result.profile)
+        onSuccess()
       } else {
-        console.error("❌ [DEBUG] Create user failed:", result.error)
-        setError(result.error || "Failed to create user")
+        console.error("❌ [DEBUG] Creation failed:", result.error)
         toast.error(result.error || "Failed to create user")
       }
-    } catch (err) {
-      console.error("❌ [DEBUG] Form submission error:", err)
-      const errorMessage = err instanceof Error ? err.message : "Unknown error occurred"
-      setError(errorMessage)
-      toast.error(errorMessage)
+    } catch (error) {
+      console.error("❌ [DEBUG] Submit error:", error)
+      toast.error("An unexpected error occurred")
     } finally {
       setLoading(false)
     }
   }
 
-  const handleLocationToggle = (locationId: string, checked: boolean) => {
-    console.log("🔄 [DEBUG] Location toggle:", { locationId, checked })
-
-    setFormData((prev) => ({
-      ...prev,
-      location_ids: checked ? [...prev.location_ids, locationId] : prev.location_ids.filter((id) => id !== locationId),
-    }))
-  }
-
-  const handleFieldChange = (field: keyof CreateUserData, value: any) => {
-    console.log("🔄 [DEBUG] Field change:", { field, value })
-    setFormData((prev) => ({ ...prev, [field]: value }))
-  }
-
-  const isAdmin = formData.role === "admin"
-  const assignedLocations = locations.filter((loc) => formData.location_ids.includes(loc.id))
+  // Get available locations for current location selection
+  const availableCurrentLocations = formData.view_all_locations
+    ? locations
+    : locations.filter((loc) => formData.location_ids.includes(loc.id))
 
   return (
-    <div className="max-h-[80vh] overflow-y-auto">
-      <div className="space-y-6 p-4">
-        {/* Debug Information */}
-        <div className="flex justify-between items-center">
-          <h2 className="text-2xl font-bold">Create New User</h2>
-          <Button type="button" variant="outline" size="sm" onClick={() => setShowDebug(!showDebug)}>
-            {showDebug ? <EyeOff className="h-4 w-4 mr-2" /> : <Eye className="h-4 w-4 mr-2" />}
-            {showDebug ? "Hide Debug" : "Show Debug"}
-          </Button>
+    <form onSubmit={handleSubmit} className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
+          <Users className="h-5 w-5 text-primary" />
         </div>
+        <div>
+          <h3 className="text-lg font-semibold">Create New User</h3>
+          <p className="text-sm text-muted-foreground">Add a new team member to the system</p>
+        </div>
+      </div>
 
-        <p className="text-muted-foreground">
-          Add a new user to the system with appropriate permissions and location access.
-        </p>
+      {/* Validation Errors */}
+      {validationErrors.length > 0 && (
+        <Alert className="border-red-200 bg-red-50">
+          <AlertTriangle className="h-4 w-4 text-red-600" />
+          <AlertDescription className="text-red-800">
+            <div className="font-medium mb-2">Please fix the following errors:</div>
+            <ul className="list-disc list-inside space-y-1">
+              {validationErrors.map((error, index) => (
+                <li key={index} className="text-sm">
+                  {error}
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
 
-        {showDebug && (
-          <Card className="border-yellow-200 bg-yellow-50">
-            <CardHeader>
-              <CardTitle className="text-yellow-800 flex items-center gap-2">
-                <AlertCircle className="h-5 w-5" />
-                Debug Information
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 max-h-64 overflow-y-auto">
-              <div>
-                <Label className="text-sm font-medium text-yellow-800">Current Form Data:</Label>
-                <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
-                  {JSON.stringify({ ...formData, password: "[REDACTED]" }, null, 2)}
-                </pre>
-              </div>
+      {/* Basic Information */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Basic Information</CardTitle>
+          <CardDescription>Enter the user's personal and login information</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div>
+            <Label htmlFor="email">Email Address</Label>
+            <Input
+              id="email"
+              type="email"
+              value={formData.email}
+              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              placeholder="Enter email address"
+              required
+            />
+            <p className="text-xs text-muted-foreground mt-1">This will be used for signing in to the system</p>
+          </div>
 
-              <div>
-                <Label className="text-sm font-medium text-yellow-800">Available Locations:</Label>
-                <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
-                  {JSON.stringify(locations, null, 2)}
-                </pre>
-              </div>
+          <div>
+            <Label htmlFor="password">Password</Label>
+            <div className="relative">
+              <Input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                value={formData.password}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                placeholder="Enter password"
+                required
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">Must be at least 6 characters long</p>
+          </div>
 
-              <div>
-                <Label className="text-sm font-medium text-yellow-800">Selected Locations:</Label>
-                <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
-                  {JSON.stringify(assignedLocations, null, 2)}
-                </pre>
-              </div>
-            </CardContent>
-          </Card>
-        )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="first_name">First Name</Label>
+              <Input
+                id="first_name"
+                value={formData.first_name}
+                onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                placeholder="Enter first name"
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="last_name">Last Name</Label>
+              <Input
+                id="last_name"
+                value={formData.last_name}
+                onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
+                placeholder="Enter last name"
+                required
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
-        {error && (
-          <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              <strong>Error:</strong> {error}
-              <br />
-              <em>Check browser console for detailed logs</em>
+      {/* Role and Permissions */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Shield className="h-4 w-4" />
+            Role and Permissions
+          </CardTitle>
+          <CardDescription>Configure the user's role and access level</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div>
+            <Label htmlFor="role">Role</Label>
+            <Select value={formData.role} onValueChange={handleRoleChange}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="admin">Administrator</SelectItem>
+                <SelectItem value="office">Office Staff</SelectItem>
+                <SelectItem value="aesthetician">Aesthetician</SelectItem>
+                <SelectItem value="consultant">Consultant</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Role-based constraints info */}
+          <Alert className="border-blue-200 bg-blue-50">
+            <Info className="h-4 w-4 text-blue-600" />
+            <AlertDescription className="text-blue-800">
+              <div className="font-medium mb-1">Role-based Access Rules:</div>
+              <p className="text-sm">{roleConstraints.description}</p>
             </AlertDescription>
           </Alert>
-        )}
+        </CardContent>
+      </Card>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Basic Information */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <User className="h-5 w-5" />
-                Basic Information
-              </CardTitle>
-              <CardDescription>Enter the user's personal information</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="email">Email Address *</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => handleFieldChange("email", e.target.value)}
-                  placeholder="user@example.com"
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="password">Password *</Label>
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    value={formData.password}
-                    onChange={(e) => handleFieldChange("password", e.target.value)}
-                    placeholder="Enter a secure password"
-                    required
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                    onClick={() => setShowPassword(!showPassword)}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </Button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="first_name">First Name *</Label>
-                  <Input
-                    id="first_name"
-                    value={formData.first_name}
-                    onChange={(e) => handleFieldChange("first_name", e.target.value)}
-                    placeholder="Enter first name"
-                    required
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="last_name">Last Name *</Label>
-                  <Input
-                    id="last_name"
-                    value={formData.last_name}
-                    onChange={(e) => handleFieldChange("last_name", e.target.value)}
-                    placeholder="Enter last name"
-                    required
-                  />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Role & Permissions */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Shield className="h-5 w-5" />
-                Role & Permissions
-              </CardTitle>
-              <CardDescription>Set the user's role and access permissions</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="role">Role *</Label>
-                <Select value={formData.role} onValueChange={(value) => handleFieldChange("role", value)}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="admin">Administrator</SelectItem>
-                    <SelectItem value="office">Office Staff</SelectItem>
-                    <SelectItem value="aesthetician">Aesthetician</SelectItem>
-                    <SelectItem value="consultant">Consultant</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {isAdmin && (
-                <Alert>
-                  <Shield className="h-4 w-4" />
-                  <AlertDescription>
-                    Administrators have access to all locations and system settings automatically.
-                  </AlertDescription>
-                </Alert>
+      {/* Location Access */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <MapPin className="h-4 w-4" />
+            Location Access
+          </CardTitle>
+          <CardDescription>Configure which locations this user can access</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* All Locations Toggle */}
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id="view_all_locations"
+              checked={formData.view_all_locations}
+              onCheckedChange={handleViewAllLocationsChange}
+              disabled={!roleConstraints.canChangeViewAllLocations}
+            />
+            <Label htmlFor="view_all_locations" className="flex items-center gap-2">
+              Access to All Locations
+              {roleConstraints.forceViewAllLocations && (
+                <Badge variant="secondary" className="text-xs">
+                  Required for Role
+                </Badge>
               )}
-            </CardContent>
-          </Card>
-
-          {/* Location Access */}
-          {!isAdmin && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <MapPin className="h-5 w-5" />
-                  Location Access
-                </CardTitle>
-                <CardDescription>Select which locations this user can access</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ScrollArea className="h-32 md:h-48">
-                  <div className="space-y-3">
-                    {locations.map((location) => (
-                      <div key={location.id} className="flex items-center space-x-2">
-                        <Checkbox
-                          id={location.id}
-                          checked={formData.location_ids.includes(location.id)}
-                          onCheckedChange={(checked) => handleLocationToggle(location.id, checked as boolean)}
-                        />
-                        <Label htmlFor={location.id} className="flex-1">
-                          <div>
-                            <div className="font-medium">{location.name}</div>
-                            <div className="text-sm text-muted-foreground">
-                              {location.address && `${location.address}, `}
-                              {location.city}, {location.state}
-                            </div>
-                          </div>
-                        </Label>
-                      </div>
-                    ))}
-                  </div>
-                </ScrollArea>
-
-                {assignedLocations.length > 0 && (
-                  <div className="mt-4">
-                    <Label className="text-sm font-medium">Selected Locations:</Label>
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {assignedLocations.map((location) => (
-                        <div
-                          key={location.id}
-                          className="bg-secondary text-secondary-foreground px-2 py-1 rounded text-sm"
-                        >
-                          {location.name}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Current Location */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Current Location</CardTitle>
-              <CardDescription>Set the user's current working location</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Select
-                value={formData.current_location_id || "default"}
-                onValueChange={(value) => handleFieldChange("current_location_id", value === "default" ? null : value)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select current location" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="default">No specific location</SelectItem>
-                  {(isAdmin ? locations : assignedLocations).map((location) => (
-                    <SelectItem key={location.id} value={location.id}>
-                      {location.name} - {location.city}, {location.state}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </CardContent>
-          </Card>
-
-          {/* Form Actions */}
-          <div className="flex justify-end space-x-2">
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={loading}>
-              {loading ? "Creating..." : "Create User"}
-            </Button>
+              {!roleConstraints.canChangeViewAllLocations && formData.role !== "admin" && (
+                <Badge variant="outline" className="text-xs">
+                  Not Available for Role
+                </Badge>
+              )}
+            </Label>
           </div>
-        </form>
+
+          {formData.view_all_locations ? (
+            <Alert className="border-green-200 bg-green-50">
+              <CheckCircle className="h-4 w-4 text-green-600" />
+              <AlertDescription className="text-green-800">
+                <div className="font-medium mb-1">All Locations Access</div>
+                <p className="text-sm">This user will have access to all current and future locations.</p>
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-4">
+              {/* Location Selection */}
+              <div>
+                <Label className="text-sm font-medium">Assigned Locations</Label>
+                <p className="text-xs text-muted-foreground mb-3">Select which locations this user can access</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {locations.map((location) => (
+                    <div key={location.id} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`location-${location.id}`}
+                        checked={formData.location_ids.includes(location.id)}
+                        onCheckedChange={() => handleLocationToggle(location.id)}
+                      />
+                      <Label htmlFor={`location-${location.id}`} className="text-sm">
+                        <div>
+                          <div className="font-medium">{location.name}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {location.city}, {location.state}
+                          </div>
+                        </div>
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Current Location Selection */}
+              {formData.location_ids.length > 0 && (
+                <div>
+                  <Label htmlFor="current_location">Current Location</Label>
+                  <Select
+                    value={formData.current_location_id}
+                    onValueChange={(value) => setFormData({ ...formData, current_location_id: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select current location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableCurrentLocations.map((location) => (
+                        <SelectItem key={location.id} value={location.id}>
+                          {location.name} - {location.city}, {location.state}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    The location this user will see by default when they sign in
+                  </p>
+                </div>
+              )}
+
+              {/* Selected Locations Summary */}
+              {formData.location_ids.length > 0 && (
+                <div>
+                  <Label className="text-sm font-medium">Selected Locations ({formData.location_ids.length})</Label>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {formData.location_ids.map((locationId) => {
+                      const location = locations.find((l) => l.id === locationId)
+                      return location ? (
+                        <Badge key={locationId} variant="secondary" className="text-xs">
+                          {location.name}
+                          {formData.current_location_id === locationId && (
+                            <span className="ml-1 text-primary">• Current</span>
+                          )}
+                        </Badge>
+                      ) : null
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Form Actions */}
+      <div className="flex justify-end gap-3 pt-4 border-t">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={loading || validationErrors.length > 0}>
+          {loading ? "Creating..." : "Create User"}
+        </Button>
       </div>
-    </div>
+    </form>
   )
 }

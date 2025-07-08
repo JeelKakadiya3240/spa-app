@@ -13,6 +13,8 @@ export interface UserProfile {
   is_active: boolean
   created_at: string
   updated_at: string
+  deactivated_at?: string
+  deactivated_by?: string
   location_ids?: string[] // Computed field for backward compatibility
   current_location_id?: string // New field for current location
 }
@@ -37,6 +39,8 @@ export interface LocationAssignment {
   location_id: string
   assigned_at: string
   assigned_by?: string
+  assigned_until?: string // New field for tracking when assignment ended
+  is_active: boolean
 }
 
 export interface EffectiveLocation {
@@ -76,6 +80,30 @@ export interface UpdateUserData {
   current_location_id?: string | null
 }
 
+// Helper function to get display name for users (including deactivated)
+export function getUserDisplayName(user: UserProfile): string {
+  const baseName =
+    user.full_name || `${user.first_name || ""} ${user.last_name || ""}`.trim() || user.email.split("@")[0]
+
+  if (!user.is_active) {
+    return `${baseName} (Former Staff)`
+  }
+
+  return baseName
+}
+
+// Helper function to get user display name with role context
+export function getUserDisplayNameWithRole(user: UserProfile): string {
+  const baseName =
+    user.full_name || `${user.first_name || ""} ${user.last_name || ""}`.trim() || user.email.split("@")[0]
+
+  if (!user.is_active) {
+    return `${baseName} (Former ${user.role.charAt(0).toUpperCase() + user.role.slice(1)})`
+  }
+
+  return baseName
+}
+
 // Get current user with profile and location context
 export async function getCurrentUserWithProfile(): Promise<{
   success: boolean
@@ -113,6 +141,12 @@ export async function getCurrentUserWithProfile(): Promise<{
     if (!profile) {
       console.log("❌ [DEBUG] No profile found")
       return { success: false, error: "Profile not found" }
+    }
+
+    // Check if user is deactivated
+    if (!profile.is_active) {
+      console.log("⚠️ [DEBUG] User is deactivated")
+      return { success: false, error: "Account has been deactivated" }
     }
 
     // Get available locations using manual query instead of database function
@@ -236,16 +270,16 @@ async function getUserProfileWithLocations(userId: string): Promise<UserWithLoca
   }
 }
 
-// Get all active users
+// Get all users including deactivated ones for admin purposes
 export async function getAllUsers(): Promise<{ success: boolean; users?: UserProfile[]; error?: string }> {
   try {
     const supabase = createClient()
 
-    // Get all users with their location assignments
+    // Get all users including deactivated ones
     const { data: users, error: usersError } = await supabase
       .from("user_profiles")
       .select("*")
-      .eq("is_active", true)
+      .order("is_active", { ascending: false }) // Active users first
       .order("full_name")
 
     if (usersError) throw usersError
@@ -270,7 +304,7 @@ export async function getAllUsers(): Promise<{ success: boolean; users?: UserPro
   }
 }
 
-// Get users with their location assignments
+// Get users with their location assignments (including deactivated for historical data)
 export async function getUsersWithLocations(): Promise<{
   success: boolean
   users?: UserWithLocations[]
@@ -278,11 +312,11 @@ export async function getUsersWithLocations(): Promise<{
 }> {
   try {
     const supabase = createClient()
-    // First get all users
+    // First get all users including deactivated
     const { data: users, error: usersError } = await supabase
       .from("user_profiles")
       .select("*")
-      .eq("is_active", true)
+      .order("is_active", { ascending: false }) // Active users first
       .order("full_name")
 
     if (usersError) throw usersError
@@ -417,7 +451,7 @@ export async function getUserEffectiveLocations(
   }
 }
 
-// Assign user to location
+// Assign user to location with proper timestamp tracking
 export async function assignUserToLocation(
   userId: string,
   locationId: string,
@@ -429,7 +463,7 @@ export async function assignUserToLocation(
     // Check if assignment already exists
     const { data: existing, error: checkError } = await supabase
       .from("user_location_assignments")
-      .select("id")
+      .select("id, is_active")
       .eq("user_id", userId)
       .eq("location_id", locationId)
       .maybeSingle()
@@ -438,8 +472,22 @@ export async function assignUserToLocation(
       throw checkError
     }
 
-    if (existing) {
-      console.log("Assignment already exists")
+    if (existing && existing.is_active) {
+      console.log("Active assignment already exists")
+      return { success: true }
+    }
+
+    if (existing && !existing.is_active) {
+      // Reactivate existing assignment
+      const { error: updateError } = await supabase
+        .from("user_location_assignments")
+        .update({
+          is_active: true,
+          assigned_until: null, // Clear the end date
+        })
+        .eq("id", existing.id)
+
+      if (updateError) throw updateError
       return { success: true }
     }
 
@@ -464,16 +512,21 @@ export async function assignUserToLocation(
   }
 }
 
-// Remove user from location
+// Remove user from location with proper timestamp tracking
 export async function removeUserFromLocation(
   userId: string,
   locationId: string,
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = createClient()
+
+    // Instead of deleting, mark as inactive and set end date
     const { error } = await supabase
       .from("user_location_assignments")
-      .delete()
+      .update({
+        is_active: false,
+        assigned_until: new Date().toISOString(),
+      })
       .eq("user_id", userId)
       .eq("location_id", locationId)
 
@@ -489,7 +542,7 @@ export async function removeUserFromLocation(
   }
 }
 
-// Get user location assignments (direct table access)
+// Get user location assignments (direct table access) - shows historical data
 export async function getUserLocationAssignments(
   userId: string,
 ): Promise<{ success: boolean; assignments?: LocationAssignment[]; error?: string }> {
@@ -609,7 +662,7 @@ export async function createUser(userData: CreateUserData): Promise<{
   }
 }
 
-// Update updateUser function with better error handling and proper single row handling
+// Update updateUser function with proper role-based location access logic
 export async function updateUser(
   userId: string,
   userData: UpdateUserData,
@@ -638,6 +691,66 @@ export async function updateUser(
 
     console.log("📋 [DEBUG] Current user data:", currentUser)
 
+    // Validate role-based location access rules
+    const newRole = userData.role || currentUser.role
+    const requestedViewAllLocations = userData.view_all_locations
+
+    // Apply role-based restrictions
+    let finalViewAllLocations: boolean
+    if (newRole === "admin") {
+      // Admin always has view_all_locations = true
+      finalViewAllLocations = true
+      if (requestedViewAllLocations === false) {
+        console.log("⚠️ [DEBUG] Admin role requires view_all_locations = true, overriding request")
+      }
+    } else if (newRole === "aesthetician" || newRole === "consultant") {
+      // Aesthetician/consultant always has view_all_locations = false
+      finalViewAllLocations = false
+      if (requestedViewAllLocations === true) {
+        console.log("⚠️ [DEBUG] Aesthetician/consultant role requires view_all_locations = false, overriding request")
+      }
+    } else {
+      // Office role can have either true or false
+      finalViewAllLocations =
+        requestedViewAllLocations !== undefined ? requestedViewAllLocations : currentUser.view_all_locations
+    }
+
+    // Validate location requirements based on final view_all_locations setting
+    if (!finalViewAllLocations) {
+      // User will have specific location assignments - validate requirements
+      if (!userData.location_ids || userData.location_ids.length === 0) {
+        throw new Error("Users with specific location access must have at least one location assigned")
+      }
+
+      // Validate that all requested locations exist and are active
+      const { data: validLocations, error: locationError } = await supabase
+        .from("locations")
+        .select("id")
+        .in("id", userData.location_ids)
+        .eq("is_active", true)
+
+      if (locationError) {
+        throw new Error(`Failed to validate locations: ${locationError.message}`)
+      }
+
+      const validLocationIds = validLocations?.map((l) => l.id) || []
+      const invalidLocations = userData.location_ids.filter((id) => !validLocationIds.includes(id))
+
+      if (invalidLocations.length > 0) {
+        throw new Error(`Invalid or inactive locations: ${invalidLocations.join(", ")}`)
+      }
+
+      // Validate current_location_id requirement for specific access users
+      if (!userData.current_location_id) {
+        throw new Error("Users with specific location access must have a current location selected")
+      }
+
+      // Validate current_location_id is in assigned locations
+      if (!userData.location_ids.includes(userData.current_location_id)) {
+        throw new Error("Current location must be one of the assigned locations")
+      }
+    }
+
     // Build update object with only the fields that should be updated
     const updateData: any = {}
 
@@ -651,17 +764,33 @@ export async function updateUser(
     if (userData.role !== undefined && userData.role !== currentUser.role) {
       updateData.role = userData.role
     }
-    if (userData.view_all_locations !== undefined && userData.view_all_locations !== currentUser.view_all_locations) {
-      updateData.view_all_locations = userData.view_all_locations
+    if (finalViewAllLocations !== currentUser.view_all_locations) {
+      updateData.view_all_locations = finalViewAllLocations
     }
     if (userData.is_active !== undefined && userData.is_active !== currentUser.is_active) {
       updateData.is_active = userData.is_active
+
+      // If deactivating user, record deactivation timestamp
+      if (!userData.is_active) {
+        updateData.deactivated_at = new Date().toISOString()
+        // Note: deactivated_by should be set by the calling function based on current user
+      }
     }
-    if (
-      userData.current_location_id !== undefined &&
-      userData.current_location_id !== currentUser.current_location_id
-    ) {
-      updateData.current_location_id = userData.current_location_id
+
+    // Handle current_location_id based on view_all_locations setting
+    if (finalViewAllLocations) {
+      // For all-access users, current_location_id is optional
+      if (
+        userData.current_location_id !== undefined &&
+        userData.current_location_id !== currentUser.current_location_id
+      ) {
+        updateData.current_location_id = userData.current_location_id
+      }
+    } else {
+      // For specific-access users, current_location_id is required and must be in assigned locations
+      if (userData.current_location_id && userData.current_location_id !== currentUser.current_location_id) {
+        updateData.current_location_id = userData.current_location_id
+      }
     }
 
     console.log("📤 [DEBUG] Update data to be applied:", updateData)
@@ -681,23 +810,7 @@ export async function updateUser(
 
         if (userError) {
           console.error("❌ [DEBUG] Profile update error:", userError)
-          console.error("❌ [DEBUG] Error details:", {
-            message: userError.message,
-            details: userError.details,
-            hint: userError.hint,
-            code: userError.code,
-          })
-
-          // Try to provide more specific error messages
-          if (userError.code === "23505") {
-            throw new Error(`Duplicate entry: ${userError.message}`)
-          } else if (userError.code === "23503") {
-            throw new Error(`Foreign key constraint: ${userError.message}`)
-          } else if (userError.code === "23514") {
-            throw new Error(`Check constraint violation: ${userError.message}`)
-          } else {
-            throw new Error(`Profile update failed: ${userError.message}`)
-          }
+          throw new Error(`Profile update failed: ${userError.message}`)
         }
 
         if (!user) {
@@ -714,37 +827,66 @@ export async function updateUser(
       console.log("ℹ️ [DEBUG] No profile changes needed")
     }
 
-    // Handle location assignments if provided and user doesn't have view_all_locations
-    if (userData.location_ids !== undefined && !userData.view_all_locations) {
-      console.log("🔄 [DEBUG] Updating location assignments:", userData.location_ids)
+    // Handle location assignments based on view_all_locations setting
+    if (finalViewAllLocations) {
+      // User has all-location access - end any specific assignments with timestamp
+      console.log("🔄 [DEBUG] User has all-location access, ending specific assignments")
 
-      try {
-        // Remove all existing assignments
-        const { error: deleteError } = await supabase.from("user_location_assignments").delete().eq("user_id", userId)
+      const { error: updateError } = await supabase
+        .from("user_location_assignments")
+        .update({
+          is_active: false,
+          assigned_until: new Date().toISOString(),
+        })
+        .eq("user_id", userId)
+        .eq("is_active", true)
 
-        if (deleteError) {
-          console.error("❌ [DEBUG] Error removing existing assignments:", deleteError)
-          throw new Error(`Failed to remove existing assignments: ${deleteError.message}`)
-        }
+      if (updateError) {
+        console.error("❌ [DEBUG] Error ending location assignments:", updateError)
+        throw new Error(`Failed to end location assignments: ${updateError.message}`)
+      }
 
-        console.log("✅ [DEBUG] Existing assignments removed")
+      console.log("✅ [DEBUG] All specific location assignments ended")
+    } else {
+      // User has specific location access - update assignments
+      if (userData.location_ids !== undefined) {
+        console.log("🔄 [DEBUG] Updating specific location assignments:", userData.location_ids)
 
-        // Add new assignments
-        if (userData.location_ids.length > 0) {
-          for (const locationId of userData.location_ids) {
-            console.log("➕ [DEBUG] Adding assignment for location:", locationId)
-            const result = await assignUserToLocation(userId, locationId)
-            if (!result.success) {
-              console.error("❌ [DEBUG] Failed to assign location:", locationId, result.error)
-              throw new Error(`Failed to assign location ${locationId}: ${result.error}`)
+        try {
+          // End all existing active assignments
+          const { error: endError } = await supabase
+            .from("user_location_assignments")
+            .update({
+              is_active: false,
+              assigned_until: new Date().toISOString(),
+            })
+            .eq("user_id", userId)
+            .eq("is_active", true)
+
+          if (endError) {
+            console.error("❌ [DEBUG] Error ending existing assignments:", endError)
+            throw new Error(`Failed to end existing assignments: ${endError.message}`)
+          }
+
+          console.log("✅ [DEBUG] Existing assignments ended")
+
+          // Add new assignments
+          if (userData.location_ids.length > 0) {
+            for (const locationId of userData.location_ids) {
+              console.log("➕ [DEBUG] Adding assignment for location:", locationId)
+              const result = await assignUserToLocation(userId, locationId)
+              if (!result.success) {
+                console.error("❌ [DEBUG] Failed to assign location:", locationId, result.error)
+                throw new Error(`Failed to assign location ${locationId}: ${result.error}`)
+              }
             }
           }
-        }
 
-        console.log("✅ [DEBUG] All location assignments completed")
-      } catch (locationError) {
-        console.error("❌ [DEBUG] Location assignment error:", locationError)
-        throw locationError
+          console.log("✅ [DEBUG] All location assignments completed")
+        } catch (locationError) {
+          console.error("❌ [DEBUG] Location assignment error:", locationError)
+          throw locationError
+        }
       }
     }
 
@@ -761,13 +903,37 @@ export async function updateUser(
   }
 }
 
-// Delete user (soft delete)
-export async function deleteUser(userId: string): Promise<{ success: boolean; error?: string }> {
+// Delete user (soft delete with proper tracking)
+export async function deleteUser(userId: string, deletedBy?: string): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = createClient()
-    const { error } = await supabase.from("user_profiles").update({ is_active: false }).eq("id", userId)
+
+    // Soft delete - mark as inactive and record when/who deactivated
+    const { error } = await supabase
+      .from("user_profiles")
+      .update({
+        is_active: false,
+        deactivated_at: new Date().toISOString(),
+        deactivated_by: deletedBy,
+      })
+      .eq("id", userId)
 
     if (error) throw error
+
+    // Also end all active location assignments
+    const { error: assignmentError } = await supabase
+      .from("user_location_assignments")
+      .update({
+        is_active: false,
+        assigned_until: new Date().toISOString(),
+      })
+      .eq("user_id", userId)
+      .eq("is_active", true)
+
+    if (assignmentError) {
+      console.error("Error ending location assignments:", assignmentError)
+      // Don't throw - user deactivation succeeded
+    }
 
     return { success: true }
   } catch (error) {
@@ -909,6 +1075,9 @@ export async function userHasLocationAccess(userId: string, locationId: string):
     const profile = await getUserProfileWithLocations(userId)
     if (!profile) return false
 
+    // Deactivated users have no access
+    if (!profile.is_active) return false
+
     // Admin users have access to all locations
     if (profile.role === "admin" || profile.view_all_locations) return true
 
@@ -924,22 +1093,30 @@ export async function userHasLocationAccess(userId: string, locationId: string):
   }
 }
 
-// Get users by location
-export async function getUsersByLocation(locationId: string): Promise<UserProfile[]> {
+// Get users by location (including historical context)
+export async function getUsersByLocation(locationId: string, includeFormer = false): Promise<UserProfile[]> {
   try {
-    console.log("🔍 [DEBUG] getUsersByLocation called with:", locationId)
+    console.log("🔍 [DEBUG] getUsersByLocation called with:", { locationId, includeFormer })
 
     const supabase = createClient()
-    // Get users assigned to this location or with all-location access
-    const { data, error } = await supabase
+
+    // Build query to get users assigned to this location or with all-location access
+    let query = supabase
       .from("user_profiles")
       .select(`
         *,
-        user_location_assignments!inner (location_id)
+        user_location_assignments!inner (location_id, is_active)
       `)
       .or(`user_location_assignments.location_id.eq.${locationId},view_all_locations.eq.true`)
-      .eq("is_active", true)
+      .order("is_active", { ascending: false }) // Active users first
       .order("created_at", { ascending: false })
+
+    // Filter by active status if not including former users
+    if (!includeFormer) {
+      query = query.eq("is_active", true)
+    }
+
+    const { data, error } = await query
 
     console.log("📡 [DEBUG] getUsersByLocation response:", { count: data?.length, error })
 
@@ -964,18 +1141,26 @@ export async function getUsersByLocation(locationId: string): Promise<UserProfil
   }
 }
 
-// Search users
-export async function searchUsers(query: string): Promise<UserProfile[]> {
+// Search users (including deactivated for admin purposes)
+export async function searchUsers(query: string, includeDeactivated = false): Promise<UserProfile[]> {
   try {
-    console.log("🔍 [DEBUG] searchUsers called with:", query)
+    console.log("🔍 [DEBUG] searchUsers called with:", { query, includeDeactivated })
 
     const supabase = createClient()
-    const { data, error } = await supabase
+
+    let dbQuery = supabase
       .from("user_profiles")
       .select("*")
       .or(`full_name.ilike.%${query}%,email.ilike.%${query}%`)
-      .eq("is_active", true)
+      .order("is_active", { ascending: false }) // Active users first
       .order("full_name")
+
+    // Filter by active status if not including deactivated
+    if (!includeDeactivated) {
+      dbQuery = dbQuery.eq("is_active", true)
+    }
+
+    const { data, error } = await dbQuery
 
     console.log("📡 [DEBUG] searchUsers response:", { count: data?.length, error })
 
@@ -1000,18 +1185,26 @@ export async function searchUsers(query: string): Promise<UserProfile[]> {
   }
 }
 
-// Get users by role
-export async function getUsersByRole(role: string): Promise<UserProfile[]> {
+// Get users by role (including deactivated for historical purposes)
+export async function getUsersByRole(role: string, includeDeactivated = false): Promise<UserProfile[]> {
   try {
-    console.log("🔍 [DEBUG] getUsersByRole called with:", role)
+    console.log("🔍 [DEBUG] getUsersByRole called with:", { role, includeDeactivated })
 
     const supabase = createClient()
-    const { data, error } = await supabase
+
+    let query = supabase
       .from("user_profiles")
       .select("*")
       .eq("role", role)
-      .eq("is_active", true)
+      .order("is_active", { ascending: false }) // Active users first
       .order("full_name")
+
+    // Filter by active status if not including deactivated
+    if (!includeDeactivated) {
+      query = query.eq("is_active", true)
+    }
+
+    const { data, error } = await query
 
     console.log("📡 [DEBUG] getUsersByRole response:", { count: data?.length, error })
 
