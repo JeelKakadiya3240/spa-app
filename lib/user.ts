@@ -1,6 +1,57 @@
 import { createClient } from "@/lib/supabase"
 import type { Database } from "@/types/database"
-import type { EffectiveLocation, LocationAssignment } from "@/types/locations"
+import type { EffectiveLocation } from "@/types/locations"
+
+export interface User {
+  id: string
+  email: string
+  role: "admin" | "staff" | "user"
+  first_name: string
+  last_name: string
+  full_name: string
+  phone?: string
+  created_at: string
+  updated_at: string
+  current_location_id?: string
+  primary_location_id?: string
+  view_all_locations?: boolean
+  is_active: boolean
+  deactivated_at?: string
+  deactivated_by?: string
+  location_ids?: string[]
+}
+
+export interface UserLocationAssignment {
+  id: string
+  user_id: string
+  location_id: string
+  assigned_at: string
+  assigned_until?: string
+  is_active: boolean
+}
+
+export interface CreateUserData {
+  email: string
+  password: string
+  role: "admin" | "staff" | "user"
+  first_name: string
+  last_name: string
+  phone?: string
+  primary_location_id?: string
+  location_ids?: string[]
+}
+
+export interface UpdateUserData {
+  role?: "admin" | "staff" | "user"
+  first_name?: string
+  last_name?: string
+  phone?: string
+  primary_location_id?: string
+  current_location_id?: string
+  view_all_locations?: boolean
+  is_active?: boolean
+  location_ids?: string[]
+}
 
 export type UserProfile = Database["public"]["Tables"]["user_profiles"]["Row"]
 export type UserWithLocations = UserProfile & {
@@ -22,27 +73,6 @@ export type Location = {
   updated_at: string
 }
 
-export type CreateUserData = {
-  email: string
-  password: string
-  first_name: string
-  last_name: string
-  role: "admin" | "office" | "aesthetician" | "consultant"
-  location_ids: string[]
-  current_location_id: string | null
-}
-
-export type UpdateUserData = {
-  first_name?: string
-  last_name?: string
-  full_name?: string
-  role?: "admin" | "office" | "aesthetician" | "consultant"
-  view_all_locations?: boolean
-  location_ids?: string[]
-  current_location_id?: string | null
-  is_active?: boolean
-}
-
 // Helper function to get display name for users (including deactivated)
 export function getUserDisplayName(user: UserProfile | UserWithLocations): string {
   if (!user.is_active) {
@@ -59,9 +89,8 @@ export function getUserDisplayNameWithRole(user: UserProfile | UserWithLocations
   if (!user.is_active) {
     const roleMap = {
       admin: "Administrator",
-      office: "Office Staff",
-      aesthetician: "Aesthetician",
-      consultant: "Consultant",
+      staff: "Staff",
+      user: "User",
     }
     const roleName = roleMap[user.role as keyof typeof roleMap] || user.role
     return `Former ${roleName} (${user.full_name || user.email.split("@")[0]})`
@@ -160,7 +189,7 @@ async function getUserProfileWithLocations(userId: string): Promise<UserWithLoca
 }
 
 // Get all users including deactivated ones for admin purposes
-export async function getAllUsers(): Promise<{ success: boolean; users?: UserProfile[]; error?: string }> {
+export async function getAllUsers(): Promise<{ success: boolean; users?: User[]; error?: string }> {
   try {
     const supabase = createClient()
 
@@ -174,7 +203,7 @@ export async function getAllUsers(): Promise<{ success: boolean; users?: UserPro
     if (usersError) throw usersError
 
     // For each user, get their location assignments
-    const usersWithLocations: UserProfile[] = []
+    const usersWithLocations: User[] = []
 
     for (const user of users || []) {
       const userWithLocations = await getUserProfileWithLocations(user.id)
@@ -399,6 +428,7 @@ export async function removeUserFromLocation(
       })
       .eq("user_id", userId)
       .eq("location_id", locationId)
+      .eq("is_active", true)
 
     if (error) throw error
 
@@ -415,7 +445,7 @@ export async function removeUserFromLocation(
 // Get user location assignments (direct table access) - shows historical data
 export async function getUserLocationAssignments(
   userId: string,
-): Promise<{ success: boolean; assignments?: LocationAssignment[]; error?: string }> {
+): Promise<{ success: boolean; assignments?: UserLocationAssignment[]; error?: string }> {
   try {
     const supabase = createClient()
     const { data, error } = await supabase
@@ -455,7 +485,7 @@ export async function getAllLocations(): Promise<{ success: boolean; locations?:
 }
 
 // Create user - now uses the server API route
-export async function createUser(userData: CreateUserData) {
+export async function createUser(userData: CreateUserData): Promise<User> {
   console.log("🚀 [DEBUG] createUser called with:", { ...userData, password: "[REDACTED]" })
 
   try {
@@ -492,7 +522,7 @@ export async function createUser(userData: CreateUserData) {
 }
 
 // Update user - now uses the server API route
-export async function updateUser(userId: string, updateData: UpdateUserData) {
+export async function updateUser(userId: string, updateData: UpdateUserData): Promise<User> {
   console.log("🚀 [DEBUG] updateUser called with:", { userId, updateData })
 
   try {
@@ -528,7 +558,7 @@ export async function updateUser(userId: string, updateData: UpdateUserData) {
   }
 }
 
-// Delete user (soft delete with proper tracking)
+// Delete user (soft delete with proper tracking) - Now uses the new deactivation columns
 export async function deleteUser(userId: string, deletedBy?: string): Promise<{ success: boolean; error?: string }> {
   try {
     console.log("🗑️ [DEBUG] deleteUser called with:", { userId, deletedBy })
@@ -543,18 +573,22 @@ export async function deleteUser(userId: string, deletedBy?: string): Promise<{ 
       deletedBy = user?.id
     }
 
-    // Soft delete - mark as inactive and record when/who deactivated
-    const { data, error } = await supabase
-      .from("user_profiles")
-      .update({
-        is_active: false,
-        deactivated_at: new Date().toISOString(),
-        deactivated_by: deletedBy,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", userId)
-      .select()
-      .single()
+    // Build update object with deactivation tracking
+    const updateData: any = {
+      is_active: false,
+      updated_at: new Date().toISOString(),
+      deactivated_at: new Date().toISOString(),
+    }
+
+    // Add deactivated_by if we have a user ID
+    if (deletedBy) {
+      updateData.deactivated_by = deletedBy
+    }
+
+    console.log("📝 [DEBUG] Update data:", updateData)
+
+    // Soft delete - mark as inactive and record deactivation details
+    const { data, error } = await supabase.from("user_profiles").update(updateData).eq("id", userId).select().single()
 
     console.log("📡 [DEBUG] User profile update result:", { data, error })
 
@@ -563,7 +597,7 @@ export async function deleteUser(userId: string, deletedBy?: string): Promise<{ 
       throw error
     }
 
-    // Also end all active location assignments
+    // Also end all active location assignments with proper timestamp
     const { error: assignmentError } = await supabase
       .from("user_location_assignments")
       .update({
@@ -961,26 +995,175 @@ export async function getActiveUsers(): Promise<{
 }
 
 // Get user by ID
-export async function getUserById(id: string): Promise<{
+export async function fetchUserById(id: string): Promise<{
   success: boolean
   user?: UserProfile
   error?: string
 }> {
   try {
-    console.log("🔍 [DEBUG] getUserById called with:", id)
+    console.log("🔍 [DEBUG] fetchUserById called with:", id)
 
-    const user = await getUserProfileWithLocations(id)
+    const supabase = createClient()
+    const { data: user, error } = await supabase.from("user_profiles").select("*").eq("id", id).single()
 
-    if (!user) {
-      return { success: false, error: "User not found" }
+    if (error) {
+      if (error.code === "PGRST116") {
+        console.log("ℹ️ User not found")
+        return { success: false, error: "User not found" }
+      }
+      console.error("❌ Error fetching user:", error)
+      throw error
     }
 
+    console.log("✅ User fetched successfully")
     return { success: true, user }
   } catch (error) {
-    console.error("❌ [DEBUG] Error in getUserById:", error)
+    console.error("❌ Failed to fetch user:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
     }
+  }
+}
+
+export async function getUsers(): Promise<User[]> {
+  const supabase = createClient()
+
+  try {
+    console.log("🔍 Fetching users...")
+
+    const { data: users, error } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .order("created_at", { ascending: false })
+
+    if (error) {
+      console.error("❌ Error fetching users:", error)
+      throw error
+    }
+
+    console.log(`✅ Fetched ${users?.length || 0} users`)
+    return users || []
+  } catch (error) {
+    console.error("❌ Failed to fetch users:", error)
+    throw error
+  }
+}
+
+// Assign to locations if specified
+async function assignUserToLocations(userId: string, locationIds: string[]): Promise<void> {
+  console.log(`🔄 Assigning user ${userId} to ${locationIds.length} locations`)
+
+  for (const locationId of locationIds) {
+    await assignUserToLocation(userId, locationId)
+  }
+
+  console.log("✅ All location assignments completed")
+}
+
+// Handle location assignments if specified
+async function updateUserLocationAssignments(userId: string, locationIds: string[]): Promise<void> {
+  const supabase = createClient()
+
+  try {
+    console.log(`🔄 Updating location assignments for user: ${userId}`)
+
+    // Get current assignments
+    const currentAssignments = await getUserLocationAssignments(userId)
+    const currentActiveLocationIds = currentAssignments.filter((a) => a.is_active).map((a) => a.location_id)
+
+    // Determine which locations to add and remove
+    const locationsToAdd = locationIds.filter((id) => !currentActiveLocationIds.includes(id))
+    const locationsToRemove = currentActiveLocationIds.filter((id) => !locationIds.includes(id))
+
+    console.log(`📝 Adding ${locationsToAdd.length} locations, removing ${locationsToRemove.length} locations`)
+
+    // Add new assignments
+    for (const locationId of locationsToAdd) {
+      await assignUserToLocation(userId, locationId)
+    }
+
+    // Remove old assignments
+    for (const locationId of locationsToRemove) {
+      await removeUserFromLocation(userId, locationId)
+    }
+
+    console.log("✅ Location assignments updated")
+  } catch (error) {
+    console.error("❌ Failed to update user location assignments:", error)
+    throw error
+  }
+}
+
+// End all active location assignments
+async function endAllUserLocationAssignments(userId: string): Promise<void> {
+  const supabase = createClient()
+
+  try {
+    console.log(`🔄 Ending all location assignments for user: ${userId}`)
+
+    const { error } = await supabase
+      .from("user_location_assignments")
+      .update({
+        is_active: false,
+        assigned_until: new Date().toISOString(),
+      })
+      .eq("user_id", userId)
+      .eq("is_active", true)
+
+    if (error) {
+      console.error("❌ Error ending user location assignments:", error)
+      throw error
+    }
+
+    console.log("✅ All location assignments ended")
+  } catch (error) {
+    console.error("❌ Failed to end user location assignments:", error)
+    throw error
+  }
+}
+
+export async function getUsersWithLocationCounts(): Promise<(User & { locationCount: number })[]> {
+  const supabase = createClient()
+
+  try {
+    console.log("🔍 Fetching users with location counts...")
+
+    const { data, error } = await supabase
+      .from("user_profiles")
+      .select(`
+        *,
+        user_location_assignments!inner(
+          location_id
+        )
+      `)
+      .eq("user_location_assignments.is_active", true)
+
+    if (error) {
+      console.error("❌ Error fetching users with location counts:", error)
+      throw error
+    }
+
+    // Process the data to count locations per user
+    const usersMap = new Map()
+
+    data?.forEach((row: any) => {
+      const userId = row.id
+      if (!usersMap.has(userId)) {
+        const { user_location_assignments, ...user } = row
+        usersMap.set(userId, {
+          ...user,
+          locationCount: 0,
+        })
+      }
+      usersMap.get(userId).locationCount++
+    })
+
+    const users = Array.from(usersMap.values())
+    console.log(`✅ Fetched ${users.length} users with location counts`)
+    return users
+  } catch (error) {
+    console.error("❌ Failed to fetch users with location counts:", error)
+    throw error
   }
 }
