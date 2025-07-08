@@ -115,16 +115,62 @@ export async function getCurrentUserWithProfile(): Promise<{
       return { success: false, error: "Profile not found" }
     }
 
-    // Get available locations using the new function
-    const { data: locationData, error: locationError } = await supabase.rpc("get_user_effective_locations", {
-      target_user_id: user.id,
-    })
+    // Get available locations using manual query instead of database function
+    const { data: locationAssignments, error: locationError } = await supabase
+      .from("user_location_assignments")
+      .select(`
+    location_id,
+    assigned_at,
+    locations!inner (
+      id,
+      name,
+      city,
+      state,
+      is_active
+    )
+  `)
+      .eq("user_id", user.id)
+      .eq("is_active", true)
+      .eq("locations.is_active", true)
 
     let availableLocations: EffectiveLocation[] = []
     if (locationError) {
-      console.error("❌ [DEBUG] Error fetching locations:", locationError)
+      console.error("❌ [DEBUG] Error fetching location assignments:", locationError)
     } else {
-      availableLocations = locationData || []
+      // Transform the data to match EffectiveLocation interface
+      availableLocations = (locationAssignments || []).map((assignment) => ({
+        location_id: assignment.location_id,
+        location_name: assignment.locations.name,
+        location_city: assignment.locations.city,
+        location_state: assignment.locations.state,
+        assigned_at: assignment.assigned_at,
+        has_all_access: profile.view_all_locations || false,
+      }))
+
+      // If user has view_all_locations, add all active locations
+      if (profile.view_all_locations) {
+        const { data: allLocations, error: allLocationsError } = await supabase
+          .from("locations")
+          .select("id, name, city, state")
+          .eq("is_active", true)
+
+        if (!allLocationsError && allLocations) {
+          // Add locations not already in assignments
+          const assignedLocationIds = availableLocations.map((loc) => loc.location_id)
+          const additionalLocations = allLocations
+            .filter((loc) => !assignedLocationIds.includes(loc.id))
+            .map((loc) => ({
+              location_id: loc.id,
+              location_name: loc.name,
+              location_city: loc.city,
+              location_state: loc.state,
+              assigned_at: new Date().toISOString(),
+              has_all_access: true,
+            }))
+
+          availableLocations = [...availableLocations, ...additionalLocations]
+        }
+      }
     }
 
     console.log("📍 [DEBUG] Available locations:", availableLocations.length)
@@ -286,19 +332,82 @@ export async function getUsersWithLocations(): Promise<{
   }
 }
 
-// Get effective locations for a user (using the database function)
+// Get effective locations for a user (using manual queries instead of database function)
 export async function getUserEffectiveLocations(
   userId: string,
 ): Promise<{ success: boolean; locations?: EffectiveLocation[]; error?: string }> {
   try {
     const supabase = createClient()
-    const { data, error } = await supabase.rpc("get_user_effective_locations", {
-      target_user_id: userId,
-    })
 
-    if (error) throw error
+    // Get user profile first to check view_all_locations
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select("view_all_locations")
+      .eq("id", userId)
+      .single()
 
-    return { success: true, locations: data || [] }
+    if (profileError) {
+      throw new Error(`Failed to get user profile: ${profileError.message}`)
+    }
+
+    // Get location assignments
+    const { data: locationAssignments, error: locationError } = await supabase
+      .from("user_location_assignments")
+      .select(`
+        location_id,
+        assigned_at,
+        locations!inner (
+          id,
+          name,
+          city,
+          state,
+          is_active
+        )
+      `)
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .eq("locations.is_active", true)
+
+    if (locationError) {
+      throw new Error(`Failed to get location assignments: ${locationError.message}`)
+    }
+
+    // Transform the data to match EffectiveLocation interface
+    let availableLocations: EffectiveLocation[] = (locationAssignments || []).map((assignment) => ({
+      location_id: assignment.location_id,
+      location_name: assignment.locations.name,
+      location_city: assignment.locations.city,
+      location_state: assignment.locations.state,
+      assigned_at: assignment.assigned_at,
+      has_all_access: profile.view_all_locations || false,
+    }))
+
+    // If user has view_all_locations, add all active locations
+    if (profile.view_all_locations) {
+      const { data: allLocations, error: allLocationsError } = await supabase
+        .from("locations")
+        .select("id, name, city, state")
+        .eq("is_active", true)
+
+      if (!allLocationsError && allLocations) {
+        // Add locations not already in assignments
+        const assignedLocationIds = availableLocations.map((loc) => loc.location_id)
+        const additionalLocations = allLocations
+          .filter((loc) => !assignedLocationIds.includes(loc.id))
+          .map((loc) => ({
+            location_id: loc.id,
+            location_name: loc.name,
+            location_city: loc.city,
+            location_state: loc.state,
+            assigned_at: new Date().toISOString(),
+            has_all_access: true,
+          }))
+
+        availableLocations = [...availableLocations, ...additionalLocations]
+      }
+    }
+
+    return { success: true, locations: availableLocations }
   } catch (error) {
     console.error("Error getting effective locations:", error)
     return {
