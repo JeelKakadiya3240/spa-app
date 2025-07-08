@@ -4,7 +4,6 @@ import { useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -19,19 +18,21 @@ import {
   MapPin,
   UserCog,
   LogOut,
-  Menu,
   ChevronDown,
   ChevronRight,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-interface SidebarProps {
-  user?: {
-    id: string
-    email: string
-    full_name?: string
-    role?: string
-  }
+interface UserProfile {
+  id: string
+  email: string
+  full_name?: string
+  role?: string
+}
+
+interface MobileSidebarContentProps {
+  user?: UserProfile
+  onLinkClick?: () => void
 }
 
 const navigation = [
@@ -75,7 +76,9 @@ const managementNavigation = [
   },
 ]
 
-export function Sidebar({ user }: SidebarProps) {
+// This component contains the actual content of the sidebar,
+// used by both desktop and the mobile sheet in DashboardLayout.
+function _SidebarContentInternal({ user, onLinkClick }: MobileSidebarContentProps) {
   const pathname = usePathname()
   const router = useRouter()
   const [managementOpen, setManagementOpen] = useState(true)
@@ -89,7 +92,7 @@ export function Sidebar({ user }: SidebarProps) {
     }
   }
 
-  const SidebarContent = () => (
+  return (
     <div className="flex h-full flex-col">
       {/* Header */}
       <div className="flex h-16 items-center border-b px-4">
@@ -112,6 +115,7 @@ export function Sidebar({ user }: SidebarProps) {
             <Link
               key={item.name}
               href={item.href}
+              onClick={onLinkClick}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                 isActive ? "bg-blue-100 text-blue-700" : "text-gray-700 hover:bg-gray-100 hover:text-gray-900",
@@ -139,6 +143,7 @@ export function Sidebar({ user }: SidebarProps) {
                 <Link
                   key={item.name}
                   href={item.href}
+                  onClick={onLinkClick}
                   className={cn(
                     "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                     isActive ? "bg-blue-100 text-blue-700" : "text-gray-700 hover:bg-gray-100 hover:text-gray-900",
@@ -154,6 +159,7 @@ export function Sidebar({ user }: SidebarProps) {
 
         <Link
           href="/settings"
+          onClick={onLinkClick}
           className={cn(
             "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
             pathname === "/settings"
@@ -195,27 +201,23 @@ export function Sidebar({ user }: SidebarProps) {
       </div>
     </div>
   )
+}
 
+// Export this component to be used in DashboardLayout for mobile sidebar content
+export { _SidebarContentInternal as MobileSidebarContent }
+
+// This is the main exported Sidebar component, now only for desktop.
+export function Sidebar({ user }: { user?: UserProfile }) {
   return (
     <>
       {/* Desktop Sidebar */}
       <div className="hidden lg:fixed lg:inset-y-0 lg:z-50 lg:flex lg:w-64 lg:flex-col">
         <div className="flex grow flex-col gap-y-5 overflow-y-auto border-r border-gray-200 bg-white">
-          <SidebarContent />
+          <_SidebarContentInternal user={user} />
         </div>
       </div>
-
-      {/* Mobile Sidebar */}
-      <Sheet>
-        <SheetTrigger asChild>
-          <Button variant="outline" size="icon" className="fixed top-4 left-4 z-40 lg:hidden bg-transparent">
-            <Menu className="h-4 w-4" />
-          </Button>
-        </SheetTrigger>
-        <SheetContent side="left" className="w-64 p-0">
-          <SidebarContent />
-        </SheetContent>
-      </Sheet>
+      {/* The mobile Sheet and SheetTrigger have been removed from here.
+          Mobile sidebar is now handled by DashboardLayout. */}
     </>
   )
 }

@@ -7,7 +7,6 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import {
   DropdownMenu,
@@ -33,6 +32,9 @@ import {
   Building2,
 } from "lucide-react"
 
+// Import the new MobileSidebarContent from the sidebar component
+import { MobileSidebarContent } from "@/components/sidebar"
+
 const navigation = [
   { name: "Dashboard", href: "/dashboard", icon: Home },
   { name: "Appointments", href: "/appointments", icon: Calendar },
@@ -46,9 +48,16 @@ const navigation = [
 
 interface DashboardLayoutProps {
   children: React.ReactNode
+  user?: {
+    // Added user prop to DashboardLayoutProps
+    id: string
+    email: string
+    full_name?: string
+    role?: string
+  }
 }
 
-export function DashboardLayout({ children }: DashboardLayoutProps) {
+export function DashboardLayout({ children, user }: DashboardLayoutProps) {
   const pathname = usePathname()
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
@@ -61,6 +70,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             <Building2 className="h-8 w-8 text-blue-600" />
             <span className="ml-2 text-xl font-semibold text-gray-900">JSO Spa</span>
           </div>
+          {/* This section currently duplicates navigation.
+              Ideally, it should render the desktop Sidebar component.
+              For this request, I'll leave it as is, as the focus is mobile hamburger.
+              A full refactor would involve passing the desktop sidebar content here.
+          */}
           <div className="mt-5 flex-grow flex flex-col">
             <nav className="flex-1 px-2 pb-4 space-y-1">
               {navigation.map((item) => {
@@ -100,41 +114,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           </Button>
         </SheetTrigger>
         <SheetContent side="left" className="w-64 p-0">
-          <div className="flex flex-col h-full">
-            <div className="flex items-center flex-shrink-0 px-4 py-5">
-              <Building2 className="h-8 w-8 text-blue-600" />
-              <span className="ml-2 text-xl font-semibold text-gray-900">JSO Spa</span>
-            </div>
-            <ScrollArea className="flex-1">
-              <nav className="flex-1 px-2 pb-4 space-y-1">
-                {navigation.map((item) => {
-                  const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
-                  return (
-                    <Link
-                      key={item.name}
-                      href={item.href}
-                      onClick={() => setSidebarOpen(false)}
-                      className={cn(
-                        isActive
-                          ? "bg-blue-100 border-blue-500 text-blue-700"
-                          : "border-transparent text-gray-600 hover:bg-gray-50 hover:text-gray-900",
-                        "group flex items-center px-2 py-2 text-sm font-medium border-l-4 rounded-md",
-                      )}
-                    >
-                      <item.icon
-                        className={cn(
-                          isActive ? "text-blue-500" : "text-gray-400 group-hover:text-gray-500",
-                          "mr-3 flex-shrink-0 h-6 w-6",
-                        )}
-                        aria-hidden="true"
-                      />
-                      {item.name}
-                    </Link>
-                  )
-                })}
-              </nav>
-            </ScrollArea>
-          </div>
+          {/* Render the imported MobileSidebarContent here */}
+          <MobileSidebarContent user={user} onLinkClick={() => setSidebarOpen(false)} />
         </SheetContent>
       </Sheet>
 
@@ -176,8 +157,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 <DropdownMenuContent className="w-56" align="end" forceMount>
                   <DropdownMenuLabel className="font-normal">
                     <div className="flex flex-col space-y-1">
-                      <p className="text-sm font-medium leading-none">Admin User</p>
-                      <p className="text-xs leading-none text-muted-foreground">admin@jsospa.com</p>
+                      <p className="text-sm font-medium leading-none">{user?.full_name || "Admin User"}</p>
+                      <p className="text-xs leading-none text-muted-foreground">{user?.email || "admin@jsospa.com"}</p>
                     </div>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
