@@ -16,7 +16,7 @@ import { DashboardLayout } from "@/components/dashboard-layout"
 import { CreateUserForm } from "@/components/create-user-form"
 import { EditUserForm } from "@/components/edit-user-form"
 import { UserSystemTester } from "@/components/user-system-tester"
-import { getAllUsers, type User } from "@/lib/user"
+import { getAllUsers, deleteUser, type User } from "@/lib/user"
 import { getAllLocations, type Location } from "@/lib/locations"
 import {
   Plus,
@@ -186,6 +186,35 @@ export default function UsersPage() {
 
     // Update the user in the local state
     setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)))
+  }
+
+  const handleDeleteUser = async (user: User) => {
+    if (
+      !confirm(
+        `Are you sure you want to deactivate ${user.full_name || user.email}? This will disable their access but preserve their data for historical purposes.`,
+      )
+    ) {
+      return
+    }
+
+    try {
+      const result = await deleteUser(user.id)
+      if (result.success) {
+        toast.success("User deactivated successfully")
+
+        // Update the user in local state to show as inactive
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === user.id ? { ...u, is_active: false, deactivated_at: new Date().toISOString() } : u,
+          ),
+        )
+      } else {
+        toast.error("Failed to deactivate user: " + (result.error || "Unknown error"))
+      }
+    } catch (error) {
+      console.error("Error deactivating user:", error)
+      toast.error("An error occurred while deactivating the user")
+    }
   }
 
   if (loading) {
@@ -446,9 +475,13 @@ export default function UsersPage() {
                               View Activity
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-destructive">
+                            <DropdownMenuItem
+                              className="text-destructive"
+                              onClick={() => handleDeleteUser(user)}
+                              disabled={!user.is_active}
+                            >
                               <Trash2 className="h-4 w-4 mr-2" />
-                              Delete User
+                              {user.is_active ? "Deactivate User" : "Already Deactivated"}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
