@@ -3,9 +3,7 @@
 import type React from "react"
 
 import { useState } from "react"
-import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import {
@@ -29,11 +27,10 @@ import {
   User,
   LogOut,
   Stethoscope,
-  Building2,
 } from "lucide-react"
 
 // Import the new MobileSidebarContent from the sidebar component
-import { MobileSidebarContent } from "@/components/sidebar"
+import { MobileSidebarContent, Sidebar } from "@/components/sidebar" // Also import Sidebar for desktop
 
 const navigation = [
   { name: "Dashboard", href: "/dashboard", icon: Home },
@@ -49,7 +46,6 @@ const navigation = [
 interface DashboardLayoutProps {
   children: React.ReactNode
   user?: {
-    // Added user prop to DashboardLayoutProps
     id: string
     email: string
     full_name?: string
@@ -64,50 +60,12 @@ export function DashboardLayout({ children, user }: DashboardLayoutProps) {
   return (
     <div className="flex h-screen bg-gray-100">
       {/* Desktop Sidebar */}
-      <div className="hidden md:flex md:w-64 md:flex-col">
-        <div className="flex flex-col flex-grow pt-5 overflow-y-auto bg-white border-r">
-          <div className="flex items-center flex-shrink-0 px-4">
-            <Building2 className="h-8 w-8 text-blue-600" />
-            <span className="ml-2 text-xl font-semibold text-gray-900">JSO Spa</span>
-          </div>
-          {/* This section currently duplicates navigation.
-              Ideally, it should render the desktop Sidebar component.
-              For this request, I'll leave it as is, as the focus is mobile hamburger.
-              A full refactor would involve passing the desktop sidebar content here.
-          */}
-          <div className="mt-5 flex-grow flex flex-col">
-            <nav className="flex-1 px-2 pb-4 space-y-1">
-              {navigation.map((item) => {
-                const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
-                return (
-                  <Link
-                    key={item.name}
-                    href={item.href}
-                    className={cn(
-                      isActive
-                        ? "bg-blue-100 border-blue-500 text-blue-700"
-                        : "border-transparent text-gray-600 hover:bg-gray-50 hover:text-gray-900",
-                      "group flex items-center px-2 py-2 text-sm font-medium border-l-4 rounded-md",
-                    )}
-                  >
-                    <item.icon
-                      className={cn(
-                        isActive ? "text-blue-500" : "text-gray-400 group-hover:text-gray-500",
-                        "mr-3 flex-shrink-0 h-6 w-6",
-                      )}
-                      aria-hidden="true"
-                    />
-                    {item.name}
-                  </Link>
-                )
-              })}
-            </nav>
-          </div>
-        </div>
-      </div>
+      {/* Use the dedicated Sidebar component for desktop */}
+      <Sidebar user={user} />
 
       {/* Mobile Sidebar */}
       <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        {/* This is the ONLY SheetTrigger for mobile, integrated into the header */}
         <SheetTrigger asChild>
           <Button variant="ghost" className="md:hidden" size="icon">
             <Menu className="h-6 w-6" />
@@ -123,6 +81,7 @@ export function DashboardLayout({ children, user }: DashboardLayoutProps) {
       <div className="flex flex-col flex-1 overflow-hidden">
         {/* Top Navigation */}
         <div className="relative z-10 flex-shrink-0 flex h-16 bg-white shadow">
+          {/* This button is the integrated mobile sidebar trigger */}
           <button
             type="button"
             className="px-4 border-r border-gray-200 text-gray-500 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 md:hidden"
