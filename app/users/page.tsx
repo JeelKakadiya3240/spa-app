@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { CreateUserForm } from "@/components/create-user-form"
+import { EditUserForm } from "@/components/edit-user-form"
 import { UserSystemTester } from "@/components/user-system-tester"
 import { getAllUsers, type User } from "@/lib/user"
 import { getAllLocations, type Location } from "@/lib/locations"
@@ -51,6 +52,8 @@ export default function UsersPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [editDialogOpen, setEditDialogOpen] = useState(false)
+  const [editingUser, setEditingUser] = useState<User | null>(null)
   const [activeTab, setActiveTab] = useState("users")
 
   useEffect(() => {
@@ -152,15 +155,37 @@ export default function UsersPage() {
     setCreateDialogOpen(true)
   }
 
-  const handleCreateSuccess = () => {
+  const handleCreateSuccess = async () => {
     setCreateDialogOpen(false)
     toast.success("User created successfully")
-    // Reload users
-    getAllUsers().then((result) => {
+
+    // Reload users using the correct function
+    try {
+      const result = await getAllUsers()
       if (result.success && result.users) {
         setUsers(result.users)
+      } else {
+        console.error("Failed to reload users:", result.error)
+        toast.error("Failed to reload users")
       }
-    })
+    } catch (error) {
+      console.error("Error reloading users:", error)
+      toast.error("Error reloading users")
+    }
+  }
+
+  const handleEditUser = (user: User) => {
+    setEditingUser(user)
+    setEditDialogOpen(true)
+  }
+
+  const handleEditSuccess = async (updatedUser: User) => {
+    setEditDialogOpen(false)
+    setEditingUser(null)
+    toast.success("User updated successfully")
+
+    // Update the user in the local state
+    setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)))
   }
 
   if (loading) {
@@ -412,7 +437,7 @@ export default function UsersPage() {
                           <DropdownMenuContent align="end">
                             <DropdownMenuLabel>Actions</DropdownMenuLabel>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => console.log("Edit User")}>
+                            <DropdownMenuItem onClick={() => handleEditUser(user)}>
                               <Edit className="h-4 w-4 mr-2" />
                               Edit User
                             </DropdownMenuItem>
@@ -461,6 +486,22 @@ export default function UsersPage() {
             onSuccess={handleCreateSuccess}
             onCancel={() => setCreateDialogOpen(false)}
           />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          {editingUser && (
+            <EditUserForm
+              user={editingUser}
+              locations={locations}
+              onSuccess={handleEditSuccess}
+              onCancel={() => {
+                setEditDialogOpen(false)
+                setEditingUser(null)
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </DashboardLayout>

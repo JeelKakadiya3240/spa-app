@@ -476,7 +476,12 @@ export async function createUser(userData: CreateUserData) {
       return { success: false, error: result.error || "Failed to create user" }
     }
 
-    return result
+    return {
+      success: true,
+      user: result.profile,
+      profile: result.profile,
+      message: "User created successfully",
+    }
   } catch (error) {
     console.error("❌ [DEBUG] Fetch error:", error)
     return {
@@ -508,7 +513,12 @@ export async function updateUser(userId: string, updateData: UpdateUserData) {
       return { success: false, error: result.error || "Failed to update user" }
     }
 
-    return result
+    return {
+      success: true,
+      user: result.profile,
+      profile: result.profile,
+      message: "User updated successfully",
+    }
   } catch (error) {
     console.error("❌ [DEBUG] Fetch error:", error)
     return {

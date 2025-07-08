@@ -355,6 +355,86 @@ export function UserSystemTester({ locations }: UserSystemTesterProps) {
         </CardContent>
       </Card>
 
+      {/* Authentication Tests */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Authentication Tests</CardTitle>
+          <CardDescription>Test user authentication and profile retrieval</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="auth-email">Test Email</Label>
+              <Input id="auth-email" type="email" value="admin@example.com" placeholder="Enter email to test" />
+            </div>
+            <div>
+              <Label htmlFor="auth-password">Test Password</Label>
+              <Input id="auth-password" type="password" value="password123" placeholder="Enter password to test" />
+            </div>
+          </div>
+
+          <div className="flex gap-4">
+            <Button
+              onClick={async () => {
+                setLoading(true)
+                try {
+                  const { signInUser, getCurrentUserWithProfile } = await import("@/lib/user")
+
+                  // Test sign in
+                  const signInResult = await signInUser("admin@example.com", "password123")
+                  addTestResult("Sign In User", signInResult.success, signInResult, signInResult.error)
+
+                  if (signInResult.success) {
+                    // Test get current user profile
+                    const profileResult = await getCurrentUserWithProfile()
+                    addTestResult("Get Current User Profile", profileResult.success, profileResult, profileResult.error)
+                  }
+                } catch (error) {
+                  addTestResult(
+                    "Authentication Test",
+                    false,
+                    null,
+                    error instanceof Error ? error.message : "Unknown error",
+                  )
+                } finally {
+                  setLoading(false)
+                }
+              }}
+              disabled={loading}
+              variant="outline"
+            >
+              <Play className="h-4 w-4 mr-2" />
+              Test Authentication
+            </Button>
+
+            <Button
+              onClick={async () => {
+                setLoading(true)
+                try {
+                  const { getCurrentUserWithProfile } = await import("@/lib/user")
+                  const result = await getCurrentUserWithProfile()
+                  addTestResult("Get Current Profile", result.success, result, result.error)
+                } catch (error) {
+                  addTestResult(
+                    "Get Current Profile",
+                    false,
+                    null,
+                    error instanceof Error ? error.message : "Unknown error",
+                  )
+                } finally {
+                  setLoading(false)
+                }
+              }}
+              disabled={loading}
+              variant="outline"
+            >
+              <Play className="h-4 w-4 mr-2" />
+              Test Current Profile
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Test Results */}
       {testResults.length > 0 && (
         <Card>
