@@ -1,23 +1,28 @@
-import { createClient } from "@/lib/supabase"
+import { createServerClient } from "@/lib/supabase"
 import { NextResponse } from "next/server"
 
 export async function POST(request: Request) {
   try {
     console.log("🚀 [API] POST /api/users called")
 
-    // Get the current user to verify admin permissions
-    const supabase = createClient()
+    // Use server client with service role key for admin operations
+    const supabase = createServerClient()
+
+    // Get the current user to verify admin permissions (using regular client)
+    const { createClient } = await import("@/lib/supabase")
+    const regularSupabase = createClient()
+
     const {
       data: { user: currentUser },
       error: authError,
-    } = await supabase.auth.getUser()
+    } = await regularSupabase.auth.getUser()
 
     if (authError || !currentUser) {
       console.error("❌ [API] Authentication error:", authError)
       return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
     }
 
-    // Check if current user is an admin
+    // Check if current user is an admin using server client
     const { data: currentProfile, error: profileError } = await supabase
       .from("user_profiles")
       .select("role")
@@ -38,7 +43,7 @@ export async function POST(request: Request) {
     const userData = await request.json()
     console.log("📥 [API] Received user data:", { ...userData, password: "[REDACTED]" })
 
-    // Create the auth user
+    // Create the auth user using server client with admin privileges
     const { data: authData, error: createError } = await supabase.auth.admin.createUser({
       email: userData.email,
       password: userData.password,
@@ -88,7 +93,7 @@ export async function POST(request: Request) {
     console.log("✅ [API] User profile created:", profileResult)
 
     // Handle location assignments for non-admin users
-    if (userData.role !== "admin" && userData.location_ids.length > 0) {
+    if (userData.role !== "admin" && userData.location_ids && userData.location_ids.length > 0) {
       console.log("📍 [API] Creating location assignments:", userData.location_ids)
 
       const locationAssignments = userData.location_ids.map((locationId: string) => ({
@@ -130,19 +135,24 @@ export async function PUT(request: Request) {
   try {
     console.log("🚀 [API] PUT /api/users called")
 
-    // Get the current user to verify admin permissions
-    const supabase = createClient()
+    // Use server client with service role key for admin operations
+    const supabase = createServerClient()
+
+    // Get the current user to verify admin permissions (using regular client)
+    const { createClient } = await import("@/lib/supabase")
+    const regularSupabase = createClient()
+
     const {
       data: { user: currentUser },
       error: authError,
-    } = await supabase.auth.getUser()
+    } = await regularSupabase.auth.getUser()
 
     if (authError || !currentUser) {
       console.error("❌ [API] Authentication error:", authError)
       return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
     }
 
-    // Check if current user is an admin
+    // Check if current user is an admin using server client
     const { data: currentProfile, error: profileError } = await supabase
       .from("user_profiles")
       .select("role")
@@ -205,7 +215,7 @@ export async function PUT(request: Request) {
 
     console.log("👤 [API] Updating user profile with:", profileUpdate)
 
-    // Update the user profile
+    // Update the user profile using server client
     const { data: updatedProfile, error: updateError } = await supabase
       .from("user_profiles")
       .update(profileUpdate)
