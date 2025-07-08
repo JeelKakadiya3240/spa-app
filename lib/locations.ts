@@ -101,6 +101,13 @@ export interface TreatmentFilters {
   search?: string
 }
 
+export interface LocationStats {
+  totalTreatments: number
+  activeTreatments: number
+  totalStaff: number
+  activeStaff: number
+}
+
 const supabase = createClient()
 
 // Helper function to validate UUID format
@@ -804,39 +811,116 @@ export async function getLocationTreatmentPriceHistory(locationId: string): Prom
   }
 }
 
-export async function copyTreatmentsBetweenLocations({
-  from_location_id,
-  to_location_id,
-  copy_settings,
-}: {
-  from_location_id: string
-  to_location_id: string
-  copy_settings: {
+export async function copyTreatmentsBetweenLocations(
+  fromLocationId: string,
+  toLocationId: string,
+  copySettings?: {
+    copy_pricing?: boolean
+    copy_duration?: boolean
+    copy_status?: boolean
+    overwrite_existing?: boolean
+  },
+): Promise<{ success: boolean; copied_count?: number; error?: string }> {
+  try {
+    // Provide default settings if not provided
+    const settings = {
+      copy_pricing: copySettings?.copy_pricing ?? true,
+      copy_duration: copySettings?.copy_duration ?? true,
+      copy_status: copySettings?.copy_status ?? false,
+      overwrite_existing: copySettings?.overwrite_existing ?? false,
+    }
+
+    console.log("🔄 copyTreatmentsBetweenLocations called:", { fromLocationId, toLocationId, settings })
+
+    // Check if the RPC function exists, if not, implement the logic manually
+    try {
+      const { data, error } = await supabase.rpc("copy_treatments_between_locations", {
+        from_loc_id: fromLocationId,
+        to_loc_id: toLocationId,
+        copy_pricing: settings.copy_pricing,
+        copy_duration: settings.copy_duration,
+        copy_status: settings.copy_status,
+        overwrite_existing: settings.overwrite_existing,
+      })
+
+      if (error) {
+        console.error("Supabase RPC error (copy_treatments_between_locations):", error)
+        // If RPC doesn't exist, fall back to manual implementation
+        if (error.code === "42883") {
+          return await copyTreatmentsBetweenLocationsManual(fromLocationId, toLocationId, settings)
+        }
+        return { success: false, error: error.message }
+      }
+
+      return { success: true, copied_count: data as number }
+    } catch (rpcError) {
+      console.warn("RPC function not available, using manual implementation:", rpcError)
+      return await copyTreatmentsBetweenLocationsManual(fromLocationId, toLocationId, settings)
+    }
+  } catch (e: any) {
+    console.error("Error in copyTreatmentsBetweenLocations:", e)
+    return { success: false, error: e.message }
+  }
+}
+
+// Manual implementation as fallback
+async function copyTreatmentsBetweenLocationsManual(
+  fromLocationId: string,
+  toLocationId: string,
+  settings: {
     copy_pricing: boolean
     copy_duration: boolean
     copy_status: boolean
     overwrite_existing: boolean
-  }
-}): Promise<{ success: boolean; copied_count?: number; error?: string }> {
+  },
+): Promise<{ success: boolean; copied_count?: number; error?: string }> {
   try {
-    const { data, error } = await supabase.rpc("copy_treatments_between_locations", {
-      from_loc_id: from_location_id,
-      to_loc_id: to_location_id,
-      copy_pricing: copy_settings.copy_pricing,
-      copy_duration: copy_settings.copy_duration,
-      copy_status: copy_settings.copy_status,
-      overwrite_existing: copy_settings.overwrite_existing,
-    })
+    // Get treatments from source location
+    const sourceTreatments = await getLocationTreatments(fromLocationId)
 
-    if (error) {
-      console.error("Supabase RPC error (copy_treatments_between_locations):", error)
-      return { success: false, error: error.message }
+    if (sourceTreatments.length === 0) {
+      return { success: true, copied_count: 0 }
     }
 
-    return { success: true, copied_count: data as number }
-  } catch (e: any) {
-    console.error("Error in copyTreatmentsBetweenLocations:", e)
-    return { success: false, error: e.message }
+    // Get existing treatments in target location
+    const targetTreatments = await getLocationTreatments(toLocationId)
+    const existingTreatmentIds = targetTreatments.map((lt) => lt.treatment_id)
+
+    let copiedCount = 0
+
+    for (const sourceTreatment of sourceTreatments) {
+      const treatmentExists = existingTreatmentIds.includes(sourceTreatment.treatment_id)
+
+      if (treatmentExists && !settings.overwrite_existing) {
+        continue // Skip if treatment exists and we're not overwriting
+      }
+
+      const treatmentConfig = {
+        is_active: settings.copy_status ? sourceTreatment.is_active : true,
+        price_adjustment: settings.copy_pricing ? sourceTreatment.price_adjustment : null,
+        price: settings.copy_pricing ? sourceTreatment.price : null,
+        duration_minutes: settings.copy_duration ? sourceTreatment.duration_minutes : null,
+      }
+
+      if (treatmentExists && settings.overwrite_existing) {
+        // Update existing treatment
+        const updateResult = await updateLocationTreatment(toLocationId, sourceTreatment.treatment_id, treatmentConfig)
+        if (updateResult.success) {
+          copiedCount++
+        }
+      } else if (!treatmentExists) {
+        // Add new treatment
+        const addResult = await addTreatmentToLocation(toLocationId, sourceTreatment.treatment_id, treatmentConfig)
+        if (addResult.success) {
+          copiedCount++
+        }
+      }
+    }
+
+    return { success: true, copied_count: copiedCount }
+  } catch (error) {
+    console.error("Error in copyTreatmentsBetweenLocationsManual:", error)
+    return { success: false, error: error instanceof Error ? error.message : "Unknown error" }
   }
 }
 
@@ -861,15 +945,11 @@ export async function copyTreatmentsToLocation(
   fromLocationId: string,
   toLocationId: string,
 ): Promise<{ success: boolean; copied_count?: number; error?: string }> {
-  return copyTreatmentsBetweenLocations({
-    from_location_id: fromLocationId,
-    to_location_id: toLocationId,
-    copy_settings: {
-      copy_pricing: true,
-      copy_duration: true,
-      copy_status: false, // Don't copy active status by default
-      overwrite_existing: false, // Don't overwrite by default
-    },
+  return copyTreatmentsBetweenLocations(fromLocationId, toLocationId, {
+    copy_pricing: true,
+    copy_duration: true,
+    copy_status: false, // Don't copy active status by default
+    overwrite_existing: false, // Don't overwrite by default
   })
 }
 
@@ -1093,17 +1173,7 @@ export async function getAllLocationStats(): Promise<{
   }
 }
 
-export async function getLocationStats(locationId: string): Promise<{
-  success: boolean
-  stats?: {
-    totalTreatments: number
-    activeTreatments: number
-    inactiveTreatments: number
-    averagePrice: number
-    totalForms: number
-  }
-  error?: string
-}> {
+export async function getLocationStats(locationId: string): Promise<LocationStats> {
   try {
     if (!isValidUUID(locationId)) {
       throw new Error("Invalid location ID format")
@@ -1120,43 +1190,41 @@ export async function getLocationStats(locationId: string): Promise<{
       .eq("location_id", locationId)
 
     if (treatmentError) {
-      return { success: false, error: treatmentError.message }
+      console.error("Error fetching treatment stats:", treatmentError)
     }
 
-    // Get form stats
-    const { data: forms, error: formError } = await supabase
-      .from("first_visit_forms")
-      .select("id")
-      .eq("location_id", locationId)
+    // Get staff stats - using location_ids array in user_profiles
+    const { data: allUsers, error: usersError } = await supabase.from("user_profiles").select("location_ids, is_active")
 
-    if (formError) {
-      console.warn("Could not fetch form stats:", formError.message)
+    if (usersError) {
+      console.error("Error fetching user stats:", usersError)
     }
 
     const totalTreatments = treatments?.length || 0
     const activeTreatments = treatments?.filter((t) => t.is_active).length || 0
-    const inactiveTreatments = totalTreatments - activeTreatments
 
-    // Calculate average price
-    const prices =
-      treatments
-        ?.filter((t) => t.is_active)
-        .map((t) => t.price || t.treatment?.base_price || 0)
-        .filter((price) => price > 0) || []
+    // Filter users who have this location in their location_ids array
+    const locationStaff =
+      allUsers?.filter(
+        (user) => user.location_ids && Array.isArray(user.location_ids) && user.location_ids.includes(locationId),
+      ) || []
 
-    const averagePrice = prices.length > 0 ? prices.reduce((sum, price) => sum + price, 0) / prices.length : 0
+    const totalStaff = locationStaff.length
+    const activeStaff = locationStaff.filter((user) => user.is_active).length
 
-    const stats = {
+    return {
       totalTreatments,
       activeTreatments,
-      inactiveTreatments,
-      averagePrice,
-      totalForms: forms?.length || 0,
+      totalStaff,
+      activeStaff,
     }
-
-    return { success: true, stats }
   } catch (error) {
     console.error("Error in getLocationStats:", error)
-    return { success: false, error: error instanceof Error ? error.message : "Unknown error" }
+    return {
+      totalTreatments: 0,
+      activeTreatments: 0,
+      totalStaff: 0,
+      activeStaff: 0,
+    }
   }
 }
