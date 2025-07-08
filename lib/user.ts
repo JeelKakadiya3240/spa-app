@@ -32,12 +32,13 @@ export interface UserLocationAssignment {
 export interface CreateUserData {
   email: string
   password: string
-  role: "admin" | "staff" | "user"
+  role: "admin" | "office" | "aesthetician" | "consultant"
   first_name: string
   last_name: string
+  full_name: string
   phone?: string
-  primary_location_id?: string
   location_ids?: string[]
+  current_location_id?: string | null
 }
 
 export interface UpdateUserData {
@@ -533,15 +534,7 @@ export async function getAllLocations(): Promise<{ success: boolean; locations?:
 }
 
 // Create user - now uses the server API route
-export async function createUser(userData: {
-  email: string
-  full_name: string
-  first_name?: string
-  last_name?: string
-  role?: string
-  password?: string
-  is_active?: boolean
-}): Promise<{
+export async function createUser(userData: CreateUserData): Promise<{
   success: boolean
   user?: UserProfile
   error?: string
@@ -554,7 +547,15 @@ export async function createUser(userData: {
     const response = await fetch("/api/users", {
       method: "POST",
       headers,
-      body: JSON.stringify(userData),
+      body: JSON.stringify({
+        email: userData.email,
+        full_name: userData.full_name,
+        first_name: userData.first_name,
+        last_name: userData.last_name,
+        role: userData.role,
+        password: userData.password,
+        is_active: true,
+      }),
     })
 
     const data = await response.json()
@@ -562,6 +563,13 @@ export async function createUser(userData: {
     if (!response.ok) {
       console.error("❌ [DEBUG] Create user API error:", data.error)
       return { success: false, error: data.error }
+    }
+
+    // Handle location assignments if provided
+    if (userData.location_ids && userData.location_ids.length > 0) {
+      for (const locationId of userData.location_ids) {
+        await assignUserToLocation(data.user.id, locationId)
+      }
     }
 
     console.log("✅ [DEBUG] User created successfully")
