@@ -47,13 +47,22 @@ export default function DashboardPage() {
         console.log("✅ [DEBUG] User loaded:", userResult.user.email)
 
         // Load location stats using the correct function
-        const locationStatsData = await getAllLocationStats()
+        const locationStatsResult = await getAllLocationStats()
+        console.log("📡 [DEBUG] Location stats result:", locationStatsResult)
+
+        if (!locationStatsResult.success || !locationStatsResult.stats) {
+          console.error("❌ [DEBUG] Failed to load location stats:", locationStatsResult.error)
+          setError("Failed to load location statistics")
+          return
+        }
+
+        const locationStatsData = locationStatsResult.stats.locations_with_stats || []
         setLocationStats(locationStatsData)
 
-        // Calculate dashboard stats
+        // Calculate dashboard stats from the location stats
         const dashboardStats: DashboardStats = {
-          totalUsers: locationStatsData.reduce((sum, loc) => sum + loc.total_staff, 0),
-          totalLocations: locationStatsData.length,
+          totalUsers: locationStatsResult.stats.total_staff || 0,
+          totalLocations: locationStatsResult.stats.total_locations || 0,
           totalAppointments: 0, // Would be calculated from actual appointment data
           monthlyRevenue: 0, // Would be calculated from actual revenue data
         }
@@ -96,9 +105,9 @@ export default function DashboardPage() {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <h1 className="text-2xl font-bold text-red-600 mb-4">Authentication required</h1>
-          <p className="text-gray-600 mb-6">Please refresh the page or contact support if the issue persists.</p>
-          <Button onClick={() => (window.location.href = "/login")}>Go to Login</Button>
+          <h1 className="text-2xl font-bold text-red-600 mb-4">Error Loading Dashboard</h1>
+          <p className="text-gray-600 mb-6">{error}</p>
+          <Button onClick={() => window.location.reload()}>Retry</Button>
         </div>
       </div>
     )
@@ -184,17 +193,17 @@ export default function DashboardPage() {
                   <div key={location.id} className="flex items-center justify-between p-4 border rounded-lg">
                     <div>
                       <h3 className="font-semibold">{location.name}</h3>
-                      <p className="text-sm text-gray-600">
-                        {location.city}, {location.state}
-                      </p>
+                      <p className="text-sm text-gray-600">{location.address}</p>
                       <p className="text-sm text-gray-500">
-                        {location.active_staff} active staff • {location.active_treatments} treatments •{" "}
-                        {location.active_addons} add-ons
+                        {location.active_staff || 0} active staff • {location.active_treatments || 0} treatments
                       </p>
                     </div>
                     <div className="flex space-x-2">
-                      <Badge variant="secondary">{location.total_staff} staff</Badge>
-                      <Badge variant="outline">{location.total_treatments} services</Badge>
+                      <Badge variant="secondary">{location.total_staff || 0} staff</Badge>
+                      <Badge variant="outline">{location.total_treatments || 0} services</Badge>
+                      <Badge variant={location.is_active ? "default" : "destructive"}>
+                        {location.is_active ? "Active" : "Inactive"}
+                      </Badge>
                     </div>
                   </div>
                 ))}

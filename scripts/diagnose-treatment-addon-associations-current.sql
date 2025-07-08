@@ -56,6 +56,24 @@ BEGIN
                 rec.id, rec.treatment_id, rec.addon_id, rec.created_at;
         END LOOP;
         
+        -- Check for missing is_active column specifically
+        RAISE NOTICE '🔍 Checking for is_active column:';
+        IF EXISTS (
+            SELECT 1 
+            FROM information_schema.columns 
+            WHERE table_name = 'treatment_addon_associations' 
+            AND column_name = 'is_active'
+        ) THEN
+            RAISE NOTICE '✅ is_active column EXISTS';
+        ELSE
+            RAISE NOTICE '❌ is_active column MISSING';
+        END IF;
+        
+        -- Count total associations
+        RAISE NOTICE '📊 Counting total associations:';
+        EXECUTE 'SELECT COUNT(*) FROM treatment_addon_associations' INTO rec;
+        RAISE NOTICE '📈 Total associations: %', rec.count;
+        
     ELSE
         RAISE NOTICE '❌ Table does not exist';
     END IF;
