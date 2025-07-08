@@ -111,7 +111,7 @@ function LocationTreatmentPageContent() {
       const locationResult = await getLocationBySlug(locationSlug)
       console.log("📍 [DEBUG] Location result:", locationResult)
 
-      if (locationResult.error || !locationResult.location) {
+      if (!locationResult.success || !locationResult.location) {
         const errorMsg = locationResult.error || "Location not found"
         console.error("❌ [DEBUG] Location lookup failed:", errorMsg)
         setError(errorMsg)
@@ -185,7 +185,7 @@ function LocationTreatmentPageContent() {
       const avgPrice =
         totalTreatments > 0
           ? treatments.reduce((sum, lt) => {
-              const treatment = lt.treatments
+              const treatment = lt.treatment
               if (!treatment) return sum
               return sum + calculateFinalPrice(treatment, lt)
             }, 0) / totalTreatments
@@ -597,7 +597,7 @@ function LocationTreatmentPageContent() {
           ) : (
             <div className="space-y-4">
               {locationTreatments.map((locationTreatment) => {
-                const treatment = locationTreatment.treatments
+                const treatment = locationTreatment.treatment
                 if (!treatment) {
                   console.warn("⚠️ [DEBUG] LocationTreatment missing treatment data:", locationTreatment)
                   return null
