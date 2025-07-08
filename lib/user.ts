@@ -432,10 +432,9 @@ export async function assignUserToLocation(
       .select("id")
       .eq("user_id", userId)
       .eq("location_id", locationId)
-      .single()
+      .maybeSingle()
 
-    if (checkError && checkError.code !== "PGRST116") {
-      // PGRST116 is "not found"
+    if (checkError) {
       throw checkError
     }
 
@@ -450,6 +449,7 @@ export async function assignUserToLocation(
       location_id: locationId,
       assigned_by: assignerId,
       assigned_at: new Date().toISOString(),
+      is_active: true,
     })
 
     if (error) throw error
@@ -609,7 +609,7 @@ export async function createUser(userData: CreateUserData): Promise<{
   }
 }
 
-// Update updateUser function with better error handling and trigger awareness
+// Update updateUser function with better error handling and proper single row handling
 export async function updateUser(
   userId: string,
   userData: UpdateUserData,
@@ -624,17 +624,21 @@ export async function updateUser(
       .from("user_profiles")
       .select("*")
       .eq("id", userId)
-      .single()
+      .maybeSingle()
 
     if (getCurrentError) {
       console.error("❌ [DEBUG] Error getting current user:", getCurrentError)
       throw new Error(`Failed to get current user: ${getCurrentError.message}`)
     }
 
+    if (!currentUser) {
+      console.error("❌ [DEBUG] User not found:", userId)
+      throw new Error("User not found")
+    }
+
     console.log("📋 [DEBUG] Current user data:", currentUser)
 
     // Build update object with only the fields that should be updated
-    // Note: We don't set updated_at or full_name manually as triggers handle these
     const updateData: any = {}
 
     // Only update fields that are provided and different
@@ -673,7 +677,7 @@ export async function updateUser(
           .update(updateData)
           .eq("id", userId)
           .select()
-          .single()
+          .maybeSingle()
 
         if (userError) {
           console.error("❌ [DEBUG] Profile update error:", userError)
@@ -694,6 +698,10 @@ export async function updateUser(
           } else {
             throw new Error(`Profile update failed: ${userError.message}`)
           }
+        }
+
+        if (!user) {
+          throw new Error("No user returned after update")
         }
 
         updatedUser = user
@@ -736,8 +744,7 @@ export async function updateUser(
         console.log("✅ [DEBUG] All location assignments completed")
       } catch (locationError) {
         console.error("❌ [DEBUG] Location assignment error:", locationError)
-        // Don't throw here, just log the error and continue
-        console.warn("⚠️ [DEBUG] Location assignments failed but profile was updated")
+        throw locationError
       }
     }
 
