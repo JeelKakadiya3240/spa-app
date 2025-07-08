@@ -104,7 +104,7 @@ export async function getCurrentUserWithProfile() {
     }
 
     console.log("✅ [DEBUG] Current user profile fetched:", profile?.email)
-    return { success: true, user: profile }
+    return { success: true, profile: profile, user: profile }
   } catch (error) {
     console.error("❌ [DEBUG] Unexpected error in getCurrentUserWithProfile:", error)
     return {
