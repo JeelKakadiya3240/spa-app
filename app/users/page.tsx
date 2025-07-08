@@ -16,7 +16,7 @@ import { DashboardLayout } from "@/components/dashboard-layout"
 import { CreateUserForm } from "@/components/create-user-form"
 import { EditUserForm } from "@/components/edit-user-form"
 import { UserSystemTester } from "@/components/user-system-tester"
-import { getAllUsers, deleteUser, type User } from "@/lib/user"
+import { getAllUsers, deleteUser, type UserWithLocations as User } from "@/lib/user"
 import { getAllLocations, type Location } from "@/lib/locations"
 import {
   Plus,
@@ -189,22 +189,26 @@ export default function UsersPage() {
   }
 
   const handleDeleteUser = async (user: User) => {
+    console.log("🗑️ [DEBUG] handleDeleteUser called with user:", user.id, user.email)
+
     // Use window.confirm for better browser compatibility
     const confirmed = window.confirm(
       `Are you sure you want to deactivate ${user.full_name || user.email}?\n\nThis will:\n• Disable their login access\n• End their location assignments\n• Preserve their data for historical purposes\n\nThis action can be reversed by reactivating the user.`,
     )
 
     if (!confirmed) {
+      console.log("🚫 [DEBUG] User cancelled deactivation")
       return
     }
 
     try {
-      console.log("🗑️ [DEBUG] Deactivating user:", user.id, user.email)
+      console.log("🔄 [DEBUG] Starting user deactivation process...")
 
       const result = await deleteUser(user.id)
       console.log("📡 [DEBUG] Delete user result:", result)
 
       if (result.success) {
+        console.log("✅ [DEBUG] User deactivated successfully")
         toast.success(`${user.full_name || user.email} has been deactivated`)
 
         // Update the user in local state to show as inactive
@@ -224,8 +228,8 @@ export default function UsersPage() {
         toast.error("Failed to deactivate user: " + (result.error || "Unknown error"))
       }
     } catch (error) {
-      console.error("❌ [DEBUG] Error deactivating user:", error)
-      toast.error("An error occurred while deactivating the user")
+      console.error("❌ [DEBUG] Unexpected error in handleDeleteUser:", error)
+      toast.error("An unexpected error occurred while deactivating the user")
     }
   }
 

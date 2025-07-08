@@ -531,19 +531,37 @@ export async function updateUser(userId: string, updateData: UpdateUserData) {
 // Delete user (soft delete with proper tracking)
 export async function deleteUser(userId: string, deletedBy?: string): Promise<{ success: boolean; error?: string }> {
   try {
+    console.log("🗑️ [DEBUG] deleteUser called with:", { userId, deletedBy })
+
     const supabase = createClient()
 
+    // Get current user for deletedBy if not provided
+    if (!deletedBy) {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      deletedBy = user?.id
+    }
+
     // Soft delete - mark as inactive and record when/who deactivated
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("user_profiles")
       .update({
         is_active: false,
         deactivated_at: new Date().toISOString(),
         deactivated_by: deletedBy,
+        updated_at: new Date().toISOString(),
       })
       .eq("id", userId)
+      .select()
+      .single()
 
-    if (error) throw error
+    console.log("📡 [DEBUG] User profile update result:", { data, error })
+
+    if (error) {
+      console.error("❌ [DEBUG] Error updating user profile:", error)
+      throw error
+    }
 
     // Also end all active location assignments
     const { error: assignmentError } = await supabase
@@ -556,13 +574,16 @@ export async function deleteUser(userId: string, deletedBy?: string): Promise<{ 
       .eq("is_active", true)
 
     if (assignmentError) {
-      console.error("Error ending location assignments:", assignmentError)
+      console.error("❌ [DEBUG] Error ending location assignments:", assignmentError)
       // Don't throw - user deactivation succeeded
+    } else {
+      console.log("✅ [DEBUG] Location assignments ended successfully")
     }
 
+    console.log("✅ [DEBUG] User deactivated successfully")
     return { success: true }
   } catch (error) {
-    console.error("Error deleting user:", error)
+    console.error("❌ [DEBUG] Error in deleteUser:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
