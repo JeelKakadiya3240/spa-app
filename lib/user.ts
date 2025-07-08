@@ -460,91 +460,31 @@ export async function getAllLocations(): Promise<{ success: boolean; locations?:
   }
 }
 
-// Update createUser function signature
+// Create user - now uses the server API route
 export async function createUser(userData: CreateUserData) {
   console.log("🚀 [DEBUG] createUser called with:", { ...userData, password: "[REDACTED]" })
 
   try {
-    const supabase = createClient()
-
-    // Create the auth user first
-    console.log("📧 [DEBUG] Creating auth user...")
-    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-      email: userData.email,
-      password: userData.password,
-      email_confirm: true,
+    const response = await fetch("/api/users", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(userData),
     })
 
-    if (authError) {
-      console.error("❌ [DEBUG] Auth user creation failed:", authError)
-      return { success: false, error: authError.message }
+    const result = await response.json()
+
+    console.log("📡 [DEBUG] API response:", result)
+
+    if (!response.ok) {
+      console.error("❌ [DEBUG] API error:", result.error)
+      return { success: false, error: result.error || "Failed to create user" }
     }
 
-    if (!authData.user) {
-      console.error("❌ [DEBUG] No user returned from auth creation")
-      return { success: false, error: "Failed to create user account" }
-    }
-
-    console.log("✅ [DEBUG] Auth user created:", authData.user.id)
-
-    // Create the user profile
-    const fullName = `${userData.first_name} ${userData.last_name}`.trim()
-    const profileData = {
-      id: authData.user.id,
-      email: userData.email,
-      first_name: userData.first_name,
-      last_name: userData.last_name,
-      full_name: fullName,
-      role: userData.role,
-      view_all_locations: userData.role === "admin",
-      current_location_id: userData.role === "admin" ? null : userData.current_location_id,
-      is_active: true,
-    }
-
-    console.log("👤 [DEBUG] Creating user profile:", profileData)
-    const { data: profileResult, error: profileError } = await supabase
-      .from("user_profiles")
-      .insert(profileData)
-      .select()
-      .single()
-
-    if (profileError) {
-      console.error("❌ [DEBUG] Profile creation failed:", profileError)
-      // Clean up auth user if profile creation fails
-      await supabase.auth.admin.deleteUser(authData.user.id)
-      return { success: false, error: profileError.message }
-    }
-
-    console.log("✅ [DEBUG] User profile created:", profileResult)
-
-    // Handle location assignments for non-admin users
-    if (userData.role !== "admin" && userData.location_ids.length > 0) {
-      console.log("📍 [DEBUG] Creating location assignments:", userData.location_ids)
-
-      const locationAssignments = userData.location_ids.map((locationId) => ({
-        user_id: authData.user.id,
-        location_id: locationId,
-        is_active: true,
-      }))
-
-      const { error: assignmentError } = await supabase.from("user_location_assignments").insert(locationAssignments)
-
-      if (assignmentError) {
-        console.error("❌ [DEBUG] Location assignment failed:", assignmentError)
-        // Don't fail the entire operation for location assignment errors
-        console.warn("⚠️ [DEBUG] Continuing despite location assignment error")
-      } else {
-        console.log("✅ [DEBUG] Location assignments created")
-      }
-    }
-
-    return {
-      success: true,
-      profile: profileResult,
-      message: "User created successfully",
-    }
+    return result
   } catch (error) {
-    console.error("❌ [DEBUG] Unexpected error in createUser:", error)
+    console.error("❌ [DEBUG] Fetch error:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "An unexpected error occurred",
@@ -552,103 +492,31 @@ export async function createUser(userData: CreateUserData) {
   }
 }
 
-// Update updateUser function with proper role-based location access logic
+// Update user - now uses the server API route
 export async function updateUser(userId: string, updateData: UpdateUserData) {
   console.log("🚀 [DEBUG] updateUser called with:", { userId, updateData })
 
   try {
-    const supabase = createClient()
+    const response = await fetch("/api/users", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ userId, updateData }),
+    })
 
-    // Build the update object
-    const profileUpdate: any = {}
+    const result = await response.json()
 
-    if (updateData.first_name !== undefined) {
-      profileUpdate.first_name = updateData.first_name
-    }
-    if (updateData.last_name !== undefined) {
-      profileUpdate.last_name = updateData.last_name
-    }
-    if (updateData.first_name !== undefined || updateData.last_name !== undefined) {
-      // Reconstruct full_name if either first or last name is being updated
-      const firstName = updateData.first_name ?? ""
-      const lastName = updateData.last_name ?? ""
-      profileUpdate.full_name = `${firstName} ${lastName}`.trim()
-    }
-    if (updateData.role !== undefined) {
-      profileUpdate.role = updateData.role
-    }
-    if (updateData.view_all_locations !== undefined) {
-      profileUpdate.view_all_locations = updateData.view_all_locations
-    }
-    if (updateData.current_location_id !== undefined) {
-      profileUpdate.current_location_id = updateData.current_location_id
-    }
-    if (updateData.is_active !== undefined) {
-      profileUpdate.is_active = updateData.is_active
+    console.log("📡 [DEBUG] API response:", result)
+
+    if (!response.ok) {
+      console.error("❌ [DEBUG] API error:", result.error)
+      return { success: false, error: result.error || "Failed to update user" }
     }
 
-    console.log("👤 [DEBUG] Updating user profile with:", profileUpdate)
-
-    // Update the user profile
-    const { data: updatedProfile, error: profileError } = await supabase
-      .from("user_profiles")
-      .update(profileUpdate)
-      .eq("id", userId)
-      .select()
-      .single()
-
-    if (profileError) {
-      console.error("❌ [DEBUG] Profile update failed:", profileError)
-      return { success: false, error: profileError.message }
-    }
-
-    console.log("✅ [DEBUG] User profile updated:", updatedProfile)
-
-    // Handle location assignments if provided
-    if (updateData.location_ids !== undefined) {
-      console.log("📍 [DEBUG] Updating location assignments:", updateData.location_ids)
-
-      // First, deactivate all existing assignments
-      const { error: deactivateError } = await supabase
-        .from("user_location_assignments")
-        .update({ is_active: false })
-        .eq("user_id", userId)
-
-      if (deactivateError) {
-        console.error("❌ [DEBUG] Failed to deactivate existing assignments:", deactivateError)
-      }
-
-      // Then create new assignments if any
-      if (updateData.location_ids.length > 0) {
-        const locationAssignments = updateData.location_ids.map((locationId) => ({
-          user_id: userId,
-          location_id: locationId,
-          is_active: true,
-        }))
-
-        const { error: assignmentError } = await supabase
-          .from("user_location_assignments")
-          .upsert(locationAssignments, {
-            onConflict: "user_id,location_id",
-            ignoreDuplicates: false,
-          })
-
-        if (assignmentError) {
-          console.error("❌ [DEBUG] Location assignment failed:", assignmentError)
-          console.warn("⚠️ [DEBUG] Continuing despite location assignment error")
-        } else {
-          console.log("✅ [DEBUG] Location assignments updated")
-        }
-      }
-    }
-
-    return {
-      success: true,
-      user: updatedProfile,
-      message: "User updated successfully",
-    }
+    return result
   } catch (error) {
-    console.error("❌ [DEBUG] Unexpected error in updateUser:", error)
+    console.error("❌ [DEBUG] Fetch error:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "An unexpected error occurred",

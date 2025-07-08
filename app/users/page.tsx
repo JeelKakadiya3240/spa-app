@@ -7,20 +7,17 @@ import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { CreateUserForm } from "@/components/create-user-form"
-import { EditUserForm } from "@/components/edit-user-form"
-import { BulkActionsDialog } from "@/components/bulk-actions-dialog"
 import { UserSystemTester } from "@/components/user-system-tester"
-import { getUsersWithLocations, getCurrentUserWithProfile, type UserProfile, type UserWithLocations } from "@/lib/user"
+import { getAllUsers, type User } from "@/lib/user"
 import { getAllLocations, type Location } from "@/lib/locations"
 import {
-  UserCog,
   Plus,
   Search,
   MoreHorizontal,
@@ -33,6 +30,7 @@ import {
   Square,
   Loader2,
   TestTube,
+  Users,
 } from "lucide-react"
 import {
   DropdownMenu,
@@ -44,7 +42,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 
 export default function UsersPage() {
-  const [users, setUsers] = useState<UserWithLocations[]>([])
+  const [users, setUsers] = useState<User[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
@@ -52,67 +50,41 @@ export default function UsersPage() {
   const [locationFilter, setLocationFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
-  const [showCreateDialog, setShowCreateDialog] = useState(false)
-  const [editingUser, setEditingUser] = useState<UserWithLocations | null>(null)
-  const [showBulkActions, setShowBulkActions] = useState(false)
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState("users")
 
   useEffect(() => {
-    fetchCurrentUser()
-    fetchUsers()
-    fetchLocations()
+    async function loadData() {
+      try {
+        setLoading(true)
+
+        // Load locations first
+        const locationsResult = await getAllLocations()
+        if (locationsResult.success && locationsResult.locations) {
+          setLocations(locationsResult.locations)
+        } else {
+          console.error("Failed to load locations:", locationsResult.error)
+          toast.error("Failed to load locations")
+        }
+
+        // Then load users
+        const usersResult = await getAllUsers()
+        if (usersResult.success && usersResult.users) {
+          setUsers(usersResult.users)
+        } else {
+          console.error("Failed to load users:", usersResult.error)
+          toast.error("Failed to load users")
+        }
+      } catch (error) {
+        console.error("Error loading data:", error)
+        toast.error("An error occurred while loading data")
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadData()
   }, [])
-
-  const fetchCurrentUser = async () => {
-    try {
-      console.log("🔍 [DEBUG] Fetching current user...")
-      const result = await getCurrentUserWithProfile()
-      if (result?.success && result.user) {
-        setCurrentUser(result.user)
-        console.log("✅ [DEBUG] Current user loaded:", result.user.email)
-      } else {
-        console.error("❌ [DEBUG] Failed to get current user:", result?.error)
-      }
-    } catch (error) {
-      console.error("❌ [DEBUG] Error fetching current user:", error)
-    }
-  }
-
-  const fetchUsers = async () => {
-    try {
-      setLoading(true)
-      console.log("🔍 [DEBUG] Fetching users...")
-
-      const result = await getUsersWithLocations()
-      if (result.success && result.users) {
-        setUsers(result.users)
-        console.log("✅ [DEBUG] Users loaded:", result.users.length)
-      } else {
-        console.error("❌ [DEBUG] Failed to fetch users:", result.error)
-        toast.error(result.error || "Failed to fetch users")
-      }
-    } catch (error) {
-      console.error("❌ [DEBUG] Error fetching users:", error)
-      toast.error("Failed to fetch users")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const fetchLocations = async () => {
-    try {
-      console.log("🔍 [DEBUG] Fetching locations...")
-      const result = await getAllLocations()
-      if (result.success && result.locations) {
-        setLocations(result.locations)
-        console.log("✅ [DEBUG] Locations loaded:", result.locations.length)
-      } else {
-        console.error("❌ [DEBUG] Failed to fetch locations:", result.error)
-      }
-    } catch (error) {
-      console.error("❌ [DEBUG] Error fetching locations:", error)
-    }
-  }
 
   const handleSelectUser = (userId: string) => {
     setSelectedUsers((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]))
@@ -176,9 +148,24 @@ export default function UsersPage() {
     }
   }
 
+  const handleCreateUser = () => {
+    setCreateDialogOpen(true)
+  }
+
+  const handleCreateSuccess = () => {
+    setCreateDialogOpen(false)
+    toast.success("User created successfully")
+    // Reload users
+    getAllUsers().then((result) => {
+      if (result.success && result.users) {
+        setUsers(result.users)
+      }
+    })
+  }
+
   if (loading) {
     return (
-      <DashboardLayout user={currentUser}>
+      <DashboardLayout>
         <div className="flex items-center justify-center h-64">
           <div className="flex items-center gap-2">
             <Loader2 className="h-6 w-6 animate-spin" />
@@ -190,24 +177,24 @@ export default function UsersPage() {
   }
 
   return (
-    <DashboardLayout user={currentUser}>
+    <DashboardLayout>
       <div className="space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-              <UserCog className="h-8 w-8" />
+              <Users className="h-8 w-8" />
               Users
             </h1>
             <p className="text-muted-foreground">Manage user accounts and permissions across all locations</p>
           </div>
           <div className="flex items-center gap-2">
             {selectedUsers.length > 0 && (
-              <Button variant="outline" onClick={() => setShowBulkActions(true)}>
+              <Button variant="outline" onClick={() => console.log("Bulk Actions")}>
                 Bulk Actions ({selectedUsers.length})
               </Button>
             )}
-            <Button onClick={() => setShowCreateDialog(true)}>
+            <Button onClick={handleCreateUser}>
               <Plus className="h-4 w-4 mr-2" />
               Add User
             </Button>
@@ -215,10 +202,10 @@ export default function UsersPage() {
         </div>
 
         {/* Tabs */}
-        <Tabs defaultValue="users" className="space-y-6">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList>
             <TabsTrigger value="users" className="flex items-center gap-2">
-              <UserCog className="h-4 w-4" />
+              <Users className="h-4 w-4" />
               Users
             </TabsTrigger>
             <TabsTrigger value="tester" className="flex items-center gap-2">
@@ -340,7 +327,7 @@ export default function UsersPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <CardTitle className="flex items-center gap-2">
-                      <UserCog className="h-5 w-5" />
+                      <Users className="h-5 w-5" />
                       Users ({filteredUsers.length})
                     </CardTitle>
                     <CardDescription>Manage user accounts, roles, and location assignments</CardDescription>
@@ -425,7 +412,7 @@ export default function UsersPage() {
                           <DropdownMenuContent align="end">
                             <DropdownMenuLabel>Actions</DropdownMenuLabel>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => setEditingUser(user)}>
+                            <DropdownMenuItem onClick={() => console.log("Edit User")}>
                               <Edit className="h-4 w-4 mr-2" />
                               Edit User
                             </DropdownMenuItem>
@@ -446,19 +433,13 @@ export default function UsersPage() {
 
                   {filteredUsers.length === 0 && (
                     <div className="text-center py-8">
-                      <UserCog className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                      <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
                       <h3 className="text-lg font-medium mb-2">No users found</h3>
                       <p className="text-muted-foreground mb-4">
                         {searchTerm || roleFilter !== "all" || locationFilter !== "all" || statusFilter !== "all"
                           ? "Try adjusting your filters to see more results."
                           : "Get started by creating your first user account."}
                       </p>
-                      {!searchTerm && roleFilter === "all" && locationFilter === "all" && statusFilter === "all" && (
-                        <Button onClick={() => setShowCreateDialog(true)}>
-                          <Plus className="h-4 w-4 mr-2" />
-                          Add First User
-                        </Button>
-                      )}
                     </div>
                   )}
                 </div>
@@ -473,63 +454,15 @@ export default function UsersPage() {
       </div>
 
       {/* Dialogs */}
-      <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
+      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Create New User</DialogTitle>
-            <DialogDescription>Add a new user to the system and assign them to locations.</DialogDescription>
-          </DialogHeader>
           <CreateUserForm
             locations={locations}
-            onSuccess={() => {
-              fetchUsers()
-              setShowCreateDialog(false)
-              toast.success("User created successfully")
-            }}
-            onCancel={() => setShowCreateDialog(false)}
+            onSuccess={handleCreateSuccess}
+            onCancel={() => setCreateDialogOpen(false)}
           />
         </DialogContent>
       </Dialog>
-
-      {editingUser && (
-        <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Edit User</DialogTitle>
-              <DialogDescription>Update user information and location assignments.</DialogDescription>
-            </DialogHeader>
-            <EditUserForm
-              user={editingUser}
-              locations={locations}
-              onSuccess={(user) => {
-                fetchUsers()
-                setEditingUser(null)
-                toast.success("User updated successfully")
-              }}
-              onCancel={() => setEditingUser(null)}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {showBulkActions && (
-        <BulkActionsDialog
-          open={showBulkActions}
-          onOpenChange={setShowBulkActions}
-          selectedUsers={selectedUsers}
-          users={users}
-          onBulkDelete={() => {
-            fetchUsers()
-            setSelectedUsers([])
-            setShowBulkActions(false)
-          }}
-          onBulkUpdate={() => {
-            fetchUsers()
-            setSelectedUsers([])
-            setShowBulkActions(false)
-          }}
-        />
-      )}
     </DashboardLayout>
   )
 }
