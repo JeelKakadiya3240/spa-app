@@ -27,7 +27,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
-import { Plus, Edit, Trash2, Tag } from "lucide-react"
+import { Plus, Edit, Trash2, Tag, Loader2 } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import {
   type TreatmentCategory,
@@ -61,6 +61,7 @@ export function CategoryManagement() {
     icon: "",
   })
   const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     loadCategories()
@@ -69,13 +70,20 @@ export function CategoryManagement() {
   const loadCategories = async () => {
     try {
       setLoading(true)
-      const data = await getCategories()
-      setCategories(data)
+      setError(null)
+      console.log("Loading categories...")
+
+      const data = await getCategories(true) // Include usage stats
+      console.log("Categories loaded:", data)
+
+      setCategories(data || [])
     } catch (error) {
       console.error("Error loading categories:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to load categories"
+      setError(errorMessage)
       toast({
         title: "Error",
-        description: "Failed to load categories",
+        description: errorMessage,
         variant: "destructive",
       })
     } finally {
@@ -115,9 +123,10 @@ export function CategoryManagement() {
       loadCategories()
     } catch (error) {
       console.error("Error creating category:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to create category"
       toast({
         title: "Error",
-        description: "Failed to create category",
+        description: errorMessage,
         variant: "destructive",
       })
     } finally {
@@ -131,7 +140,7 @@ export function CategoryManagement() {
     try {
       setSubmitting(true)
 
-      const errors = await validateCategoryData(formData)
+      const errors = await validateCategoryData(formData, editingCategory.id)
       if (errors.length > 0) {
         toast({
           title: "Validation Error",
@@ -159,9 +168,10 @@ export function CategoryManagement() {
       loadCategories()
     } catch (error) {
       console.error("Error updating category:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to update category"
       toast({
         title: "Error",
-        description: "Failed to update category",
+        description: errorMessage,
         variant: "destructive",
       })
     } finally {
@@ -173,10 +183,10 @@ export function CategoryManagement() {
     try {
       // Check if category is in use
       const usage = await getCategoryUsage(category.id)
-      if (usage.totalUsage > 0) {
+      if (usage && (usage.treatment_count > 0 || usage.addon_count > 0)) {
         toast({
           title: "Cannot Delete",
-          description: `This category is used by ${usage.treatmentCount} treatments and ${usage.addonCount} add-ons`,
+          description: `This category is used by ${usage.treatment_count} treatments and ${usage.addon_count} add-ons`,
           variant: "destructive",
         })
         return
@@ -192,9 +202,10 @@ export function CategoryManagement() {
       loadCategories()
     } catch (error) {
       console.error("Error deleting category:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to delete category"
       toast({
         title: "Error",
-        description: "Failed to delete category",
+        description: errorMessage,
         variant: "destructive",
       })
     }
@@ -220,8 +231,8 @@ export function CategoryManagement() {
     })
   }
 
-  const handleCreateDialogOpen = async () => {
-    const randomColor = await getRandomCategoryColor()
+  const handleCreateDialogOpen = () => {
+    const randomColor = getRandomCategoryColor()
     setFormData({
       name: "",
       description: "",
@@ -235,8 +246,25 @@ export function CategoryManagement() {
     return (
       <div className="flex items-center justify-center p-8">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
           <p className="text-muted-foreground">Loading categories...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex items-center justify-center p-8">
+        <div className="text-center">
+          <div className="text-red-500 mb-4">
+            <Tag className="h-12 w-12 mx-auto mb-2" />
+            <h3 className="text-lg font-semibold">Error Loading Categories</h3>
+            <p className="text-sm text-muted-foreground">{error}</p>
+          </div>
+          <Button onClick={loadCategories} variant="outline">
+            Try Again
+          </Button>
         </div>
       </div>
     )
@@ -312,7 +340,14 @@ export function CategoryManagement() {
                 Cancel
               </Button>
               <Button onClick={handleCreateCategory} disabled={submitting}>
-                {submitting ? "Creating..." : "Create Category"}
+                {submitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Creating...
+                  </>
+                ) : (
+                  "Create Category"
+                )}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -362,10 +397,20 @@ export function CategoryManagement() {
             </CardHeader>
             <CardContent>
               {category.description && <CardDescription className="mb-3">{category.description}</CardDescription>}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <Badge variant={category.is_active ? "default" : "secondary"}>
                   {category.is_active ? "Active" : "Inactive"}
                 </Badge>
+                {(category.treatment_count !== undefined || category.addon_count !== undefined) && (
+                  <>
+                    {category.treatment_count !== undefined && (
+                      <Badge variant="outline">{category.treatment_count} treatments</Badge>
+                    )}
+                    {category.addon_count !== undefined && (
+                      <Badge variant="outline">{category.addon_count} add-ons</Badge>
+                    )}
+                  </>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -446,7 +491,14 @@ export function CategoryManagement() {
               Cancel
             </Button>
             <Button onClick={handleEditCategory} disabled={submitting}>
-              {submitting ? "Updating..." : "Update Category"}
+              {submitting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Updating...
+                </>
+              ) : (
+                "Update Category"
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
