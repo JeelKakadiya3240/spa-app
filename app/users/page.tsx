@@ -189,30 +189,42 @@ export default function UsersPage() {
   }
 
   const handleDeleteUser = async (user: User) => {
-    if (
-      !confirm(
-        `Are you sure you want to deactivate ${user.full_name || user.email}? This will disable their access but preserve their data for historical purposes.`,
-      )
-    ) {
+    // Use window.confirm for better browser compatibility
+    const confirmed = window.confirm(
+      `Are you sure you want to deactivate ${user.full_name || user.email}?\n\nThis will:\n• Disable their login access\n• End their location assignments\n• Preserve their data for historical purposes\n\nThis action can be reversed by reactivating the user.`,
+    )
+
+    if (!confirmed) {
       return
     }
 
     try {
+      console.log("🗑️ [DEBUG] Deactivating user:", user.id, user.email)
+
       const result = await deleteUser(user.id)
+      console.log("📡 [DEBUG] Delete user result:", result)
+
       if (result.success) {
-        toast.success("User deactivated successfully")
+        toast.success(`${user.full_name || user.email} has been deactivated`)
 
         // Update the user in local state to show as inactive
         setUsers((prev) =>
           prev.map((u) =>
-            u.id === user.id ? { ...u, is_active: false, deactivated_at: new Date().toISOString() } : u,
+            u.id === user.id
+              ? {
+                  ...u,
+                  is_active: false,
+                  deactivated_at: new Date().toISOString(),
+                }
+              : u,
           ),
         )
       } else {
+        console.error("❌ [DEBUG] Delete user failed:", result.error)
         toast.error("Failed to deactivate user: " + (result.error || "Unknown error"))
       }
     } catch (error) {
-      console.error("Error deactivating user:", error)
+      console.error("❌ [DEBUG] Error deactivating user:", error)
       toast.error("An error occurred while deactivating the user")
     }
   }
@@ -439,7 +451,21 @@ export default function UsersPage() {
                                 user.email.split("@")[0]}
                             </h3>
                             <Badge className={getRoleColor(user.role)}>{getRoleDisplayName(user.role)}</Badge>
-                            {!user.is_active && <Badge variant="secondary">Inactive</Badge>}
+                            {user.is_active ? (
+                              <Badge
+                                variant="default"
+                                className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
+                              >
+                                Active
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="destructive"
+                                className="bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+                              >
+                                Inactive
+                              </Badge>
+                            )}
                             {user.view_all_locations && <Badge variant="outline">All Locations</Badge>}
                           </div>
                           <p className="text-sm text-muted-foreground">{user.email}</p>
@@ -481,7 +507,7 @@ export default function UsersPage() {
                               disabled={!user.is_active}
                             >
                               <Trash2 className="h-4 w-4 mr-2" />
-                              {user.is_active ? "Deactivate User" : "Already Deactivated"}
+                              {user.is_active ? "Deactivate User" : "User Deactivated"}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
