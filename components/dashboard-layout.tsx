@@ -1,9 +1,13 @@
 "use client"
 
 import type React from "react"
+
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,278 +16,314 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarTrigger,
-} from "@/components/ui/sidebar"
-import { supabase } from "@/lib/supabase"
-import {
-  LayoutDashboard,
   Calendar,
   Users,
-  Stethoscope,
+  MapPin,
+  Scissors,
   BarChart3,
   Settings,
-  MapPin,
-  UserCog,
-  LogOut,
-  ChevronDown,
-  ChevronRight,
-  Activity,
+  Menu,
   User,
+  LogOut,
+  Building2,
+  UserPlus,
+  Tags,
+  ClipboardList,
 } from "lucide-react"
-import { useState } from "react"
-
-const navigation = [
-  {
-    name: "Dashboard",
-    href: "/dashboard",
-    icon: LayoutDashboard,
-  },
-  {
-    name: "Appointments",
-    href: "/appointments",
-    icon: Calendar,
-  },
-  {
-    name: "Clients",
-    href: "/clients",
-    icon: Users,
-  },
-  {
-    name: "Treatments",
-    href: "/treatments",
-    icon: Stethoscope,
-  },
-  {
-    name: "Reports",
-    href: "/reports",
-    icon: BarChart3,
-  },
-]
-
-const managementNavigation = [
-  {
-    name: "Users",
-    href: "/users",
-    icon: UserCog,
-  },
-  {
-    name: "Locations",
-    href: "/locations",
-    icon: MapPin,
-  },
-]
+import { getCurrentUserWithProfile, signOutUser } from "@/lib/user"
+import { LocationSwitcher } from "@/components/location-switcher"
 
 interface DashboardLayoutProps {
   children: React.ReactNode
-  user?: {
-    id: string
-    email: string
-    full_name?: string
-    role?: string
-  }
 }
 
-function AppSidebar({ user }: { user?: DashboardLayoutProps["user"] }) {
+export function DashboardLayout({ children }: DashboardLayoutProps) {
   const pathname = usePathname()
   const router = useRouter()
-  const [managementOpen, setManagementOpen] = useState(true)
+  const [currentUser, setCurrentUser] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    async function loadUser() {
+      try {
+        const result = await getCurrentUserWithProfile()
+        if (result.success && result.profile) {
+          setCurrentUser(result.profile)
+        } else {
+          console.error("Failed to load user profile:", result.error)
+          router.push("/login")
+        }
+      } catch (error) {
+        console.error("Error loading user:", error)
+        router.push("/login")
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadUser()
+  }, [router])
 
   const handleSignOut = async () => {
     try {
-      await supabase.auth.signOut()
+      await signOutUser()
       router.push("/login")
     } catch (error) {
-      console.error("Error signing out:", error)
+      console.error("Sign out error:", error)
     }
   }
 
-  return (
-    <Sidebar>
-      <SidebarHeader>
-        <div className="flex items-center gap-2 px-2">
-          <div className="h-8 w-8 rounded bg-blue-600 flex items-center justify-center">
-            <span className="text-white font-bold text-sm">JS</span>
-          </div>
-          <div>
-            <h1 className="font-semibold text-lg">JSO Spa</h1>
-            <p className="text-xs text-muted-foreground">System-wide view across all locations</p>
-          </div>
-        </div>
-      </SidebarHeader>
+  const navigation = [
+    {
+      name: "Dashboard",
+      href: "/dashboard",
+      icon: BarChart3,
+      current: pathname === "/dashboard",
+    },
+    {
+      name: "Appointments",
+      href: "/appointments",
+      icon: Calendar,
+      current: pathname.startsWith("/appointments"),
+    },
+    {
+      name: "Clients",
+      href: "/clients",
+      icon: Users,
+      current: pathname.startsWith("/clients"),
+    },
+    {
+      name: "Treatments",
+      href: "/treatments",
+      icon: Scissors,
+      current: pathname.startsWith("/treatments"),
+    },
+    {
+      name: "Locations",
+      href: "/locations",
+      icon: MapPin,
+      current: pathname.startsWith("/locations"),
+    },
+    {
+      name: "Users",
+      href: "/users",
+      icon: UserPlus,
+      current: pathname.startsWith("/users"),
+    },
+    {
+      name: "Reports",
+      href: "/reports",
+      icon: ClipboardList,
+      current: pathname.startsWith("/reports"),
+    },
+  ]
 
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {navigation.map((item) => {
-                const isActive = pathname === item.href
+  // Admin-only navigation items
+  const adminNavigation = [
+    {
+      name: "Categories",
+      href: "/admin/categories",
+      icon: Tags,
+      current: pathname.startsWith("/admin/categories"),
+    },
+    {
+      name: "Settings",
+      href: "/settings",
+      icon: Settings,
+      current: pathname.startsWith("/settings"),
+    },
+  ]
+
+  const isAdmin = currentUser?.role === "admin"
+
+  if (loading) {
+    return (
+      <div className="flex h-screen items-center justify-center">
+        <div className="text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent"></div>
+          <p className="mt-2 text-sm text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!currentUser) {
+    return null
+  }
+
+  return (
+    <div className="flex h-screen bg-gray-100">
+      {/* Desktop Sidebar */}
+      <div className="hidden w-64 flex-col bg-white shadow-sm lg:flex">
+        <div className="flex h-16 items-center justify-center border-b px-4">
+          <Link href="/dashboard" className="flex items-center space-x-2">
+            <Building2 className="h-8 w-8 text-primary" />
+            <span className="text-xl font-bold">JSO Spa</span>
+          </Link>
+        </div>
+
+        <nav className="flex-1 space-y-1 px-2 py-4">
+          {navigation.map((item) => {
+            const Icon = item.icon
+            return (
+              <Link
+                key={item.name}
+                href={item.href}
+                className={`group flex items-center rounded-md px-2 py-2 text-sm font-medium ${
+                  item.current
+                    ? "bg-primary text-primary-foreground"
+                    : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                }`}
+              >
+                <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
+                {item.name}
+              </Link>
+            )
+          })}
+
+          {isAdmin && (
+            <>
+              <div className="border-t border-gray-200 pt-4 mt-4">
+                <p className="px-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">Administration</p>
+              </div>
+              {adminNavigation.map((item) => {
+                const Icon = item.icon
                 return (
-                  <SidebarMenuItem key={item.name}>
-                    <SidebarMenuButton asChild isActive={isActive}>
-                      <Link href={item.href}>
-                        <item.icon className="h-4 w-4" />
-                        <span>{item.name}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
+                  <Link
+                    key={item.name}
+                    href={item.href}
+                    className={`group flex items-center rounded-md px-2 py-2 text-sm font-medium ${
+                      item.current
+                        ? "bg-primary text-primary-foreground"
+                        : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                    }`}
+                  >
+                    <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
+                    {item.name}
+                  </Link>
                 )
               })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+            </>
+          )}
+        </nav>
+      </div>
 
-        <SidebarGroup>
-          <Collapsible open={managementOpen} onOpenChange={setManagementOpen}>
-            <SidebarGroupLabel asChild>
-              <CollapsibleTrigger className="flex w-full items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Settings className="h-4 w-4" />
-                  Management
+      {/* Mobile Sidebar */}
+      <Sheet>
+        <SheetTrigger asChild>
+          <Button variant="ghost" size="icon" className="lg:hidden fixed top-4 left-4 z-50">
+            <Menu className="h-6 w-6" />
+          </Button>
+        </SheetTrigger>
+        <SheetContent side="left" className="w-64 p-0">
+          <div className="flex h-16 items-center justify-center border-b px-4">
+            <Link href="/dashboard" className="flex items-center space-x-2">
+              <Building2 className="h-8 w-8 text-primary" />
+              <span className="text-xl font-bold">JSO Spa</span>
+            </Link>
+          </div>
+
+          <nav className="flex-1 space-y-1 px-2 py-4">
+            {navigation.map((item) => {
+              const Icon = item.icon
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  className={`group flex items-center rounded-md px-2 py-2 text-sm font-medium ${
+                    item.current
+                      ? "bg-primary text-primary-foreground"
+                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                  }`}
+                >
+                  <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
+                  {item.name}
+                </Link>
+              )
+            })}
+
+            {isAdmin && (
+              <>
+                <div className="border-t border-gray-200 pt-4 mt-4">
+                  <p className="px-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">Administration</p>
                 </div>
-                {managementOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-              </CollapsibleTrigger>
-            </SidebarGroupLabel>
-            <CollapsibleContent>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {managementNavigation.map((item) => {
-                    const isActive = pathname === item.href
-                    return (
-                      <SidebarMenuItem key={item.name}>
-                        <SidebarMenuButton asChild isActive={isActive}>
-                          <Link href={item.href}>
-                            <item.icon className="h-4 w-4" />
-                            <span>{item.name}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    )
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </CollapsibleContent>
-          </Collapsible>
-        </SidebarGroup>
+                {adminNavigation.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <Link
+                      key={item.name}
+                      href={item.href}
+                      className={`group flex items-center rounded-md px-2 py-2 text-sm font-medium ${
+                        item.current
+                          ? "bg-primary text-primary-foreground"
+                          : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                      }`}
+                    >
+                      <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
+                      {item.name}
+                    </Link>
+                  )
+                })}
+              </>
+            )}
+          </nav>
+        </SheetContent>
+      </Sheet>
 
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={pathname === "/settings"}>
-                  <Link href="/settings">
-                    <Settings className="h-4 w-4" />
-                    <span>Settings</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-
-      <SidebarFooter>
-        <div className="flex items-center gap-3 mb-3 px-2">
-          <Avatar className="h-8 w-8">
-            <AvatarFallback className="bg-blue-100 text-blue-700">
-              {user?.full_name?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || "U"}
-            </AvatarFallback>
-          </Avatar>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium truncate">{user?.full_name || user?.email?.split("@")[0] || "User"}</p>
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="text-xs">
-                {user?.role || "User"}
-              </Badge>
+      {/* Main Content */}
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {/* Top Header */}
+        <header className="bg-white shadow-sm border-b">
+          <div className="flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center space-x-4">
+              <h1 className="text-2xl font-semibold text-gray-900 lg:block hidden">
+                {navigation.find((item) => item.current)?.name ||
+                  adminNavigation.find((item) => item.current)?.name ||
+                  "Dashboard"}
+              </h1>
             </div>
-          </div>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handleSignOut}
-          className="w-full justify-start text-gray-700 hover:text-gray-900"
-        >
-          <LogOut className="h-4 w-4 mr-2" />
-          Sign out
-        </Button>
-      </SidebarFooter>
-    </Sidebar>
-  )
-}
 
-export function DashboardLayout({ children, user }: DashboardLayoutProps) {
-  return (
-    <SidebarProvider>
-      <AppSidebar user={user} />
-      <SidebarInset>
-        {/* Top Navigation */}
-        <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
-          <SidebarTrigger className="-ml-1" />
-          <div className="flex flex-1 items-center gap-2">
-            <Activity className="h-5 w-5 text-gray-400" />
-            <span className="text-gray-900 font-medium">JSO Spa Management System</span>
-          </div>
-          <div className="ml-auto">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="relative h-8 w-8 rounded-full">
-                  <Avatar className="h-8 w-8">
-                    <AvatarImage src="/placeholder-user.jpg" alt="User" />
-                    <AvatarFallback>
-                      {user?.full_name?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || "U"}
-                    </AvatarFallback>
-                  </Avatar>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-56" align="end" forceMount>
-                <DropdownMenuLabel className="font-normal">
-                  <div className="flex flex-col space-y-1">
-                    <p className="text-sm font-medium leading-none">{user?.full_name || "Admin User"}</p>
-                    <p className="text-xs leading-none text-muted-foreground">{user?.email || "admin@jsospa.com"}</p>
-                  </div>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem>
-                  <User className="mr-2 h-4 w-4" />
-                  <span>Profile</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem>
-                  <Settings className="mr-2 h-4 w-4" />
-                  <span>Settings</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem>
-                  <LogOut className="mr-2 h-4 w-4" />
-                  <span>Log out</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div className="flex items-center space-x-4">
+              <LocationSwitcher />
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" className="relative h-8 w-8 rounded-full">
+                    <User className="h-5 w-5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-56" align="end" forceMount>
+                  <DropdownMenuLabel className="font-normal">
+                    <div className="flex flex-col space-y-1">
+                      <p className="text-sm font-medium leading-none">{currentUser.full_name || currentUser.email}</p>
+                      <p className="text-xs leading-none text-muted-foreground">{currentUser.email}</p>
+                      <div className="flex items-center space-x-2 pt-1">
+                        <Badge variant="secondary" className="text-xs">
+                          {currentUser.role}
+                        </Badge>
+                        {!currentUser.is_active && (
+                          <Badge variant="destructive" className="text-xs">
+                            Inactive
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={handleSignOut}>
+                    <LogOut className="mr-2 h-4 w-4" />
+                    <span>Log out</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="max-w-7xl mx-auto">{children}</div>
-        </main>
-      </SidebarInset>
-    </SidebarProvider>
+        <main className="flex-1 overflow-y-auto bg-gray-50 p-4 sm:p-6 lg:p-8">{children}</main>
+      </div>
+    </div>
   )
 }
-
-export default DashboardLayout

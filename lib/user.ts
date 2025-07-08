@@ -252,6 +252,15 @@ export async function getUsersWithLocations() {
       headers,
     })
 
+    if (!response.ok) {
+      const errorText = await response.text()
+      console.error("❌ [CLIENT] API error:", errorText)
+      return {
+        success: false,
+        error: `API error: ${response.status} ${response.statusText}`,
+      }
+    }
+
     const result = await response.json()
     console.log("📥 [CLIENT] Get users response:", result)
 

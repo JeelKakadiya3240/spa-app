@@ -96,9 +96,8 @@ SELECT
     'Assignment Summary' as report_type,
     COUNT(*) as total_assignments,
     COUNT(*) FILTER (WHERE is_active = true) as active_assignments,
-    COUNT(*) FILTER (WHERE is_active = false) as ended_assignments,
-    COUNT(*) FILTER (WHERE assigned_until IS NOT NULL) as assignments_with_end_date,
-    COUNT(*) FILTER (WHERE is_active = false AND assigned_until IS NULL) as ended_without_date
+    COUNT(*) FILTER (WHERE is_active = false) as inactive_assignments,
+    COUNT(*) FILTER (WHERE assigned_until IS NOT NULL) as assignments_with_end_date
 FROM user_location_assignments;
 
 -- Show users with location assignment counts
@@ -115,6 +114,20 @@ LEFT JOIN user_location_assignments ula ON up.id = ula.user_id
 GROUP BY up.id, up.email, up.full_name, up.is_active
 ORDER BY up.is_active DESC, total_assignments DESC;
 
+-- Show all deactivated users with their tracking info
+SELECT 
+    'Deactivated Users Summary' as report_type,
+    up.email,
+    up.full_name,
+    up.deactivated_at,
+    CASE 
+        WHEN up.deactivated_by IS NOT NULL THEN 'Has deactivated_by'
+        ELSE 'Missing deactivated_by'
+    END as tracking_status
+FROM user_profiles up
+WHERE up.is_active = false
+ORDER BY up.deactivated_at DESC;
+
 -- Final verification - check for any data integrity issues
 SELECT 
     'Data Integrity Check' as report_type,
@@ -130,7 +143,7 @@ SELECT
     'Data Integrity Check' as report_type,
     'Inactive assignments without end date' as issue_type,
     COUNT(*) as count
-FROM user_location_assignments
+FROM user_location_assignments 
 WHERE is_active = false AND assigned_until IS NULL
 
 UNION ALL
@@ -139,7 +152,7 @@ SELECT
     'Data Integrity Check' as report_type,
     'Active assignments with end date' as issue_type,
     COUNT(*) as count
-FROM user_location_assignments
+FROM user_location_assignments 
 WHERE is_active = true AND assigned_until IS NOT NULL
 
 UNION ALL
@@ -148,5 +161,38 @@ SELECT
     'Data Integrity Check' as report_type,
     'Deactivated users without deactivation date' as issue_type,
     COUNT(*) as count
-FROM user_profiles
+FROM user_profiles 
 WHERE is_active = false AND deactivated_at IS NULL;
+
+-- Show recent deactivation activity (last 30 days)
+SELECT 
+    'Recent Deactivations' as report_type,
+    up.email,
+    up.full_name,
+    up.deactivated_at,
+    deactivator.email as deactivated_by_email,
+    COUNT(ula.*) as ended_assignments
+FROM user_profiles up
+LEFT JOIN user_profiles deactivator ON up.deactivated_by = deactivator.id
+LEFT JOIN user_location_assignments ula ON up.id = ula.user_id AND ula.is_active = false
+WHERE up.is_active = false 
+AND up.deactivated_at >= NOW() - INTERVAL '30 days'
+GROUP BY up.id, up.email, up.full_name, up.deactivated_at, deactivator.email
+ORDER BY up.deactivated_at DESC;
+
+-- Assignment audit trail for recently deactivated users
+SELECT 
+    'Assignment Audit Trail' as report_type,
+    up.email as user_email,
+    l.name as location_name,
+    ula.assigned_at,
+    ula.assigned_until,
+    ula.is_active,
+    assigner.email as assigned_by_email
+FROM user_location_assignments ula
+JOIN user_profiles up ON ula.user_id = up.id
+JOIN locations l ON ula.location_id = l.id
+LEFT JOIN user_profiles assigner ON ula.assigned_by = assigner.id
+WHERE up.is_active = false 
+AND up.deactivated_at >= NOW() - INTERVAL '30 days'
+ORDER BY up.email, ula.assigned_at DESC;

@@ -62,42 +62,63 @@ export async function GET(request: NextRequest) {
 
     const supabase = createServerClient()
 
-    // Get all users with their location assignments
+    // Get all users including deactivated ones for admin purposes
     const { data: users, error: usersError } = await supabase
       .from("user_profiles")
-      .select(`
-        *,
-        user_location_assignments!inner(
-          location_id,
-          is_active,
-          locations(name)
-        )
-      `)
-      .order("created_at", { ascending: false })
+      .select("*")
+      .order("is_active", { ascending: false }) // Active users first
+      .order("full_name")
 
     if (usersError) {
-      console.error("❌ [API] Failed to fetch users:", usersError)
+      console.error("❌ [API] Error fetching users:", usersError)
       return NextResponse.json({ success: false, error: usersError.message }, { status: 500 })
     }
 
-    // Transform the data to include location_ids array
-    const usersWithLocations =
-      users?.map((user) => {
-        const activeAssignments =
-          user.user_location_assignments?.filter((assignment: any) => assignment.is_active) || []
+    console.log(`📊 [API] Found ${users?.length || 0} users`)
 
-        return {
-          ...user,
-          location_ids: activeAssignments.map((assignment: any) => assignment.location_id),
-          location_names: activeAssignments.map((assignment: any) => assignment.locations?.name).filter(Boolean),
-        }
-      }) || []
+    // For each user, get their location assignments
+    const usersWithLocations: any[] = []
 
-    console.log("✅ [API] Users fetched successfully:", usersWithLocations.length)
-    return NextResponse.json({ success: true, users: usersWithLocations })
+    for (const user of users || []) {
+      // Get location assignments
+      const { data: assignments, error: assignmentError } = await supabase
+        .from("user_location_assignments")
+        .select("location_id, locations!inner (id, name, city, state, is_active)")
+        .eq("user_id", user.id)
+        .eq("is_active", true)
+        .eq("locations.is_active", true)
+
+      if (assignmentError) {
+        console.error(`❌ [API] Error fetching assignments for user ${user.id}:`, assignmentError)
+        // Continue without assignments
+      }
+
+      // Compute location_ids for backward compatibility
+      const location_ids = assignments?.map((a) => a.location_id) || []
+      const location_names = assignments?.map((a) => a.locations?.name).filter(Boolean) || []
+
+      usersWithLocations.push({
+        ...user,
+        location_ids,
+        location_names,
+      })
+    }
+
+    console.log(`✅ [API] Returning ${usersWithLocations.length} users with location data`)
+
+    return NextResponse.json({
+      success: true,
+      users: usersWithLocations,
+    })
   } catch (error) {
     console.error("❌ [API] Unexpected error in GET /api/users:", error)
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : "An unexpected error occurred",
+      },
+      { status: 500 },
+    )
   }
 }
 

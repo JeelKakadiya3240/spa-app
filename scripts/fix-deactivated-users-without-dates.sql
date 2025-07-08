@@ -1,86 +1,86 @@
--- Fix deactivated users that don't have deactivation dates
--- This ensures data integrity for historical tracking
+-- Fix deactivated users that don't have proper deactivation tracking
+-- This ensures all inactive users have deactivation timestamps
 
 DO $$
 DECLARE
-    user_record RECORD;
     admin_user_id UUID;
     fixed_count INTEGER := 0;
 BEGIN
-    -- Get an admin user to use as the "deactivated_by" for historical records
-    SELECT id INTO admin_user_id
+    -- Get an admin user to attribute the historical deactivations to
+    SELECT id INTO admin_user_id 
     FROM user_profiles 
-    WHERE role = 'admin' 
-    AND is_active = true 
+    WHERE role = 'admin' AND is_active = true 
     LIMIT 1;
     
-    RAISE NOTICE 'Fixing deactivated users without deactivation dates...';
-    RAISE NOTICE 'Using admin user ID: % for historical records', admin_user_id;
+    -- If no admin user found, create a system placeholder
+    IF admin_user_id IS NULL THEN
+        RAISE NOTICE 'No active admin found, using system attribution';
+    END IF;
     
-    -- Find and fix deactivated users without deactivation tracking
-    FOR user_record IN 
-        SELECT id, email, full_name, updated_at
-        FROM user_profiles 
-        WHERE is_active = false 
-        AND deactivated_at IS NULL
-    LOOP
-        -- Use the user's updated_at as the deactivation date if available
-        -- Otherwise use a reasonable historical date
-        UPDATE user_profiles 
-        SET 
-            deactivated_at = COALESCE(user_record.updated_at, '2025-01-01'::timestamp),
-            deactivated_by = admin_user_id
-        WHERE id = user_record.id;
-        
-        fixed_count := fixed_count + 1;
-        
-        RAISE NOTICE 'Fixed deactivation tracking for user: % (%)', 
-            user_record.email, user_record.full_name;
-    END LOOP;
-    
-    RAISE NOTICE 'Fixed % deactivated users without deactivation dates', fixed_count;
-    
-    -- Also fix any inactive location assignments without end dates
-    UPDATE user_location_assignments 
-    SET assigned_until = COALESCE(
-        (SELECT deactivated_at FROM user_profiles WHERE id = user_location_assignments.user_id),
-        '2025-01-01'::timestamp
-    )
+    -- Fix users that are inactive but don't have deactivation tracking
+    UPDATE user_profiles 
+    SET 
+        deactivated_at = COALESCE(updated_at, created_at),
+        deactivated_by = admin_user_id,
+        updated_at = NOW()
     WHERE is_active = false 
-    AND assigned_until IS NULL;
+    AND deactivated_at IS NULL;
     
     GET DIAGNOSTICS fixed_count = ROW_COUNT;
-    RAISE NOTICE 'Fixed % location assignments without end dates', fixed_count;
+    
+    RAISE NOTICE 'Fixed % deactivated users without proper tracking', fixed_count;
+    
+    -- Also ensure their location assignments are properly ended
+    UPDATE user_location_assignments 
+    SET 
+        is_active = false,
+        assigned_until = COALESCE(
+            (SELECT deactivated_at FROM user_profiles WHERE id = user_location_assignments.user_id),
+            NOW()
+        )
+    WHERE user_id IN (
+        SELECT id FROM user_profiles WHERE is_active = false
+    )
+    AND is_active = true;
+    
+    GET DIAGNOSTICS fixed_count = ROW_COUNT;
+    
+    RAISE NOTICE 'Fixed % active location assignments for deactivated users', fixed_count;
     
 END $$;
 
--- Verify the fixes
+-- Verify the fix
 SELECT 
-    'Data Integrity After Fix' as report_type,
+    'Data Integrity Check' as report_type,
     'Deactivated users without deactivation date' as issue_type,
     COUNT(*) as count
-FROM user_profiles
+FROM user_profiles 
 WHERE is_active = false AND deactivated_at IS NULL
 
 UNION ALL
 
 SELECT 
-    'Data Integrity After Fix' as report_type,
+    'Data Integrity Check' as report_type,
     'Inactive assignments without end date' as issue_type,
     COUNT(*) as count
-FROM user_location_assignments
-WHERE is_active = false AND assigned_until IS NULL;
+FROM user_location_assignments 
+WHERE is_active = false AND assigned_until IS NULL
 
--- Show summary of all deactivated users
+UNION ALL
+
 SELECT 
-    'Deactivated Users Summary' as report_type,
-    email,
-    full_name,
-    deactivated_at,
-    CASE 
-        WHEN deactivated_by IS NOT NULL THEN 'Has deactivated_by'
-        ELSE 'Missing deactivated_by'
-    END as tracking_status
-FROM user_profiles
-WHERE is_active = false
-ORDER BY deactivated_at DESC;
+    'Data Integrity Check' as report_type,
+    'Active assignments with end date' as issue_type,
+    COUNT(*) as count
+FROM user_location_assignments 
+WHERE is_active = true AND assigned_until IS NOT NULL
+
+UNION ALL
+
+SELECT 
+    'Data Integrity Check' as report_type,
+    'Users with assignments but no profile' as issue_type,
+    COUNT(*) as count
+FROM user_location_assignments ula
+LEFT JOIN user_profiles up ON ula.user_id = up.id
+WHERE up.id IS NULL;
