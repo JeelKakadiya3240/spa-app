@@ -193,48 +193,42 @@ export async function getAllUsers(): Promise<{ success: boolean; users?: UserPro
   }
 }
 
+// Get authentication headers for API calls
+async function getAuthHeaders() {
+  const supabase = createClient()
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession()
+
+  if (error || !session?.access_token) {
+    throw new Error("Authentication required")
+  }
+
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${session.access_token}`,
+  }
+}
+
 // Get users with their location assignments (including deactivated for historical data)
 export async function getUsersWithLocations() {
-  console.log("🚀 [DEBUG] getUsersWithLocations called")
-
   try {
-    const supabase = createClient()
+    console.log("🚀 [CLIENT] Fetching users with locations")
 
-    // Get all users with their location assignments
-    const { data: users, error: usersError } = await supabase
-      .from("user_profiles")
-      .select(`
-        *,
-        user_location_assignments!inner(
-          location_id,
-          is_active,
-          locations(name)
-        )
-      `)
-      .order("created_at", { ascending: false })
+    const headers = await getAuthHeaders()
 
-    if (usersError) {
-      console.error("❌ [DEBUG] Failed to fetch users:", usersError)
-      return { success: false, error: usersError.message }
-    }
+    const response = await fetch("/api/users", {
+      method: "GET",
+      headers,
+    })
 
-    // Transform the data to include location_ids array
-    const usersWithLocations: UserWithLocations[] =
-      users?.map((user) => {
-        const activeAssignments =
-          user.user_location_assignments?.filter((assignment: any) => assignment.is_active) || []
+    const result = await response.json()
+    console.log("📥 [CLIENT] Get users response:", result)
 
-        return {
-          ...user,
-          location_ids: activeAssignments.map((assignment: any) => assignment.location_id),
-          location_names: activeAssignments.map((assignment: any) => assignment.locations?.name).filter(Boolean),
-        }
-      }) || []
-
-    console.log("✅ [DEBUG] Users with locations fetched:", usersWithLocations.length)
-    return { success: true, users: usersWithLocations }
+    return result
   } catch (error) {
-    console.error("❌ [DEBUG] Unexpected error in getUsersWithLocations:", error)
+    console.error("❌ [CLIENT] Get users error:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "An unexpected error occurred",
@@ -465,11 +459,11 @@ export async function createUser(userData: CreateUserData) {
   console.log("🚀 [DEBUG] createUser called with:", { ...userData, password: "[REDACTED]" })
 
   try {
+    const headers = await getAuthHeaders()
+
     const response = await fetch("/api/users", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify(userData),
     })
 
@@ -497,11 +491,11 @@ export async function updateUser(userId: string, updateData: UpdateUserData) {
   console.log("🚀 [DEBUG] updateUser called with:", { userId, updateData })
 
   try {
+    const headers = await getAuthHeaders()
+
     const response = await fetch("/api/users", {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify({ userId, updateData }),
     })
 

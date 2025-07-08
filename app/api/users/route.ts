@@ -1,125 +1,295 @@
 import { createServerClient } from "@/lib/supabase"
 import { type NextRequest, NextResponse } from "next/server"
 
+// Helper function to verify authentication and get current user
+async function getCurrentUser(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get("authorization")
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return { error: "Missing or invalid authorization header" }
+    }
+
+    const token = authHeader.substring(7) // Remove "Bearer " prefix
+
+    // Create server client for admin operations
+    const supabase = createServerClient()
+
+    // Verify the token
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser(token)
+
+    if (authError || !user) {
+      console.error("❌ [API] Auth verification failed:", authError)
+      return { error: "Invalid authentication token" }
+    }
+
+    // Get user profile to check role
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("id", user.id)
+      .single()
+
+    if (profileError || !profile) {
+      console.error("❌ [API] Profile fetch failed:", profileError)
+      return { error: "User profile not found" }
+    }
+
+    // Check if user is admin
+    if (profile.role !== "admin") {
+      return { error: "Admin access required" }
+    }
+
+    return { user: profile }
+  } catch (error) {
+    console.error("❌ [API] Auth error:", error)
+    return { error: "Authentication failed" }
+  }
+}
+
+// GET /api/users - Get all users (admin only)
+export async function GET(request: NextRequest) {
+  try {
+    console.log("🚀 [API] GET /api/users called")
+
+    // Verify authentication and admin role
+    const authResult = await getCurrentUser(request)
+    if (authResult.error) {
+      return NextResponse.json({ success: false, error: authResult.error }, { status: 401 })
+    }
+
+    const supabase = createServerClient()
+
+    // Get all users with their location assignments
+    const { data: users, error: usersError } = await supabase
+      .from("user_profiles")
+      .select(`
+        *,
+        user_location_assignments!inner(
+          location_id,
+          is_active,
+          locations(name)
+        )
+      `)
+      .order("created_at", { ascending: false })
+
+    if (usersError) {
+      console.error("❌ [API] Failed to fetch users:", usersError)
+      return NextResponse.json({ success: false, error: usersError.message }, { status: 500 })
+    }
+
+    // Transform the data to include location_ids array
+    const usersWithLocations =
+      users?.map((user) => {
+        const activeAssignments =
+          user.user_location_assignments?.filter((assignment: any) => assignment.is_active) || []
+
+        return {
+          ...user,
+          location_ids: activeAssignments.map((assignment: any) => assignment.location_id),
+          location_names: activeAssignments.map((assignment: any) => assignment.locations?.name).filter(Boolean),
+        }
+      }) || []
+
+    console.log("✅ [API] Users fetched successfully:", usersWithLocations.length)
+    return NextResponse.json({ success: true, users: usersWithLocations })
+  } catch (error) {
+    console.error("❌ [API] Unexpected error in GET /api/users:", error)
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+  }
+}
+
+// POST /api/users - Create new user (admin only)
 export async function POST(request: NextRequest) {
   try {
     console.log("🚀 [API] POST /api/users called")
-    console.log("🔍 [API] Request headers:", Object.fromEntries(request.headers.entries()))
-    console.log("🔍 [API] NODE_ENV:", process.env.NODE_ENV)
 
-    // Create server client with service role key for admin operations
-    const adminSupabase = createServerClient()
-    console.log("✅ [API] Admin Supabase client created")
+    // Verify authentication and admin role
+    const authResult = await getCurrentUser(request)
+    if (authResult.error) {
+      return NextResponse.json({ success: false, error: authResult.error }, { status: 401 })
+    }
 
-    // Parse the request body first
-    const userData = await request.json()
-    console.log("📥 [API] Received user data:", { ...userData, password: "[REDACTED]" })
+    const currentUser = authResult.user!
+    console.log("✅ [API] Authenticated admin user:", currentUser.email)
 
-    // For now, let's bypass all auth checks and just try to create the user
-    console.log("⚠️ [API] Bypassing auth checks for debugging")
+    const body = await request.json()
+    const { email, password, first_name, last_name, role, location_ids, current_location_id } = body
 
-    // Create the auth user using admin client
-    console.log("👤 [API] Attempting to create auth user...")
-    const { data: authData, error: createError } = await adminSupabase.auth.admin.createUser({
-      email: userData.email,
-      password: userData.password,
-      email_confirm: true,
+    console.log("📝 [API] Creating user with data:", { email, first_name, last_name, role, location_ids })
+
+    // Validate required fields
+    if (!email || !password || !first_name || !last_name || !role) {
+      return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 })
+    }
+
+    const supabase = createServerClient()
+
+    // Create user in auth
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true, // Auto-confirm email
     })
 
-    if (createError) {
-      console.error("❌ [API] Auth user creation failed:", createError)
-      return NextResponse.json({ success: false, error: createError.message }, { status: 400 })
+    if (authError) {
+      console.error("❌ [API] Auth user creation failed:", authError)
+      return NextResponse.json({ success: false, error: authError.message }, { status: 400 })
     }
 
     if (!authData.user) {
-      console.error("❌ [API] No user returned from auth creation")
-      return NextResponse.json({ success: false, error: "Failed to create user account" }, { status: 500 })
+      return NextResponse.json({ success: false, error: "Failed to create auth user" }, { status: 400 })
     }
 
     console.log("✅ [API] Auth user created:", authData.user.id)
 
-    // Create the user profile
-    const fullName = `${userData.first_name} ${userData.last_name}`.trim()
-    const profileData = {
-      id: authData.user.id,
-      email: userData.email,
-      first_name: userData.first_name,
-      last_name: userData.last_name,
-      full_name: fullName,
-      role: userData.role,
-      view_all_locations: userData.role === "admin",
-      current_location_id: userData.role === "admin" ? null : userData.current_location_id,
-      is_active: true,
-    }
-
-    console.log("👤 [API] Creating user profile:", profileData)
-    const { data: profileResult, error: profileError } = await adminSupabase
+    // Create user profile
+    const full_name = `${first_name} ${last_name}`.trim()
+    const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
-      .insert(profileData)
+      .insert({
+        id: authData.user.id,
+        email,
+        first_name,
+        last_name,
+        full_name,
+        role,
+        current_location_id,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
       .select()
       .single()
 
     if (profileError) {
       console.error("❌ [API] Profile creation failed:", profileError)
+
       // Clean up auth user if profile creation fails
-      await adminSupabase.auth.admin.deleteUser(authData.user.id)
-      return NextResponse.json({ success: false, error: profileError.message }, { status: 500 })
+      await supabase.auth.admin.deleteUser(authData.user.id)
+
+      return NextResponse.json({ success: false, error: profileError.message }, { status: 400 })
     }
 
-    console.log("✅ [API] User profile created:", profileResult)
+    console.log("✅ [API] User profile created:", profile.id)
 
-    // Handle location assignments for non-admin users
-    if (userData.role !== "admin" && userData.location_ids && userData.location_ids.length > 0) {
-      console.log("📍 [API] Creating location assignments:", userData.location_ids)
-
-      const locationAssignments = userData.location_ids.map((locationId: string) => ({
+    // Create location assignments if provided
+    if (location_ids && Array.isArray(location_ids) && location_ids.length > 0) {
+      const assignments = location_ids.map((locationId: string) => ({
         user_id: authData.user.id,
         location_id: locationId,
-        is_active: true,
+        assigned_by: currentUser.id,
         assigned_at: new Date().toISOString(),
+        is_active: true,
       }))
 
-      const { error: assignmentError } = await adminSupabase
-        .from("user_location_assignments")
-        .insert(locationAssignments)
+      const { error: assignmentError } = await supabase.from("user_location_assignments").insert(assignments)
 
       if (assignmentError) {
         console.error("❌ [API] Location assignment failed:", assignmentError)
-        console.warn("⚠️ [API] Continuing despite location assignment error")
+        // Don't fail the entire operation, just log the error
       } else {
-        console.log("✅ [API] Location assignments created")
+        console.log("✅ [API] Location assignments created:", location_ids.length)
       }
     }
 
     return NextResponse.json({
       success: true,
-      profile: profileResult,
+      profile,
       message: "User created successfully",
     })
   } catch (error) {
-    console.error("❌ [API] Unexpected error:", error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: error instanceof Error ? error.message : "An unexpected error occurred",
-      },
-      { status: 500 },
-    )
+    console.error("❌ [API] Unexpected error in POST /api/users:", error)
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
   }
 }
 
+// PUT /api/users - Update user (admin only)
 export async function PUT(request: NextRequest) {
   try {
     console.log("🚀 [API] PUT /api/users called")
-    return NextResponse.json({ success: false, error: "PUT not implemented yet" }, { status: 501 })
+
+    // Verify authentication and admin role
+    const authResult = await getCurrentUser(request)
+    if (authResult.error) {
+      return NextResponse.json({ success: false, error: authResult.error }, { status: 401 })
+    }
+
+    const currentUser = authResult.user!
+    const body = await request.json()
+    const { userId, updateData } = body
+
+    console.log("📝 [API] Updating user:", userId, updateData)
+
+    if (!userId || !updateData) {
+      return NextResponse.json({ success: false, error: "Missing userId or updateData" }, { status: 400 })
+    }
+
+    // Prevent admin from deactivating themselves
+    if (userId === currentUser.id && updateData.is_active === false) {
+      return NextResponse.json({ success: false, error: "Cannot deactivate your own account" }, { status: 400 })
+    }
+
+    const supabase = createServerClient()
+
+    // Update user profile
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .update({
+        ...updateData,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", userId)
+      .select()
+      .single()
+
+    if (profileError) {
+      console.error("❌ [API] Profile update failed:", profileError)
+      return NextResponse.json({ success: false, error: profileError.message }, { status: 400 })
+    }
+
+    // Handle location assignments if provided
+    if (updateData.location_ids && Array.isArray(updateData.location_ids)) {
+      // First, deactivate all current assignments
+      await supabase
+        .from("user_location_assignments")
+        .update({
+          is_active: false,
+          assigned_until: new Date().toISOString(),
+        })
+        .eq("user_id", userId)
+        .eq("is_active", true)
+
+      // Then create new assignments
+      if (updateData.location_ids.length > 0) {
+        const assignments = updateData.location_ids.map((locationId: string) => ({
+          user_id: userId,
+          location_id: locationId,
+          assigned_by: currentUser.id,
+          assigned_at: new Date().toISOString(),
+          is_active: true,
+        }))
+
+        const { error: assignmentError } = await supabase.from("user_location_assignments").insert(assignments)
+
+        if (assignmentError) {
+          console.error("❌ [API] Location assignment update failed:", assignmentError)
+          // Don't fail the entire operation
+        }
+      }
+    }
+
+    console.log("✅ [API] User updated successfully:", profile.id)
+
+    return NextResponse.json({
+      success: true,
+      profile,
+      message: "User updated successfully",
+    })
   } catch (error) {
-    console.error("❌ [API] PUT Unexpected error:", error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: error instanceof Error ? error.message : "An unexpected error occurred",
-      },
-      { status: 500 },
-    )
+    console.error("❌ [API] Unexpected error in PUT /api/users:", error)
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
   }
 }
