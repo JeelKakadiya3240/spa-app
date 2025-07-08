@@ -35,6 +35,11 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
   })
   const [validationErrors, setValidationErrors] = useState<string[]>([])
 
+  // Validate form whenever formData changes
+  useEffect(() => {
+    validateForm()
+  }, [formData])
+
   // Reset form when user changes
   useEffect(() => {
     setFormData({
@@ -298,7 +303,11 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
               <Input
                 id="first_name"
                 value={formData.first_name}
-                onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                onChange={(e) => {
+                  const newFormData = { ...formData, first_name: e.target.value }
+                  setFormData(newFormData)
+                  validateForm(newFormData)
+                }}
                 placeholder="Enter first name"
                 required
               />
@@ -308,7 +317,11 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
               <Input
                 id="last_name"
                 value={formData.last_name}
-                onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
+                onChange={(e) => {
+                  const newFormData = { ...formData, last_name: e.target.value }
+                  setFormData(newFormData)
+                  validateForm(newFormData)
+                }}
                 placeholder="Enter last name"
                 required
               />
@@ -364,7 +377,11 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
             <Checkbox
               id="is_active"
               checked={formData.is_active}
-              onCheckedChange={(checked) => setFormData({ ...formData, is_active: checked as boolean })}
+              onCheckedChange={(checked) => {
+                const newFormData = { ...formData, is_active: checked as boolean }
+                setFormData(newFormData)
+                validateForm(newFormData)
+              }}
             />
             <Label htmlFor="is_active" className="flex items-center gap-2">
               Account Active
@@ -461,7 +478,7 @@ export function EditUserForm({ user, locations, onSuccess, onCancel }: EditUserF
                   <Label htmlFor="current_location">Current Location</Label>
                   <Select
                     value={formData.current_location_id}
-                    onValueChange={(value) => setFormData({ ...formData, current_location_i: value })}
+                    onValueChange={(value) => setFormData({ ...formData, current_location_id: value })}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select current location" />

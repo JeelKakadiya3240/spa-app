@@ -619,6 +619,7 @@ export async function createUser(userData: CreateUserData): Promise<{
       email: userData.email,
       first_name: userData.first_name,
       last_name: userData.last_name,
+      full_name: `${userData.first_name} ${userData.last_name}`.trim(),
       role: userData.role,
       view_all_locations: userData.role === "admin",
       current_location_id: userData.current_location_id,
@@ -761,6 +762,14 @@ export async function updateUser(
     if (userData.last_name !== undefined && userData.last_name !== currentUser.last_name) {
       updateData.last_name = userData.last_name
     }
+
+    // Update full_name if first_name or last_name changed
+    if (updateData.first_name !== undefined || updateData.last_name !== undefined) {
+      const newFirstName = updateData.first_name !== undefined ? updateData.first_name : currentUser.first_name
+      const newLastName = updateData.last_name !== undefined ? updateData.last_name : currentUser.last_name
+      updateData.full_name = `${newFirstName || ""} ${newLastName || ""}`.trim()
+    }
+
     if (userData.role !== undefined && userData.role !== currentUser.role) {
       updateData.role = userData.role
     }

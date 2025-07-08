@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -35,6 +35,11 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
     current_location_id: "",
   })
   const [validationErrors, setValidationErrors] = useState<string[]>([])
+
+  // Validate form whenever formData changes
+  useEffect(() => {
+    validateForm()
+  }, [formData])
 
   // Get role-based constraints
   const getRoleConstraints = (role: string) => {
@@ -280,7 +285,11 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
               id="email"
               type="email"
               value={formData.email}
-              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              onChange={(e) => {
+                const newFormData = { ...formData, email: e.target.value }
+                setFormData(newFormData)
+                validateForm(newFormData)
+              }}
               placeholder="Enter email address"
               required
             />
@@ -294,7 +303,11 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
                 id="password"
                 type={showPassword ? "text" : "password"}
                 value={formData.password}
-                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                onChange={(e) => {
+                  const newFormData = { ...formData, password: e.target.value }
+                  setFormData(newFormData)
+                  validateForm(newFormData)
+                }}
                 placeholder="Enter password"
                 required
               />
@@ -317,7 +330,11 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
               <Input
                 id="first_name"
                 value={formData.first_name}
-                onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                onChange={(e) => {
+                  const newFormData = { ...formData, first_name: e.target.value }
+                  setFormData(newFormData)
+                  validateForm(newFormData)
+                }}
                 placeholder="Enter first name"
                 required
               />
@@ -327,7 +344,11 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
               <Input
                 id="last_name"
                 value={formData.last_name}
-                onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
+                onChange={(e) => {
+                  const newFormData = { ...formData, last_name: e.target.value }
+                  setFormData(newFormData)
+                  validateForm(newFormData)
+                }}
                 placeholder="Enter last name"
                 required
               />
