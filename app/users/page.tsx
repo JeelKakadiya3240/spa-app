@@ -7,24 +7,16 @@ import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { toast } from "sonner"
-import { supabase } from "@/lib/supabase"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { CreateUserForm } from "@/components/create-user-form"
 import { EditUserForm } from "@/components/edit-user-form"
-import { UserActivityDialog } from "@/components/user-activity-dialog"
-import { UserLocationStatsDialog } from "@/components/user-location-stats-dialog"
 import { BulkActionsDialog } from "@/components/bulk-actions-dialog"
+import { getUsersWithLocations, getCurrentUserWithProfile, type UserProfile, type UserWithLocations } from "@/lib/user"
+import { getAllLocations, type Location } from "@/lib/locations"
 import {
   UserCog,
   Plus,
@@ -37,6 +29,7 @@ import {
   Calendar,
   CheckSquare,
   Square,
+  Loader2,
 } from "lucide-react"
 import {
   DropdownMenu,
@@ -47,29 +40,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-interface User {
-  id: string
-  email: string
-  full_name?: string
-  role?: string
-  is_active?: boolean
-  created_at: string
-  last_sign_in_at?: string
-  location_assignments?: Array<{
-    location_id: string
-    location_name: string
-    is_active: boolean
-  }>
-}
-
-interface Location {
-  id: string
-  name: string
-  slug: string
-}
-
 export default function UsersPage() {
-  const [users, setUsers] = useState<User[]>([])
+  const [users, setUsers] = useState<UserWithLocations[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
@@ -77,7 +49,10 @@ export default function UsersPage() {
   const [locationFilter, setLocationFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
-  const [currentUser, setCurrentUser] = useState<any>(null)
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
+  const [showCreateDialog, setShowCreateDialog] = useState(false)
+  const [editingUser, setEditingUser] = useState<UserWithLocations | null>(null)
+  const [showBulkActions, setShowBulkActions] = useState(false)
 
   useEffect(() => {
     fetchCurrentUser()
@@ -87,56 +62,34 @@ export default function UsersPage() {
 
   const fetchCurrentUser = async () => {
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (user) {
-        const { data: profile } = await supabase.from("user_profiles").select("*").eq("id", user.id).single()
-
-        setCurrentUser({ ...user, ...profile })
+      console.log("🔍 [DEBUG] Fetching current user...")
+      const result = await getCurrentUserWithProfile()
+      if (result?.success && result.user) {
+        setCurrentUser(result.user)
+        console.log("✅ [DEBUG] Current user loaded:", result.user.email)
+      } else {
+        console.error("❌ [DEBUG] Failed to get current user:", result?.error)
       }
     } catch (error) {
-      console.error("Error fetching current user:", error)
+      console.error("❌ [DEBUG] Error fetching current user:", error)
     }
   }
 
   const fetchUsers = async () => {
     try {
       setLoading(true)
+      console.log("🔍 [DEBUG] Fetching users...")
 
-      // Fetch users with their location assignments
-      const { data: usersData, error: usersError } = await supabase
-        .from("user_profiles")
-        .select(`
-          *,
-          user_location_assignments!inner (
-            location_id,
-            is_active,
-            locations (
-              id,
-              name
-            )
-          )
-        `)
-        .order("created_at", { ascending: false })
-
-      if (usersError) throw usersError
-
-      // Transform the data to include location assignments
-      const transformedUsers =
-        usersData?.map((user) => ({
-          ...user,
-          location_assignments:
-            user.user_location_assignments?.map((assignment: any) => ({
-              location_id: assignment.location_id,
-              location_name: assignment.locations?.name || "Unknown Location",
-              is_active: assignment.is_active,
-            })) || [],
-        })) || []
-
-      setUsers(transformedUsers)
+      const result = await getUsersWithLocations()
+      if (result.success && result.users) {
+        setUsers(result.users)
+        console.log("✅ [DEBUG] Users loaded:", result.users.length)
+      } else {
+        console.error("❌ [DEBUG] Failed to fetch users:", result.error)
+        toast.error(result.error || "Failed to fetch users")
+      }
     } catch (error) {
-      console.error("Error fetching users:", error)
+      console.error("❌ [DEBUG] Error fetching users:", error)
       toast.error("Failed to fetch users")
     } finally {
       setLoading(false)
@@ -145,46 +98,16 @@ export default function UsersPage() {
 
   const fetchLocations = async () => {
     try {
-      const { data, error } = await supabase
-        .from("locations")
-        .select("id, name, slug")
-        .eq("is_active", true)
-        .order("name")
-
-      if (error) throw error
-      setLocations(data || [])
+      console.log("🔍 [DEBUG] Fetching locations...")
+      const result = await getAllLocations()
+      if (result.success && result.locations) {
+        setLocations(result.locations)
+        console.log("✅ [DEBUG] Locations loaded:", result.locations.length)
+      } else {
+        console.error("❌ [DEBUG] Failed to fetch locations:", result.error)
+      }
     } catch (error) {
-      console.error("Error fetching locations:", error)
-    }
-  }
-
-  const handleDeleteUser = async (userId: string) => {
-    if (!confirm("Are you sure you want to delete this user?")) return
-
-    try {
-      const { error } = await supabase.from("user_profiles").update({ is_active: false }).eq("id", userId)
-
-      if (error) throw error
-
-      toast.success("User deactivated successfully")
-      fetchUsers()
-    } catch (error) {
-      console.error("Error deactivating user:", error)
-      toast.error("Failed to deactivate user")
-    }
-  }
-
-  const handleToggleUserStatus = async (userId: string, currentStatus: boolean) => {
-    try {
-      const { error } = await supabase.from("user_profiles").update({ is_active: !currentStatus }).eq("id", userId)
-
-      if (error) throw error
-
-      toast.success(`User ${!currentStatus ? "activated" : "deactivated"} successfully`)
-      fetchUsers()
-    } catch (error) {
-      console.error("Error updating user status:", error)
-      toast.error("Failed to update user status")
+      console.error("❌ [DEBUG] Error fetching locations:", error)
     }
   }
 
@@ -203,18 +126,19 @@ export default function UsersPage() {
   const filteredUsers = users.filter((user) => {
     const matchesSearch =
       user.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.email.toLowerCase().includes(searchTerm.toLowerCase())
+      user.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      user.first_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      user.last_name?.toLowerCase().includes(searchTerm.toLowerCase())
 
     const matchesRole = roleFilter === "all" || user.role === roleFilter
 
     const matchesLocation =
-      locationFilter === "all" ||
-      user.location_assignments?.some((assignment) => assignment.location_id === locationFilter && assignment.is_active)
+      locationFilter === "all" || user.location_ids?.includes(locationFilter) || user.view_all_locations
 
     const matchesStatus =
       statusFilter === "all" ||
-      (statusFilter === "active" && user.is_active !== false) ||
-      (statusFilter === "inactive" && user.is_active === false)
+      (statusFilter === "active" && user.is_active) ||
+      (statusFilter === "inactive" && !user.is_active)
 
     return matchesSearch && matchesRole && matchesLocation && matchesStatus
   })
@@ -222,13 +146,30 @@ export default function UsersPage() {
   const getRoleColor = (role?: string) => {
     switch (role) {
       case "admin":
-        return "bg-red-100 text-red-800"
-      case "manager":
-        return "bg-blue-100 text-blue-800"
-      case "staff":
-        return "bg-green-100 text-green-800"
+        return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+      case "office":
+        return "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200"
+      case "aesthetician":
+        return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
+      case "consultant":
+        return "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200"
       default:
-        return "bg-gray-100 text-gray-800"
+        return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+    }
+  }
+
+  const getRoleDisplayName = (role?: string) => {
+    switch (role) {
+      case "admin":
+        return "Administrator"
+      case "office":
+        return "Office Staff"
+      case "aesthetician":
+        return "Aesthetician"
+      case "consultant":
+        return "Consultant"
+      default:
+        return role || "User"
     }
   }
 
@@ -236,7 +177,10 @@ export default function UsersPage() {
     return (
       <DashboardLayout user={currentUser}>
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+          <div className="flex items-center gap-2">
+            <Loader2 className="h-6 w-6 animate-spin" />
+            <span>Loading users...</span>
+          </div>
         </div>
       </DashboardLayout>
     )
@@ -248,40 +192,59 @@ export default function UsersPage() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Users</h1>
+            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
+              <UserCog className="h-8 w-8" />
+              Users
+            </h1>
             <p className="text-muted-foreground">Manage user accounts and permissions across all locations</p>
           </div>
           <div className="flex items-center gap-2">
             {selectedUsers.length > 0 && (
-              <BulkActionsDialog
-                selectedUsers={selectedUsers}
-                onComplete={() => {
-                  setSelectedUsers([])
-                  fetchUsers()
-                }}
-              />
+              <Button variant="outline" onClick={() => setShowBulkActions(true)}>
+                Bulk Actions ({selectedUsers.length})
+              </Button>
             )}
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add User
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-2xl">
-                <DialogHeader>
-                  <DialogTitle>Create New User</DialogTitle>
-                  <DialogDescription>Add a new user to the system and assign them to locations.</DialogDescription>
-                </DialogHeader>
-                <CreateUserForm
-                  locations={locations}
-                  onSuccess={() => {
-                    fetchUsers()
-                  }}
-                />
-              </DialogContent>
-            </Dialog>
+            <Button onClick={() => setShowCreateDialog(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              Add User
+            </Button>
           </div>
+        </div>
+
+        {/* Stats */}
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Total Users</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{users.length}</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Active Users</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{users.filter((u) => u.is_active).length}</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Administrators</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{users.filter((u) => u.role === "admin").length}</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Staff Members</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{users.filter((u) => u.role !== "admin").length}</div>
+            </CardContent>
+          </Card>
         </div>
 
         {/* Filters */}
@@ -306,14 +269,15 @@ export default function UsersPage() {
                 <div>
                   <Label htmlFor="role-filter">Role</Label>
                   <Select value={roleFilter} onValueChange={setRoleFilter}>
-                    <SelectTrigger className="w-32">
+                    <SelectTrigger className="w-40">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All Roles</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
-                      <SelectItem value="manager">Manager</SelectItem>
-                      <SelectItem value="staff">Staff</SelectItem>
+                      <SelectItem value="admin">Administrator</SelectItem>
+                      <SelectItem value="office">Office Staff</SelectItem>
+                      <SelectItem value="aesthetician">Aesthetician</SelectItem>
+                      <SelectItem value="consultant">Consultant</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -400,21 +364,34 @@ export default function UsersPage() {
 
                     <Avatar className="h-10 w-10">
                       <AvatarImage src="/placeholder-user.jpg" />
-                      <AvatarFallback>
-                        {user.full_name?.charAt(0)?.toUpperCase() || user.email.charAt(0).toUpperCase()}
+                      <AvatarFallback className="bg-primary/10">
+                        {user.full_name
+                          ?.split(" ")
+                          .map((n) => n[0])
+                          .join("")
+                          .toUpperCase() || user.email.charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
 
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <h3 className="font-medium">{user.full_name || user.email.split("@")[0]}</h3>
-                        <Badge className={getRoleColor(user.role)}>{user.role || "User"}</Badge>
-                        {user.is_active === false && <Badge variant="secondary">Inactive</Badge>}
+                        <h3 className="font-medium">
+                          {user.full_name ||
+                            `${user.first_name || ""} ${user.last_name || ""}`.trim() ||
+                            user.email.split("@")[0]}
+                        </h3>
+                        <Badge className={getRoleColor(user.role)}>{getRoleDisplayName(user.role)}</Badge>
+                        {!user.is_active && <Badge variant="secondary">Inactive</Badge>}
+                        {user.view_all_locations && <Badge variant="outline">All Locations</Badge>}
                       </div>
                       <p className="text-sm text-muted-foreground">{user.email}</p>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <MapPin className="h-3 w-3" />
-                        <span>{user.location_assignments?.filter((a) => a.is_active).length || 0} locations</span>
+                        <span>
+                          {user.view_all_locations
+                            ? `All locations (${locations.length})`
+                            : `${user.location_ids?.length || 0} locations`}
+                        </span>
                         <Calendar className="h-3 w-3 ml-2" />
                         <span>Joined {new Date(user.created_at).toLocaleDateString()}</span>
                       </div>
@@ -422,9 +399,6 @@ export default function UsersPage() {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <UserLocationStatsDialog userId={user.id} />
-                    <UserActivityDialog userId={user.id} />
-
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="sm">
@@ -434,33 +408,16 @@ export default function UsersPage() {
                       <DropdownMenuContent align="end">
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
                         <DropdownMenuSeparator />
-                        <Dialog>
-                          <DialogTrigger asChild>
-                            <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-                              <Edit className="h-4 w-4 mr-2" />
-                              Edit User
-                            </DropdownMenuItem>
-                          </DialogTrigger>
-                          <DialogContent className="max-w-2xl">
-                            <DialogHeader>
-                              <DialogTitle>Edit User</DialogTitle>
-                              <DialogDescription>Update user information and location assignments.</DialogDescription>
-                            </DialogHeader>
-                            <EditUserForm
-                              user={user}
-                              locations={locations}
-                              onSuccess={() => {
-                                fetchUsers()
-                              }}
-                            />
-                          </DialogContent>
-                        </Dialog>
-                        <DropdownMenuItem onClick={() => handleToggleUserStatus(user.id, user.is_active !== false)}>
+                        <DropdownMenuItem onClick={() => setEditingUser(user)}>
+                          <Edit className="h-4 w-4 mr-2" />
+                          Edit User
+                        </DropdownMenuItem>
+                        <DropdownMenuItem>
                           <Eye className="h-4 w-4 mr-2" />
-                          {user.is_active === false ? "Activate" : "Deactivate"}
+                          View Activity
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => handleDeleteUser(user.id)} className="text-destructive">
+                        <DropdownMenuItem className="text-destructive">
                           <Trash2 className="h-4 w-4 mr-2" />
                           Delete User
                         </DropdownMenuItem>
@@ -480,28 +437,10 @@ export default function UsersPage() {
                       : "Get started by creating your first user account."}
                   </p>
                   {!searchTerm && roleFilter === "all" && locationFilter === "all" && statusFilter === "all" && (
-                    <Dialog>
-                      <DialogTrigger asChild>
-                        <Button>
-                          <Plus className="h-4 w-4 mr-2" />
-                          Add First User
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent className="max-w-2xl">
-                        <DialogHeader>
-                          <DialogTitle>Create New User</DialogTitle>
-                          <DialogDescription>
-                            Add a new user to the system and assign them to locations.
-                          </DialogDescription>
-                        </DialogHeader>
-                        <CreateUserForm
-                          locations={locations}
-                          onSuccess={() => {
-                            fetchUsers()
-                          }}
-                        />
-                      </DialogContent>
-                    </Dialog>
+                    <Button onClick={() => setShowCreateDialog(true)}>
+                      <Plus className="h-4 w-4 mr-2" />
+                      Add First User
+                    </Button>
                   )}
                 </div>
               )}
@@ -509,6 +448,65 @@ export default function UsersPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Dialogs */}
+      <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Create New User</DialogTitle>
+            <DialogDescription>Add a new user to the system and assign them to locations.</DialogDescription>
+          </DialogHeader>
+          <CreateUserForm
+            locations={locations}
+            onSuccess={(user) => {
+              fetchUsers()
+              setShowCreateDialog(false)
+              toast.success("User created successfully")
+            }}
+            onCancel={() => setShowCreateDialog(false)}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {editingUser && (
+        <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Edit User</DialogTitle>
+              <DialogDescription>Update user information and location assignments.</DialogDescription>
+            </DialogHeader>
+            <EditUserForm
+              user={editingUser}
+              locations={locations}
+              onSuccess={(user) => {
+                fetchUsers()
+                setEditingUser(null)
+                toast.success("User updated successfully")
+              }}
+              onCancel={() => setEditingUser(null)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {showBulkActions && (
+        <BulkActionsDialog
+          open={showBulkActions}
+          onOpenChange={setShowBulkActions}
+          selectedUsers={selectedUsers}
+          users={users}
+          onBulkDelete={() => {
+            fetchUsers()
+            setSelectedUsers([])
+            setShowBulkActions(false)
+          }}
+          onBulkUpdate={() => {
+            fetchUsers()
+            setSelectedUsers([])
+            setShowBulkActions(false)
+          }}
+        />
+      )}
     </DashboardLayout>
   )
 }
