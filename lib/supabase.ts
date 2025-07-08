@@ -31,6 +31,15 @@ export function createClient() {
 
 // Server-side client for API routes (no cookies dependency)
 export function createServerClient() {
+  console.log("🔍 [DEBUG] createServerClient called")
+  console.log("🔍 [DEBUG] SUPABASE_URL:", process.env.NEXT_PUBLIC_SUPABASE_URL ? "✅ Set" : "❌ Missing")
+  console.log("🔍 [DEBUG] SERVICE_ROLE_KEY:", process.env.SUPABASE_SERVICE_ROLE_KEY ? "✅ Set" : "❌ Missing")
+
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    console.error("❌ [DEBUG] SUPABASE_SERVICE_ROLE_KEY is missing!")
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY environment variable is required")
+  }
+
   return createSupabaseClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
     auth: {
       autoRefreshToken: false,
