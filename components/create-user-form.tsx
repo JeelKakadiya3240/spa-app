@@ -11,9 +11,10 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { toast } from "sonner"
 import { createUser, type Location, type CreateUserData } from "@/lib/user"
-import { Users, MapPin, Shield, AlertTriangle, Info, CheckCircle, Eye, EyeOff } from "lucide-react"
+import { Users, MapPin, Shield, AlertTriangle, Info, CheckCircle, Eye, EyeOff, Bug } from "lucide-react"
 
 interface CreateUserFormProps {
   locations: Location[]
@@ -24,6 +25,8 @@ interface CreateUserFormProps {
 export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFormProps) {
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [showDebug, setShowDebug] = useState(false)
+  const [debugLogs, setDebugLogs] = useState<string[]>([])
   const [formData, setFormData] = useState({
     email: "",
     password: "",
@@ -36,54 +39,61 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
   })
   const [validationErrors, setValidationErrors] = useState<string[]>([])
 
+  const addDebugLog = (message: string) => {
+    const timestamp = new Date().toLocaleTimeString()
+    const logMessage = `[${timestamp}] ${message}`
+    console.log(`🐛 [FORM DEBUG] ${logMessage}`)
+    setDebugLogs((prev) => [logMessage, ...prev.slice(0, 49)]) // Keep last 50 logs
+  }
+
   // Validate form whenever formData changes
   useEffect(() => {
+    addDebugLog(`Form data changed: ${JSON.stringify(formData)}`)
     validateForm()
   }, [formData])
 
   // Get role-based constraints
   const getRoleConstraints = (role: string) => {
-    switch (role) {
-      case "admin":
-        return {
-          forceViewAllLocations: true,
-          canChangeViewAllLocations: false,
-          requiresLocationAssignment: false,
-          requiresCurrentLocation: false,
-          description: "Admins always have access to all locations and cannot be restricted to specific locations.",
-        }
-      case "office":
-        return {
-          forceViewAllLocations: false,
-          canChangeViewAllLocations: true,
-          requiresLocationAssignment: true,
-          requiresCurrentLocation: true,
-          description: "Office staff can have access to all locations or be assigned to specific locations.",
-        }
-      case "aesthetician":
-      case "consultant":
-        return {
-          forceViewAllLocations: false,
-          canChangeViewAllLocations: false,
-          requiresLocationAssignment: true,
-          requiresCurrentLocation: true,
-          description: `${role.charAt(0).toUpperCase() + role.slice(1)}s must be assigned to specific locations and cannot have access to all locations.`,
-        }
-      default:
-        return {
-          forceViewAllLocations: false,
-          canChangeViewAllLocations: true,
-          requiresLocationAssignment: true,
-          requiresCurrentLocation: true,
-          description: "Standard location access rules apply.",
-        }
+    const constraints = {
+      admin: {
+        forceViewAllLocations: true,
+        canChangeViewAllLocations: false,
+        requiresLocationAssignment: false,
+        requiresCurrentLocation: false,
+        description: "Admins always have access to all locations and cannot be restricted to specific locations.",
+      },
+      office: {
+        forceViewAllLocations: false,
+        canChangeViewAllLocations: true,
+        requiresLocationAssignment: true,
+        requiresCurrentLocation: true,
+        description: "Office staff can have access to all locations or be assigned to specific locations.",
+      },
+      aesthetician: {
+        forceViewAllLocations: false,
+        canChangeViewAllLocations: false,
+        requiresLocationAssignment: true,
+        requiresCurrentLocation: true,
+        description: "Aestheticians must be assigned to specific locations and cannot have access to all locations.",
+      },
+      consultant: {
+        forceViewAllLocations: false,
+        canChangeViewAllLocations: false,
+        requiresLocationAssignment: true,
+        requiresCurrentLocation: true,
+        description: "Consultants must be assigned to specific locations and cannot have access to all locations.",
+      },
     }
+
+    return constraints[role as keyof typeof constraints] || constraints.office
   }
 
   const roleConstraints = getRoleConstraints(formData.role)
 
   // Handle role change
   const handleRoleChange = (newRole: string) => {
+    addDebugLog(`Role changing from ${formData.role} to ${newRole}`)
+
     const newConstraints = getRoleConstraints(newRole)
     const updatedFormData = {
       ...formData,
@@ -95,9 +105,10 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
       updatedFormData.view_all_locations = true
       updatedFormData.location_ids = []
       updatedFormData.current_location_id = ""
+      addDebugLog("Admin role selected - forcing view_all_locations = true")
     } else if (newRole === "aesthetician" || newRole === "consultant") {
       updatedFormData.view_all_locations = false
-      // Keep existing location assignments if any
+      addDebugLog("Staff role selected - forcing view_all_locations = false")
     }
 
     setFormData(updatedFormData)
@@ -106,6 +117,8 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
 
   // Handle view all locations toggle
   const handleViewAllLocationsChange = (checked: boolean) => {
+    addDebugLog(`View all locations changing to: ${checked}`)
+
     const updatedFormData = {
       ...formData,
       view_all_locations: checked,
@@ -115,12 +128,14 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
       // Switching to all locations access
       updatedFormData.location_ids = []
       updatedFormData.current_location_id = ""
+      addDebugLog("Cleared location assignments for all locations access")
     } else {
       // Switching to specific locations access
       // Default to first location if available
       if (locations.length > 0) {
         updatedFormData.location_ids = [locations[0].id]
         updatedFormData.current_location_id = locations[0].id
+        addDebugLog(`Auto-selected first location: ${locations[0].name}`)
       }
     }
 
@@ -130,6 +145,8 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
 
   // Handle location selection
   const handleLocationToggle = (locationId: string) => {
+    addDebugLog(`Location toggle: ${locationId}`)
+
     const updatedLocationIds = formData.location_ids.includes(locationId)
       ? formData.location_ids.filter((id) => id !== locationId)
       : [...formData.location_ids, locationId]
@@ -142,6 +159,7 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
     // If current location is no longer in the selected locations, clear it
     if (!updatedLocationIds.includes(formData.current_location_id)) {
       updatedFormData.current_location_id = updatedLocationIds.length > 0 ? updatedLocationIds[0] : ""
+      addDebugLog(`Current location updated to: ${updatedFormData.current_location_id}`)
     }
 
     setFormData(updatedFormData)
@@ -192,6 +210,7 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
       }
     }
 
+    addDebugLog(`Validation completed. Errors: ${errors.length}`)
     setValidationErrors(errors)
     return errors.length === 0
   }
@@ -199,16 +218,19 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
   // Handle form submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    addDebugLog("Form submission started")
 
     if (!validateForm()) {
+      addDebugLog("Form validation failed - stopping submission")
       toast.error("Please fix the validation errors before submitting")
       return
     }
 
     setLoading(true)
+    addDebugLog("Setting loading state to true")
 
     try {
-      console.log("🔄 [DEBUG] Submitting user creation:", { ...formData, password: "[REDACTED]" })
+      addDebugLog("Preparing create user data...")
 
       const createData: CreateUserData = {
         email: formData.email.trim(),
@@ -220,19 +242,27 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
         current_location_id: formData.view_all_locations ? null : formData.current_location_id || null,
       }
 
+      addDebugLog(`Calling createUser with: ${JSON.stringify({ ...createData, password: "[REDACTED]" })}`)
+
       const result = await createUser(createData)
 
+      addDebugLog(`Create user result: ${JSON.stringify(result)}`)
+
       if (result.success) {
+        addDebugLog("User creation successful - calling onSuccess")
         toast.success("User created successfully")
         onSuccess()
       } else {
-        console.error("❌ [DEBUG] Creation failed:", result.error)
+        addDebugLog(`User creation failed: ${result.error}`)
         toast.error(result.error || "Failed to create user")
       }
     } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error"
+      addDebugLog(`Unexpected error: ${errorMessage}`)
       console.error("❌ [DEBUG] Submit error:", error)
       toast.error("An unexpected error occurred")
     } finally {
+      addDebugLog("Setting loading state to false")
       setLoading(false)
     }
   }
@@ -245,15 +275,61 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
-          <Users className="h-5 w-5 text-primary" />
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
+            <Users className="h-5 w-5 text-primary" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold">Create New User</h3>
+            <p className="text-sm text-muted-foreground">Add a new team member to the system</p>
+          </div>
         </div>
-        <div>
-          <h3 className="text-lg font-semibold">Create New User</h3>
-          <p className="text-sm text-muted-foreground">Add a new team member to the system</p>
-        </div>
+        <Button type="button" variant="outline" size="sm" onClick={() => setShowDebug(!showDebug)}>
+          <Bug className="h-4 w-4 mr-2" />
+          {showDebug ? "Hide Debug" : "Show Debug"}
+        </Button>
       </div>
+
+      {/* Debug Panel */}
+      {showDebug && (
+        <Card className="border-orange-200 bg-orange-50">
+          <CardHeader>
+            <CardTitle className="text-orange-800 flex items-center gap-2">
+              <Bug className="h-5 w-5" />
+              Debug Information
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <Label className="text-sm font-medium text-orange-800">Current Form Data:</Label>
+              <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
+                {JSON.stringify({ ...formData, password: "[REDACTED]" }, null, 2)}
+              </pre>
+            </div>
+
+            <div>
+              <Label className="text-sm font-medium text-orange-800">Validation Errors:</Label>
+              <pre className="mt-1 p-2 bg-white rounded border text-xs overflow-auto max-h-32">
+                {JSON.stringify(validationErrors, null, 2)}
+              </pre>
+            </div>
+
+            <div>
+              <Label className="text-sm font-medium text-orange-800">Recent Debug Logs:</Label>
+              <ScrollArea className="h-32 mt-1 p-2 bg-white rounded border">
+                <div className="space-y-1">
+                  {debugLogs.map((log, index) => (
+                    <div key={index} className="text-xs font-mono">
+                      {log}
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Validation Errors */}
       {validationErrors.length > 0 && (
@@ -288,7 +364,7 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
               onChange={(e) => {
                 const newFormData = { ...formData, email: e.target.value }
                 setFormData(newFormData)
-                validateForm(newFormData)
+                addDebugLog(`Email changed to: ${e.target.value}`)
               }}
               placeholder="Enter email address"
               required
@@ -306,7 +382,7 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
                 onChange={(e) => {
                   const newFormData = { ...formData, password: e.target.value }
                   setFormData(newFormData)
-                  validateForm(newFormData)
+                  addDebugLog(`Password changed (length: ${e.target.value.length})`)
                 }}
                 placeholder="Enter password"
                 required
@@ -333,7 +409,7 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
                 onChange={(e) => {
                   const newFormData = { ...formData, first_name: e.target.value }
                   setFormData(newFormData)
-                  validateForm(newFormData)
+                  addDebugLog(`First name changed to: ${e.target.value}`)
                 }}
                 placeholder="Enter first name"
                 required
@@ -347,7 +423,7 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
                 onChange={(e) => {
                   const newFormData = { ...formData, last_name: e.target.value }
                   setFormData(newFormData)
-                  validateForm(newFormData)
+                  addDebugLog(`Last name changed to: ${e.target.value}`)
                 }}
                 placeholder="Enter last name"
                 required
@@ -467,7 +543,10 @@ export function CreateUserForm({ locations, onSuccess, onCancel }: CreateUserFor
                   <Label htmlFor="current_location">Current Location</Label>
                   <Select
                     value={formData.current_location_id}
-                    onValueChange={(value) => setFormData({ ...formData, current_location_id: value })}
+                    onValueChange={(value) => {
+                      setFormData({ ...formData, current_location_id: value })
+                      addDebugLog(`Current location changed to: ${value}`)
+                    }}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select current location" />
