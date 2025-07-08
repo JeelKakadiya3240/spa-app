@@ -55,6 +55,7 @@ export default function UsersPage() {
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [activeTab, setActiveTab] = useState("users")
+  const [deactivatingUserId, setDeactivatingUserId] = useState<string | null>(null)
 
   useEffect(() => {
     async function loadData() {
@@ -189,7 +190,25 @@ export default function UsersPage() {
   }
 
   const handleDeleteUser = async (user: User) => {
-    console.log("🗑️ [DEBUG] handleDeleteUser called with user:", user.id, user.email)
+    console.log("🗑️ [DEBUG] handleDeleteUser called with user:", {
+      id: user.id,
+      email: user.email,
+      is_active: user.is_active,
+    })
+
+    // Prevent multiple simultaneous deactivations
+    if (deactivatingUserId) {
+      console.log("🚫 [DEBUG] Already deactivating a user, please wait")
+      toast.error("Please wait, already processing a deactivation")
+      return
+    }
+
+    // Don't deactivate already inactive users
+    if (!user.is_active) {
+      console.log("🚫 [DEBUG] User is already inactive")
+      toast.error("User is already deactivated")
+      return
+    }
 
     // Use window.confirm for better browser compatibility
     const confirmed = window.confirm(
@@ -203,6 +222,7 @@ export default function UsersPage() {
 
     try {
       console.log("🔄 [DEBUG] Starting user deactivation process...")
+      setDeactivatingUserId(user.id)
 
       const result = await deleteUser(user.id)
       console.log("📡 [DEBUG] Delete user result:", result)
@@ -230,6 +250,8 @@ export default function UsersPage() {
     } catch (error) {
       console.error("❌ [DEBUG] Unexpected error in handleDeleteUser:", error)
       toast.error("An unexpected error occurred while deactivating the user")
+    } finally {
+      setDeactivatingUserId(null)
     }
   }
 
@@ -489,8 +511,12 @@ export default function UsersPage() {
                       <div className="flex items-center gap-2">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm">
-                              <MoreHorizontal className="h-4 w-4" />
+                            <Button variant="ghost" size="sm" disabled={deactivatingUserId === user.id}>
+                              {deactivatingUserId === user.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <MoreHorizontal className="h-4 w-4" />
+                              )}
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
@@ -507,8 +533,12 @@ export default function UsersPage() {
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                               className="text-destructive"
-                              onClick={() => handleDeleteUser(user)}
-                              disabled={!user.is_active}
+                              onClick={(e) => {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                handleDeleteUser(user)
+                              }}
+                              disabled={!user.is_active || deactivatingUserId !== null}
                             >
                               <Trash2 className="h-4 w-4 mr-2" />
                               {user.is_active ? "Deactivate User" : "User Deactivated"}

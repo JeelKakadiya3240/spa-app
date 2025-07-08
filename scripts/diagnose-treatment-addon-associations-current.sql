@@ -14,7 +14,8 @@ BEGIN
         FOR rec IN 
             SELECT column_name, data_type, is_nullable, column_default
             FROM information_schema.columns 
-            WHERE table_name = 'treatment_addon_associations'
+            WHERE table_name = 'treatment_addon_associations' 
+                AND table_schema = 'public'
             ORDER BY ordinal_position
         LOOP
             RAISE NOTICE '  - %: % (nullable: %, default: %)', 
@@ -58,12 +59,14 @@ BEGIN
         
         -- Check for missing is_active column specifically
         RAISE NOTICE '🔍 Checking for is_active column:';
-        IF EXISTS (
+        EXECUTE 'SELECT EXISTS (
             SELECT 1 
             FROM information_schema.columns 
-            WHERE table_name = 'treatment_addon_associations' 
-            AND column_name = 'is_active'
-        ) THEN
+            WHERE table_name = ''treatment_addon_associations'' 
+                AND column_name = ''is_active''
+                AND table_schema = ''public''
+        ) as has_is_active_column' INTO rec;
+        IF rec.has_is_active_column THEN
             RAISE NOTICE '✅ is_active column EXISTS';
         ELSE
             RAISE NOTICE '❌ is_active column MISSING';
@@ -71,8 +74,8 @@ BEGIN
         
         -- Count total associations
         RAISE NOTICE '📊 Counting total associations:';
-        EXECUTE 'SELECT COUNT(*) FROM treatment_addon_associations' INTO rec;
-        RAISE NOTICE '📈 Total associations: %', rec.count;
+        EXECUTE 'SELECT COUNT(*) as total_records FROM treatment_addon_associations' INTO rec;
+        RAISE NOTICE '📈 Total associations: %', rec.total_records;
         
     ELSE
         RAISE NOTICE '❌ Table does not exist';
