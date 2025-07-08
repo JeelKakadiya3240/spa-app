@@ -3,9 +3,8 @@
 import type React from "react"
 
 import { useState } from "react"
-import { usePathname } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Sheet, SheetContent } from "@/components/ui/sheet"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,33 +14,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import {
-  Home,
-  Users,
-  Calendar,
-  MapPin,
-  Settings,
-  FileText,
-  Activity,
-  Menu,
-  User,
-  LogOut,
-  Stethoscope,
-} from "lucide-react"
+import { Activity, Menu, User, LogOut, Settings } from "lucide-react"
 
-// Import the new MobileSidebarContent from the sidebar component
-import { MobileSidebarContent, Sidebar } from "@/components/sidebar" // Also import Sidebar for desktop
-
-const navigation = [
-  { name: "Dashboard", href: "/dashboard", icon: Home },
-  { name: "Appointments", href: "/appointments", icon: Calendar },
-  { name: "Clients", href: "/clients", icon: Users },
-  { name: "Treatments", href: "/treatments", icon: Stethoscope },
-  { name: "Locations", href: "/locations", icon: MapPin },
-  { name: "Users", href: "/users", icon: User },
-  { name: "Reports", href: "/reports", icon: FileText },
-  { name: "Settings", href: "/settings", icon: Settings },
-]
+// Import the MobileSidebarContent from the sidebar component
+import { MobileSidebarContent, Sidebar } from "@/components/sidebar"
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -54,34 +30,25 @@ interface DashboardLayoutProps {
 }
 
 export function DashboardLayout({ children, user }: DashboardLayoutProps) {
-  const pathname = usePathname()
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
     <div className="flex h-screen bg-gray-100">
       {/* Desktop Sidebar */}
-      {/* Use the dedicated Sidebar component for desktop */}
       <Sidebar user={user} />
 
-      {/* Mobile Sidebar */}
+      {/* Mobile Sidebar Sheet (without SheetTrigger) */}
       <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
-        {/* This is the ONLY SheetTrigger for mobile, integrated into the header */}
-        <SheetTrigger asChild>
-          <Button variant="ghost" className="md:hidden" size="icon">
-            <Menu className="h-6 w-6" />
-          </Button>
-        </SheetTrigger>
         <SheetContent side="left" className="w-64 p-0">
-          {/* Render the imported MobileSidebarContent here */}
           <MobileSidebarContent user={user} onLinkClick={() => setSidebarOpen(false)} />
         </SheetContent>
       </Sheet>
 
       {/* Main Content */}
-      <div className="flex flex-col flex-1 overflow-hidden">
+      <div className="flex flex-col flex-1 overflow-hidden lg:ml-64">
         {/* Top Navigation */}
         <div className="relative z-10 flex-shrink-0 flex h-16 bg-white shadow">
-          {/* This button is the integrated mobile sidebar trigger */}
+          {/* This is the ONLY mobile sidebar trigger - integrated into the header */}
           <button
             type="button"
             className="px-4 border-r border-gray-200 text-gray-500 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 md:hidden"

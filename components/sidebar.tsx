@@ -209,15 +209,10 @@ export { _SidebarContentInternal as MobileSidebarContent }
 // This is the main exported Sidebar component, now only for desktop.
 export function Sidebar({ user }: { user?: UserProfile }) {
   return (
-    <>
-      {/* Desktop Sidebar */}
-      <div className="hidden lg:fixed lg:inset-y-0 lg:z-50 lg:flex lg:w-64 lg:flex-col">
-        <div className="flex grow flex-col gap-y-5 overflow-y-auto border-r border-gray-200 bg-white">
-          <_SidebarContentInternal user={user} />
-        </div>
+    <div className="hidden lg:fixed lg:inset-y-0 lg:z-50 lg:flex lg:w-64 lg:flex-col">
+      <div className="flex grow flex-col gap-y-5 overflow-y-auto border-r border-gray-200 bg-white">
+        <_SidebarContentInternal user={user} />
       </div>
-      {/* The mobile Sheet and SheetTrigger have been removed from here.
-          Mobile sidebar is now handled by DashboardLayout. */}
-    </>
+    </div>
   )
 }
