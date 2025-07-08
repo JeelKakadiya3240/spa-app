@@ -97,6 +97,12 @@ export type Location = {
   updated_at: string
 }
 
+export type UserWithLocations = UserProfile & {
+  location_ids?: string[]
+  view_all_locations?: boolean
+  current_location_id?: string
+}
+
 // Helper function to get display name for users (including deactivated)
 export function getUserDisplayName(user: UserProfile | User): string {
   if (!user.is_active) {
@@ -263,6 +269,7 @@ async function getAuthHeaders() {
   } = await supabase.auth.getSession()
 
   if (error || !session?.access_token) {
+    console.error("❌ [DEBUG] No valid session found:", error)
     throw new Error("Authentication required")
   }
 
@@ -285,11 +292,11 @@ export async function getUsersWithLocations() {
     })
 
     if (!response.ok) {
-      const errorText = await response.text()
-      console.error("❌ [CLIENT] API error:", errorText)
+      const errorData = await response.json().catch(() => ({ error: "Unknown error" }))
+      console.error("❌ [CLIENT] API error:", errorData)
       return {
         success: false,
-        error: `API error: ${response.status} ${response.statusText}`,
+        error: `API error: ${response.status} ${errorData.error || response.statusText}`,
       }
     }
 
@@ -542,11 +549,11 @@ export async function createUser(userData: {
   try {
     console.log("🔍 [DEBUG] createUser called with:", userData.email)
 
+    const headers = await getAuthHeaders()
+
     const response = await fetch("/api/users", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify(userData),
     })
 
@@ -1129,7 +1136,8 @@ async function updateUserLocationAssignments(userId: string, locationIds: string
 
     // Get current assignments
     const currentAssignments = await getUserLocationAssignments(userId)
-    const currentActiveLocationIds = currentAssignments.filter((a) => a.is_active).map((a) => a.location_id)
+    const currentActiveLocationIds =
+      currentAssignments.assignments?.filter((a) => a.is_active).map((a) => a.location_id) || []
 
     // Determine which locations to add and remove
     const locationsToAdd = locationIds.filter((id) => !currentActiveLocationIds.includes(id))

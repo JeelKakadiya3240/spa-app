@@ -1,19 +1,46 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase"
+import { createServerClient } from "@supabase/ssr"
+import { cookies } from "next/headers"
 
 export async function GET(request: NextRequest) {
   try {
     console.log("[SERVER]🚀 [API] GET /api/users called")
 
-    const supabase = createClient()
+    const cookieStore = await cookies()
 
-    // Get current user for authorization
+    const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options))
+          } catch {
+            // The `setAll` method was called from a Server Component.
+            // This can be ignored if you have middleware refreshing
+            // user sessions.
+          }
+        },
+      },
+    })
+
+    // Get the authorization header
+    const authHeader = request.headers.get("authorization")
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      console.error("[SERVER]❌ [API] No authorization header found")
+      return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
+    }
+
+    const token = authHeader.replace("Bearer ", "")
+
+    // Verify the JWT token
     const {
-      data: { user: currentUser },
+      data: { user },
       error: authError,
-    } = await supabase.auth.getUser()
+    } = await supabase.auth.getUser(token)
 
-    if (authError || !currentUser) {
+    if (authError || !user) {
       console.error("[SERVER]❌ [API] Authentication error:", authError)
       return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
     }
@@ -22,7 +49,7 @@ export async function GET(request: NextRequest) {
     const { data: currentProfile, error: profileError } = await supabase
       .from("user_profiles")
       .select("role, is_active")
-      .eq("id", currentUser.id)
+      .eq("id", user.id)
       .single()
 
     if (profileError || !currentProfile?.is_active) {
@@ -32,7 +59,7 @@ export async function GET(request: NextRequest) {
 
     // Only admins can view all users
     if (currentProfile.role !== "admin") {
-      console.error("[SERVER]❌ [API] Insufficient permissions for user:", currentUser.id)
+      console.error("[SERVER]❌ [API] Insufficient permissions for user:", user.id)
       return NextResponse.json({ success: false, error: "Insufficient permissions" }, { status: 403 })
     }
 
@@ -96,19 +123,6 @@ export async function GET(request: NextRequest) {
         console.error("[SERVER]❌ [API] Error with filter query:", filterError)
         // Continue without these users
       }
-    } else {
-      // If no users have assignments, get all users
-      const { data: allUsers, error: allUsersError } = await supabase
-        .from("user_profiles")
-        .select("*")
-        .order("created_at", { ascending: false })
-
-      if (allUsersError) {
-        console.error("[SERVER]❌ [API] Error fetching all users:", allUsersError)
-        return NextResponse.json({ success: false, error: allUsersError.message }, { status: 500 })
-      }
-
-      usersWithoutAssignments = allUsers || []
     }
 
     // Combine and deduplicate users
@@ -153,15 +167,39 @@ export async function POST(request: NextRequest) {
   try {
     console.log("[SERVER]🚀 [API] POST /api/users called")
 
-    const supabase = createClient()
+    const cookieStore = await cookies()
 
-    // Get current user for authorization
+    const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options))
+          } catch {
+            // The `setAll` method was called from a Server Component.
+          }
+        },
+      },
+    })
+
+    // Get the authorization header
+    const authHeader = request.headers.get("authorization")
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      console.error("[SERVER]❌ [API] No authorization header found")
+      return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
+    }
+
+    const token = authHeader.replace("Bearer ", "")
+
+    // Verify the JWT token
     const {
-      data: { user: currentUser },
+      data: { user },
       error: authError,
-    } = await supabase.auth.getUser()
+    } = await supabase.auth.getUser(token)
 
-    if (authError || !currentUser) {
+    if (authError || !user) {
       console.error("[SERVER]❌ [API] Authentication error:", authError)
       return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
     }
@@ -170,7 +208,7 @@ export async function POST(request: NextRequest) {
     const { data: currentProfile, error: profileError } = await supabase
       .from("user_profiles")
       .select("role, is_active")
-      .eq("id", currentUser.id)
+      .eq("id", user.id)
       .single()
 
     if (profileError || !currentProfile?.is_active) {
@@ -180,7 +218,7 @@ export async function POST(request: NextRequest) {
 
     // Only admins can create users
     if (currentProfile.role !== "admin") {
-      console.error("[SERVER]❌ [API] Insufficient permissions for user:", currentUser.id)
+      console.error("[SERVER]❌ [API] Insufficient permissions for user:", user.id)
       return NextResponse.json({ success: false, error: "Insufficient permissions" }, { status: 403 })
     }
 
@@ -278,15 +316,39 @@ export async function PUT(request: NextRequest) {
   try {
     console.log("[SERVER]🚀 [API] PUT /api/users called")
 
-    const supabase = createClient()
+    const cookieStore = await cookies()
 
-    // Get current user for authorization
+    const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options))
+          } catch {
+            // The `setAll` method was called from a Server Component.
+          }
+        },
+      },
+    })
+
+    // Get the authorization header
+    const authHeader = request.headers.get("authorization")
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      console.error("[SERVER]❌ [API] No authorization header found")
+      return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
+    }
+
+    const token = authHeader.replace("Bearer ", "")
+
+    // Verify the JWT token
     const {
-      data: { user: currentUser },
+      data: { user },
       error: authError,
-    } = await supabase.auth.getUser()
+    } = await supabase.auth.getUser(token)
 
-    if (authError || !currentUser) {
+    if (authError || !user) {
       console.error("[SERVER]❌ [API] Authentication error:", authError)
       return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
     }
@@ -295,7 +357,7 @@ export async function PUT(request: NextRequest) {
     const { data: currentProfile, error: profileError } = await supabase
       .from("user_profiles")
       .select("role, is_active")
-      .eq("id", currentUser.id)
+      .eq("id", user.id)
       .single()
 
     if (profileError || !currentProfile?.is_active) {
@@ -305,7 +367,7 @@ export async function PUT(request: NextRequest) {
 
     // Only admins can update users
     if (currentProfile.role !== "admin") {
-      console.error("[SERVER]❌ [API] Insufficient permissions for user:", currentUser.id)
+      console.error("[SERVER]❌ [API] Insufficient permissions for user:", user.id)
       return NextResponse.json({ success: false, error: "Insufficient permissions" }, { status: 403 })
     }
 
@@ -354,15 +416,39 @@ export async function DELETE(request: NextRequest) {
   try {
     console.log("[SERVER]🚀 [API] DELETE /api/users called")
 
-    const supabase = createClient()
+    const cookieStore = await cookies()
 
-    // Get current user for authorization
+    const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options))
+          } catch {
+            // The `setAll` method was called from a Server Component.
+          }
+        },
+      },
+    })
+
+    // Get the authorization header
+    const authHeader = request.headers.get("authorization")
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      console.error("[SERVER]❌ [API] No authorization header found")
+      return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
+    }
+
+    const token = authHeader.replace("Bearer ", "")
+
+    // Verify the JWT token
     const {
-      data: { user: currentUser },
+      data: { user },
       error: authError,
-    } = await supabase.auth.getUser()
+    } = await supabase.auth.getUser(token)
 
-    if (authError || !currentUser) {
+    if (authError || !user) {
       console.error("[SERVER]❌ [API] Authentication error:", authError)
       return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 })
     }
@@ -371,7 +457,7 @@ export async function DELETE(request: NextRequest) {
     const { data: currentProfile, error: profileError } = await supabase
       .from("user_profiles")
       .select("role, is_active")
-      .eq("id", currentUser.id)
+      .eq("id", user.id)
       .single()
 
     if (profileError || !currentProfile?.is_active) {
@@ -381,7 +467,7 @@ export async function DELETE(request: NextRequest) {
 
     // Only admins can delete users
     if (currentProfile.role !== "admin") {
-      console.error("[SERVER]❌ [API] Insufficient permissions for user:", currentUser.id)
+      console.error("[SERVER]❌ [API] Insufficient permissions for user:", user.id)
       return NextResponse.json({ success: false, error: "Insufficient permissions" }, { status: 403 })
     }
 
@@ -393,7 +479,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     // Prevent self-deletion
-    if (userId === currentUser.id) {
+    if (userId === user.id) {
       return NextResponse.json({ success: false, error: "Cannot delete your own account" }, { status: 400 })
     }
 
@@ -403,7 +489,7 @@ export async function DELETE(request: NextRequest) {
       .update({
         is_active: false,
         deactivated_at: new Date().toISOString(),
-        deactivated_by: currentUser.id,
+        deactivated_by: user.id,
         updated_at: new Date().toISOString(),
       })
       .eq("id", userId)
