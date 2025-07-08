@@ -6,216 +6,231 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Checkbox } from "@/components/ui/checkbox"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
 import {
-  Users,
-  Plus,
-  Search,
-  MoreHorizontal,
-  Edit,
-  Eye,
-  Trash2,
-  UserCheck,
-  UserX,
-  MapPin,
-  Calendar,
-  Loader2,
-} from "lucide-react"
-import { getUsersWithLocations, deleteUser, type UserWithLocations } from "@/lib/user"
-import { CreateUserForm } from "@/components/create-user-form"
+  getUsersWithLocations,
+  getAllLocations,
+  getUserDisplayName,
+  type UserWithLocations,
+  type Location,
+} from "@/lib/user"
 import { EditUserForm } from "@/components/edit-user-form"
-import { UserSystemTester } from "@/components/user-system-tester"
+import { CreateUserForm } from "@/components/create-user-form"
+import { Users, Search, Plus, Edit, AlertTriangle, MapPin, Shield, UserCheck, UserX } from "lucide-react"
 
 export default function UsersPage() {
   const [users, setUsers] = useState<UserWithLocations[]>([])
-  const [filteredUsers, setFilteredUsers] = useState<UserWithLocations[]>([])
+  const [locations, setLocations] = useState<Location[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
-  const [roleFilter, setRoleFilter] = useState("all")
-  const [locationFilter, setLocationFilter] = useState("all")
-  const [statusFilter, setStatusFilter] = useState("all")
-  const [selectedUsers, setSelectedUsers] = useState<string[]>([])
+  const [selectedUser, setSelectedUser] = useState<UserWithLocations | null>(null)
+  const [showEditForm, setShowEditForm] = useState(false)
   const [showCreateForm, setShowCreateForm] = useState(false)
-  const [editingUser, setEditingUser] = useState<UserWithLocations | null>(null)
-  const [deleteConfirmUser, setDeleteConfirmUser] = useState<UserWithLocations | null>(null)
-  const [deactivatingUserId, setDeactivatingUserId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
-  // Stats
-  const totalUsers = users.length
-  const activeUsers = users.filter((user) => user.is_active).length
-  const administrators = users.filter((user) => user.role === "admin").length
-  const staffMembers = users.filter((user) => user.role !== "admin").length
-
-  // Load users
-  const loadUsers = async () => {
-    console.log("🔄 [DEBUG] Loading users...")
-    setLoading(true)
+  // Load users and locations
+  const loadData = async () => {
     try {
-      const result = await getUsersWithLocations()
-      console.log("📥 [DEBUG] Users loaded:", result)
+      console.log("🔄 [DEBUG] Loading users and locations...")
+      setLoading(true)
+      setError(null)
 
-      if (result.success && result.users) {
-        setUsers(result.users)
-        setFilteredUsers(result.users)
-      } else {
-        console.error("❌ [DEBUG] Failed to load users:", result.error)
-        toast.error(result.error || "Failed to load users")
+      // Load both users and locations in parallel
+      const [usersResult, locationsResult] = await Promise.all([getUsersWithLocations(), getAllLocations()])
+
+      console.log("📥 [DEBUG] Users result:", usersResult)
+      console.log("📥 [DEBUG] Locations result:", locationsResult)
+
+      if (!usersResult.success) {
+        throw new Error(usersResult.error || "Failed to load users")
       }
+
+      if (!locationsResult.success) {
+        throw new Error(locationsResult.error || "Failed to load locations")
+      }
+
+      setUsers(usersResult.users || [])
+      setLocations(locationsResult.locations || [])
+
+      console.log("✅ [DEBUG] Data loaded successfully")
     } catch (error) {
-      console.error("❌ [DEBUG] Error loading users:", error)
-      toast.error("Failed to load users")
+      const errorMessage = error instanceof Error ? error.message : "Failed to load data"
+      console.error("❌ [DEBUG] Failed to load data:", error)
+      setError(errorMessage)
+      toast.error(errorMessage)
     } finally {
       setLoading(false)
     }
   }
 
-  // Filter users
+  // Load data on component mount
   useEffect(() => {
-    let filtered = users
-
-    // Search filter
-    if (searchTerm) {
-      filtered = filtered.filter(
-        (user) =>
-          user.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          user.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          `${user.first_name} ${user.last_name}`.toLowerCase().includes(searchTerm.toLowerCase()),
-      )
-    }
-
-    // Role filter
-    if (roleFilter !== "all") {
-      filtered = filtered.filter((user) => user.role === roleFilter)
-    }
-
-    // Status filter
-    if (statusFilter !== "all") {
-      if (statusFilter === "active") {
-        filtered = filtered.filter((user) => user.is_active)
-      } else if (statusFilter === "inactive") {
-        filtered = filtered.filter((user) => !user.is_active)
-      }
-    }
-
-    // Location filter
-    if (locationFilter !== "all") {
-      filtered = filtered.filter(
-        (user) => user.view_all_locations || (user.location_ids && user.location_ids.includes(locationFilter)),
-      )
-    }
-
-    setFilteredUsers(filtered)
-  }, [users, searchTerm, roleFilter, locationFilter, statusFilter])
-
-  // Load users on mount
-  useEffect(() => {
-    loadUsers()
+    loadData()
   }, [])
 
-  // Handle user deletion/deactivation
-  const handleDeleteUser = async (user: UserWithLocations) => {
-    if (!user.is_active) {
-      toast.error("User is already inactive")
-      return
-    }
+  // Filter users based on search term
+  const filteredUsers = users.filter((user) => {
+    const searchLower = searchTerm.toLowerCase()
+    return (
+      user.full_name?.toLowerCase().includes(searchLower) ||
+      user.email?.toLowerCase().includes(searchLower) ||
+      user.role?.toLowerCase().includes(searchLower)
+    )
+  })
 
-    console.log("🔄 [DEBUG] Starting user deactivation process...")
-    setDeactivatingUserId(user.id)
-
-    try {
-      const result = await deleteUser(user.id)
-      console.log("📡 [DEBUG] Delete user result:", result)
-
-      if (result.success) {
-        toast.success("User deactivated successfully")
-        // Update the user in the local state
-        setUsers((prevUsers) => prevUsers.map((u) => (u.id === user.id ? { ...u, is_active: false } : u)))
-      } else {
-        console.error("❌ [DEBUG] Delete user failed:", result.error)
-        toast.error(result.error || "Failed to deactivate user")
-      }
-    } catch (error) {
-      console.error("❌ [DEBUG] Delete user error:", error)
-      toast.error("Failed to deactivate user")
-    } finally {
-      setDeactivatingUserId(null)
-      setDeleteConfirmUser(null)
-    }
+  // Handle edit user
+  const handleEditUser = (user: UserWithLocations) => {
+    console.log("🔍 [DEBUG] Edit user clicked:", user.email)
+    setSelectedUser(user)
+    setShowEditForm(true)
   }
 
-  // Handle bulk actions
-  const handleBulkAction = async (action: string) => {
-    if (selectedUsers.length === 0) {
-      toast.error("No users selected")
-      return
-    }
+  // Handle user update success
+  const handleUserUpdateSuccess = (updatedUser: UserWithLocations) => {
+    console.log("✅ [DEBUG] User update success:", updatedUser.email)
 
-    if (action === "deactivate") {
-      // Deactivate selected users
-      for (const userId of selectedUsers) {
-        const user = users.find((u) => u.id === userId)
-        if (user && user.is_active) {
-          await handleDeleteUser(user)
-        }
-      }
-      setSelectedUsers([])
-    }
+    // Update the user in the list
+    setUsers((prevUsers) => prevUsers.map((user) => (user.id === updatedUser.id ? updatedUser : user)))
+
+    // Close the edit form
+    setShowEditForm(false)
+    setSelectedUser(null)
+
+    toast.success("User updated successfully")
   }
 
-  // Get unique locations for filter
-  const uniqueLocations = Array.from(new Set(users.flatMap((user) => user.location_ids || [])))
+  // Handle user creation success
+  const handleUserCreateSuccess = (newUser: UserWithLocations) => {
+    console.log("✅ [DEBUG] User create success:", newUser.email)
+
+    // Add the new user to the list
+    setUsers((prevUsers) => [newUser, ...prevUsers])
+
+    // Close the create form
+    setShowCreateForm(false)
+
+    toast.success("User created successfully")
+  }
+
+  // Handle form cancel
+  const handleFormCancel = () => {
+    setShowEditForm(false)
+    setShowCreateForm(false)
+    setSelectedUser(null)
+  }
+
+  // Get role badge variant
+  const getRoleBadgeVariant = (role: string) => {
+    switch (role) {
+      case "admin":
+        return "default"
+      case "office":
+        return "secondary"
+      case "aesthetician":
+        return "outline"
+      case "consultant":
+        return "outline"
+      default:
+        return "secondary"
+    }
+  }
 
   // Get role display name
   const getRoleDisplayName = (role: string) => {
-    const roleMap = {
-      admin: "Administrator",
-      office: "Office Staff",
-      aesthetician: "Aesthetician",
-      consultant: "Consultant",
+    switch (role) {
+      case "admin":
+        return "Administrator"
+      case "office":
+        return "Office Staff"
+      case "aesthetician":
+        return "Aesthetician"
+      case "consultant":
+        return "Consultant"
+      default:
+        return role
     }
-    return roleMap[role as keyof typeof roleMap] || role
   }
 
-  // Get user display name
-  const getUserDisplayName = (user: UserWithLocations) => {
-    if (!user.is_active) {
-      return `Former Staff (${user.full_name || user.email.split("@")[0]})`
+  // Get location names for a user
+  const getUserLocationNames = (user: UserWithLocations) => {
+    if (user.view_all_locations) {
+      return "All Locations"
     }
-    return user.full_name || `${user.first_name || ""} ${user.last_name || ""}`.trim() || user.email.split("@")[0]
+
+    if (!user.location_ids || user.location_ids.length === 0) {
+      return "No locations assigned"
+    }
+
+    const userLocations = locations.filter((loc) => user.location_ids?.includes(loc.id))
+    return userLocations.map((loc) => loc.name).join(", ")
   }
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="h-8 w-8 animate-spin" />
+      <div className="container mx-auto p-6 space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <Skeleton className="h-8 w-32 mb-2" />
+            <Skeleton className="h-4 w-64" />
+          </div>
+          <Skeleton className="h-10 w-32" />
+        </div>
+
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-6 w-48" />
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              {[...Array(5)].map((_, i) => (
+                <div key={i} className="flex items-center space-x-4">
+                  <Skeleton className="h-10 w-10 rounded-full" />
+                  <div className="space-y-2 flex-1">
+                    <Skeleton className="h-4 w-48" />
+                    <Skeleton className="h-3 w-32" />
+                  </div>
+                  <Skeleton className="h-8 w-20" />
+                  <Skeleton className="h-8 w-8" />
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="container mx-auto p-6">
+        <Alert className="border-red-200 bg-red-50">
+          <AlertTriangle className="h-4 w-4 text-red-600" />
+          <AlertDescription className="text-red-800">
+            <div className="font-medium mb-2">Failed to load users</div>
+            <p className="text-sm">{error}</p>
+            <Button variant="outline" size="sm" onClick={loadData} className="mt-3 bg-transparent">
+              Try Again
+            </Button>
+          </AlertDescription>
+        </Alert>
       </div>
     )
   }
 
   return (
-    <div className="space-y-6">
+    <div className="container mx-auto p-6 space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
-            <Users className="h-8 w-8" />
+          <h1 className="text-3xl font-bold flex items-center gap-3">
+            <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
+              <Users className="h-6 w-6 text-primary" />
+            </div>
             Users
           </h1>
-          <p className="text-muted-foreground">Manage user accounts and permissions across all locations</p>
+          <p className="text-muted-foreground mt-1">Manage user accounts and permissions</p>
         </div>
         <Button onClick={() => setShowCreateForm(true)}>
           <Plus className="h-4 w-4 mr-2" />
@@ -223,357 +238,158 @@ export default function UsersPage() {
         </Button>
       </div>
 
-      {/* Tabs */}
-      <Tabs defaultValue="users" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="users" className="flex items-center gap-2">
-            <Users className="h-4 w-4" />
-            Users
-          </TabsTrigger>
-          <TabsTrigger value="system-tester" className="flex items-center gap-2">
-            <UserCheck className="h-4 w-4" />
-            System Tester
-          </TabsTrigger>
-        </TabsList>
+      {/* Search and Stats */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card className="md:col-span-2">
+          <CardContent className="p-4">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+              <Input
+                placeholder="Search users by name, email, or role..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+          </CardContent>
+        </Card>
 
-        <TabsContent value="users" className="space-y-4">
-          {/* Stats Cards */}
-          <div className="grid gap-4 md:grid-cols-4">
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Total Users</CardTitle>
-                <Users className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{totalUsers}</div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Active Users</CardTitle>
-                <UserCheck className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{activeUsers}</div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Administrators</CardTitle>
-                <UserX className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{administrators}</div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Staff Members</CardTitle>
-                <Users className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{staffMembers}</div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Filters */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Search Users</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-col sm:flex-row gap-4">
-                <div className="flex-1">
-                  <div className="relative">
-                    <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      placeholder="Search by name or email..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className="pl-8"
-                    />
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <Select value={roleFilter} onValueChange={setRoleFilter}>
-                    <SelectTrigger className="w-[140px]">
-                      <SelectValue placeholder="Role" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Roles</SelectItem>
-                      <SelectItem value="admin">Administrator</SelectItem>
-                      <SelectItem value="office">Office Staff</SelectItem>
-                      <SelectItem value="aesthetician">Aesthetician</SelectItem>
-                      <SelectItem value="consultant">Consultant</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Select value={locationFilter} onValueChange={setLocationFilter}>
-                    <SelectTrigger className="w-[140px]">
-                      <SelectValue placeholder="Location" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Locations</SelectItem>
-                      {uniqueLocations.map((locationId) => (
-                        <SelectItem key={locationId} value={locationId}>
-                          Location {locationId.slice(0, 8)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select value={statusFilter} onValueChange={setStatusFilter}>
-                    <SelectTrigger className="w-[120px]">
-                      <SelectValue placeholder="Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Status</SelectItem>
-                      <SelectItem value="active">Active</SelectItem>
-                      <SelectItem value="inactive">Inactive</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Users Table */}
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-3">
+              <UserCheck className="h-8 w-8 text-green-600" />
               <div>
-                <CardTitle className="flex items-center gap-2">
-                  <Users className="h-5 w-5" />
-                  Users ({filteredUsers.length})
-                </CardTitle>
-                <CardDescription>Manage user accounts, roles, and location assignments</CardDescription>
+                <p className="text-2xl font-bold">{users.filter((u) => u.is_active).length}</p>
+                <p className="text-sm text-muted-foreground">Active Users</p>
               </div>
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  checked={selectedUsers.length === filteredUsers.length && filteredUsers.length > 0}
-                  onCheckedChange={(checked) => {
-                    if (checked) {
-                      setSelectedUsers(filteredUsers.map((user) => user.id))
-                    } else {
-                      setSelectedUsers([])
-                    }
-                  }}
-                />
-                <span className="text-sm text-muted-foreground">Select All</span>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12"></TableHead>
-                      <TableHead>User</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Locations</TableHead>
-                      <TableHead>Joined</TableHead>
-                      <TableHead className="w-12"></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredUsers.map((user) => (
-                      <TableRow key={user.id}>
-                        <TableCell>
-                          <Checkbox
-                            checked={selectedUsers.includes(user.id)}
-                            onCheckedChange={(checked) => {
-                              if (checked) {
-                                setSelectedUsers([...selectedUsers, user.id])
-                              } else {
-                                setSelectedUsers(selectedUsers.filter((id) => id !== user.id))
-                              }
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
-                              <span className="text-sm font-medium">
-                                {getUserDisplayName(user).charAt(0).toUpperCase()}
-                              </span>
-                            </div>
-                            <div>
-                              <div className="font-medium">{getUserDisplayName(user)}</div>
-                              <div className="text-sm text-muted-foreground">{user.email}</div>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={user.role === "admin" ? "default" : "secondary"}>
-                            {getRoleDisplayName(user.role)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={user.is_active ? "default" : "destructive"}
-                            className={
-                              user.is_active
-                                ? "bg-green-100 text-green-800 hover:bg-green-200"
-                                : "bg-red-100 text-red-800 hover:bg-red-200"
-                            }
-                          >
-                            {user.is_active ? "Active" : "Inactive"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                            <MapPin className="h-3 w-3" />
-                            {user.view_all_locations ? (
-                              <Badge variant="outline" className="text-xs">
-                                All Locations
-                              </Badge>
-                            ) : (
-                              <span>{user.location_ids?.length || 0} locations</span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                            <Calendar className="h-3 w-3" />
-                            {new Date(user.created_at).toLocaleDateString()}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" className="h-8 w-8 p-0" disabled={deactivatingUserId === user.id}>
-                                {deactivatingUserId === user.id ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : (
-                                  <MoreHorizontal className="h-4 w-4" />
-                                )}
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onClick={(e) => {
-                                  e.preventDefault()
-                                  e.stopPropagation()
-                                  setEditingUser(user)
-                                }}
-                                disabled={deactivatingUserId === user.id}
-                              >
-                                <Edit className="mr-2 h-4 w-4" />
-                                Edit User
-                              </DropdownMenuItem>
-                              <DropdownMenuItem disabled>
-                                <Eye className="mr-2 h-4 w-4" />
-                                View Activity
-                              </DropdownMenuItem>
-                              {user.is_active && (
-                                <DropdownMenuItem
-                                  onClick={(e) => {
-                                    e.preventDefault()
-                                    e.stopPropagation()
-                                    setDeleteConfirmUser(user)
-                                  }}
-                                  className="text-destructive"
-                                  disabled={deactivatingUserId === user.id}
-                                >
-                                  <Trash2 className="mr-2 h-4 w-4" />
-                                  Deactivate User
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+            </div>
+          </CardContent>
+        </Card>
 
-              {filteredUsers.length === 0 && (
-                <div className="text-center py-8">
-                  <Users className="mx-auto h-12 w-12 text-muted-foreground" />
-                  <h3 className="mt-2 text-sm font-semibold">No users found</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">Try adjusting your search or filter criteria.</p>
-                </div>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-3">
+              <UserX className="h-8 w-8 text-red-600" />
+              <div>
+                <p className="text-2xl font-bold">{users.filter((u) => !u.is_active).length}</p>
+                <p className="text-sm text-muted-foreground">Inactive Users</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Users Table */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-5 w-5" />
+            All Users ({filteredUsers.length})
+          </CardTitle>
+          <CardDescription>Manage user accounts, roles, and location access</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {filteredUsers.length === 0 ? (
+            <div className="text-center py-8">
+              <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+              <h3 className="text-lg font-medium mb-2">No users found</h3>
+              <p className="text-muted-foreground mb-4">
+                {searchTerm ? "No users match your search criteria." : "Get started by creating your first user."}
+              </p>
+              {!searchTerm && (
+                <Button onClick={() => setShowCreateForm(true)}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Add User
+                </Button>
               )}
-            </CardContent>
-          </Card>
-
-          {/* Bulk Actions */}
-          {selectedUsers.length > 0 && (
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">
-                    {selectedUsers.length} user{selectedUsers.length !== 1 ? "s" : ""} selected
-                  </span>
-                  <div className="flex gap-2">
-                    <Button variant="destructive" size="sm" onClick={() => handleBulkAction("deactivate")}>
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Deactivate Selected
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>User</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Locations</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredUsers.map((user) => (
+                  <TableRow key={user.id}>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
+                          <Users className="h-5 w-5 text-primary" />
+                        </div>
+                        <div>
+                          <div className="font-medium">{getUserDisplayName(user)}</div>
+                          <div className="text-sm text-muted-foreground">{user.email}</div>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={getRoleBadgeVariant(user.role)} className="flex items-center gap-1">
+                        <Shield className="h-3 w-3" />
+                        {getRoleDisplayName(user.role)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {user.is_active ? (
+                        <Badge variant="default" className="flex items-center gap-1">
+                          <UserCheck className="h-3 w-3" />
+                          Active
+                        </Badge>
+                      ) : (
+                        <Badge variant="destructive" className="flex items-center gap-1">
+                          <UserX className="h-3 w-3" />
+                          Inactive
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1 text-sm">
+                        <MapPin className="h-3 w-3 text-muted-foreground" />
+                        <span className="text-muted-foreground">{getUserLocationNames(user)}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <Button variant="outline" size="sm" onClick={() => handleEditUser(user)}>
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
-        </TabsContent>
+        </CardContent>
+      </Card>
 
-        <TabsContent value="system-tester">
-          <UserSystemTester />
-        </TabsContent>
-      </Tabs>
+      {/* Edit User Form */}
+      {showEditForm && selectedUser && (
+        <EditUserForm
+          user={selectedUser}
+          locations={locations}
+          open={showEditForm}
+          onOpenChange={setShowEditForm}
+          onSuccess={handleUserUpdateSuccess}
+          onCancel={handleFormCancel}
+        />
+      )}
 
-      {/* Create User Dialog */}
+      {/* Create User Form */}
       {showCreateForm && (
         <CreateUserForm
+          locations={locations}
           open={showCreateForm}
           onOpenChange={setShowCreateForm}
-          onSuccess={() => {
-            setShowCreateForm(false)
-            loadUsers()
-          }}
+          onSuccess={handleUserCreateSuccess}
+          onCancel={handleFormCancel}
         />
       )}
-
-      {/* Edit User Dialog */}
-      {editingUser && (
-        <EditUserForm
-          user={editingUser}
-          open={!!editingUser}
-          onOpenChange={(open) => !open && setEditingUser(null)}
-          onSuccess={() => {
-            setEditingUser(null)
-            loadUsers()
-          }}
-        />
-      )}
-
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={!!deleteConfirmUser} onOpenChange={() => setDeleteConfirmUser(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Deactivate User Account</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to deactivate{" "}
-              <strong>{deleteConfirmUser?.full_name || deleteConfirmUser?.email}</strong>? This will:
-              <ul className="list-disc list-inside mt-2 space-y-1">
-                <li>Prevent them from logging in</li>
-                <li>End all their location assignments</li>
-                <li>Preserve their data for historical records</li>
-              </ul>
-              This action can be reversed by editing the user later.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => deleteConfirmUser && handleDeleteUser(deleteConfirmUser)}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Deactivate User
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

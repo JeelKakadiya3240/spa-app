@@ -41,12 +41,12 @@ export interface CreateUserData {
 }
 
 export interface UpdateUserData {
-  role?: "admin" | "staff" | "user"
+  role?: "admin" | "office" | "aesthetician" | "consultant"
   first_name?: string
   last_name?: string
   phone?: string
   primary_location_id?: string
-  current_location_id?: string
+  current_location_id?: string | null
   view_all_locations?: boolean
   is_active?: boolean
   location_ids?: string[]
@@ -575,36 +575,96 @@ export async function createUser(userData: {
   }
 }
 
-// Update user - now uses the server API route
+// Update user - now uses the server API route with location assignment handling
 export async function updateUser(
   userId: string,
-  updates: Partial<UserProfile>,
+  updates: UpdateUserData,
 ): Promise<{
   success: boolean
-  user?: UserProfile
+  user?: UserWithLocations
   error?: string
 }> {
   try {
     console.log("🔍 [DEBUG] updateUser called:", { userId, updates })
 
-    const supabase = createClient()
-    const { data, error } = await supabase
-      .from("user_profiles")
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", userId)
-      .select()
-      .single()
+    // Handle location assignments first if provided
+    if (updates.location_ids !== undefined) {
+      console.log("🔄 [DEBUG] Handling location assignments:", updates.location_ids)
 
-    if (error) {
-      console.error("❌ [DEBUG] Update user error:", error)
-      return { success: false, error: error.message }
+      // Get current assignments
+      const currentAssignments = await getUserLocationAssignments(userId)
+      const currentActiveLocationIds =
+        currentAssignments.assignments?.filter((a) => a.is_active).map((a) => a.location_id) || []
+
+      // Determine which locations to add and remove
+      const locationsToAdd = updates.location_ids.filter((id) => !currentActiveLocationIds.includes(id))
+      const locationsToRemove = currentActiveLocationIds.filter((id) => !updates.location_ids!.includes(id))
+
+      console.log(
+        `📝 [DEBUG] Adding ${locationsToAdd.length} locations, removing ${locationsToRemove.length} locations`,
+      )
+
+      // Add new assignments
+      for (const locationId of locationsToAdd) {
+        const result = await assignUserToLocation(userId, locationId)
+        if (!result.success) {
+          console.error("❌ [DEBUG] Failed to assign location:", locationId, result.error)
+        }
+      }
+
+      // Remove old assignments
+      for (const locationId of locationsToRemove) {
+        const result = await removeUserFromLocation(userId, locationId)
+        if (!result.success) {
+          console.error("❌ [DEBUG] Failed to remove location:", locationId, result.error)
+        }
+      }
+    }
+
+    // Prepare profile updates (exclude location_ids as it's handled above)
+    const { location_ids, ...profileUpdates } = updates
+
+    // Calculate full_name from first_name and last_name if provided
+    if (profileUpdates.first_name || profileUpdates.last_name) {
+      const supabase = createClient()
+      const { data: currentUser } = await supabase
+        .from("user_profiles")
+        .select("first_name, last_name")
+        .eq("id", userId)
+        .single()
+
+      const firstName = profileUpdates.first_name || currentUser?.first_name || ""
+      const lastName = profileUpdates.last_name || currentUser?.last_name || ""
+      profileUpdates.full_name = `${firstName} ${lastName}`.trim()
+    }
+
+    // Update user profile via API
+    const headers = await getAuthHeaders()
+
+    const response = await fetch("/api/users", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        userId,
+        ...profileUpdates,
+      }),
+    })
+
+    const data = await response.json()
+
+    if (!response.ok) {
+      console.error("❌ [DEBUG] Update user API error:", data.error)
+      return { success: false, error: data.error }
+    }
+
+    // Get the updated user with location data
+    const updatedUserProfile = await getUserProfileWithLocations(userId)
+    if (!updatedUserProfile) {
+      return { success: false, error: "Failed to fetch updated user profile" }
     }
 
     console.log("✅ [DEBUG] User updated successfully")
-    return { success: true, user: data }
+    return { success: true, user: updatedUserProfile as UserWithLocations }
   } catch (error) {
     console.error("❌ [DEBUG] Error in updateUser:", error)
     return {
