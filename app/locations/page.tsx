@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -250,16 +250,14 @@ export default function LocationsPage() {
                             {location.is_active ? "Active" : "Inactive"}
                           </Badge>
                         </CardTitle>
-                        <CardDescription className="mt-1">
-                          {location.address && (
-                            <div className="flex items-center gap-1 text-sm">
-                              <MapPin className="h-3 w-3" />
-                              {location.address}
-                              {location.city && `, ${location.city}`}
-                              {location.state && `, ${location.state}`}
-                            </div>
-                          )}
-                        </CardDescription>
+                        {location.address && (
+                          <div className="flex items-center gap-1 text-sm text-muted-foreground mt-1">
+                            <MapPin className="h-3 w-3" />
+                            {location.address}
+                            {location.city && `, ${location.city}`}
+                            {location.state && `, ${location.state}`}
+                          </div>
+                        )}
                       </div>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
