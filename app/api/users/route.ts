@@ -116,6 +116,7 @@ export async function POST(request: NextRequest) {
   try {
     console.log("[SERVER] 🔄 API /users POST - Starting request")
 
+    // Create Supabase client with service role
     const supabase = createClient()
     const body = await request.json()
 
@@ -123,6 +124,7 @@ export async function POST(request: NextRequest) {
 
     const { email, password, first_name, last_name, full_name, role, phone, is_active = true } = body
 
+    // Validate required fields
     if (!email || !password || !first_name || !last_name || !role) {
       console.log("[SERVER] ❌ Missing required fields:", {
         email: !!email,
@@ -134,93 +136,101 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
 
-    console.log("[SERVER] 🔐 Attempting to create auth user with email:", email)
-    console.log("[SERVER] 🔐 Using service role for admin.createUser")
-
-    // Try different approaches to create the user
-    let authData, authError
-
-    // Method 1: Try with minimal options first
-    console.log("[SERVER] 🔄 Attempting Method 1: Minimal createUser")
-    const createUserResult = await supabase.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-    })
-
-    authData = createUserResult.data
-    authError = createUserResult.error
-
-    if (authError) {
-      console.error("[SERVER] ❌ Method 1 failed, trying Method 2...")
-
-      // Method 2: Try without email_confirm
-      console.log("[SERVER] 🔄 Attempting Method 2: Without email_confirm")
-      const createUserResult2 = await supabase.auth.admin.createUser({
-        email,
-        password,
-      })
-
-      authData = createUserResult2.data
-      authError = createUserResult2.error
-    }
-
-    if (authError) {
-      console.error("[SERVER] ❌ Both methods failed. Detailed auth error:", {
-        message: authError.message,
-        status: authError.status,
-        name: authError.name,
-        cause: authError.cause,
-      })
-
-      // Provide more specific error messages based on the error
-      let errorMessage = authError.message
-
-      if (authError.message.includes("User not allowed")) {
-        errorMessage =
-          "User creation is restricted. This could be due to:\n" +
-          "1. Email domain restrictions in Supabase settings\n" +
-          "2. User registration disabled in Authentication settings\n" +
-          "3. Rate limiting from too many requests\n" +
-          "Please check your Supabase Authentication settings."
-      } else if (authError.message.includes("email")) {
-        errorMessage = "Email address is invalid or already in use."
-      } else if (authError.message.includes("password")) {
-        errorMessage = "Password does not meet requirements."
-      } else if (authError.message.includes("rate limit")) {
-        errorMessage = "Too many requests. Please wait a moment and try again."
-      }
-
+    // Validate role is one of the allowed values
+    const allowedRoles = ["admin", "office", "aesthetician", "consultant", "staff", "user"]
+    if (!allowedRoles.includes(role)) {
+      console.log("[SERVER] ❌ Invalid role:", role)
       return NextResponse.json(
         {
-          error: errorMessage,
-          details: authError.message,
-          suggestions: [
-            "Check Supabase Dashboard > Authentication > Settings",
-            "Verify User Signups are enabled",
-            "Check for email domain restrictions",
-            "Try with a different email domain (gmail.com, etc.)",
-          ],
+          error: `Invalid role. Must be one of: ${allowedRoles.join(", ")}`,
+          allowedRoles,
         },
         { status: 400 },
       )
     }
 
-    if (!authData.user) {
-      console.error("[SERVER] ❌ Auth user creation succeeded but no user returned")
-      return NextResponse.json({ error: "Failed to create user account" }, { status: 500 })
+    console.log("[SERVER] 🔐 Attempting to create auth user with email:", email)
+    console.log("[SERVER] 🔑 Using service role for auth.admin.createUser")
+
+    // Create auth user using service role
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true, // Auto-confirm email
+      user_metadata: {
+        first_name,
+        last_name,
+        full_name: full_name || `${first_name} ${last_name}`.trim(),
+      },
+    })
+
+    if (authError || !authData?.user) {
+      console.error("[SERVER] ❌ Auth user creation failed:", {
+        message: authError?.message,
+        status: authError?.status,
+        code: authError?.code,
+      })
+
+      // Provide detailed error information
+      let errorMessage = "Failed to create user account"
+      let suggestions = []
+
+      if (authError?.message) {
+        if (authError.message.includes("User not allowed")) {
+          errorMessage = "User creation is not allowed"
+          suggestions = [
+            "Check Supabase Dashboard > Authentication > Settings",
+            "Ensure 'Enable sign ups' is turned ON",
+            "Check for email domain restrictions",
+            "Verify your service role key has admin permissions",
+          ]
+        } else if (authError.message.includes("email")) {
+          errorMessage = "Email address issue"
+          suggestions = [
+            "Email may already be in use",
+            "Email format may be invalid",
+            "Check for email domain restrictions in Supabase settings",
+          ]
+        } else if (authError.message.includes("password")) {
+          errorMessage = "Password does not meet requirements"
+          suggestions = ["Password must be at least 6 characters", "Check password policy in Supabase settings"]
+        } else if (authError.message.includes("rate limit")) {
+          errorMessage = "Too many requests"
+          suggestions = ["Wait a moment and try again", "Check rate limiting settings in Supabase"]
+        } else if (authError.message.includes("service_role")) {
+          errorMessage = "Service role authentication issue"
+          suggestions = [
+            "Check SUPABASE_SERVICE_ROLE_KEY environment variable",
+            "Ensure service role key is correct and has admin permissions",
+            "Restart your development server after setting env vars",
+          ]
+        }
+      }
+
+      return NextResponse.json(
+        {
+          error: errorMessage,
+          details: authError?.message,
+          suggestions,
+          debug: {
+            authErrorCode: authError?.code,
+            authErrorStatus: authError?.status,
+          },
+        },
+        { status: 400 },
+      )
     }
 
     console.log("[SERVER] ✅ Auth user created successfully:", authData.user.id)
 
-    // Create user profile
+    // Create user profile with validated role
     const profileData = {
       id: authData.user.id,
       email,
       first_name,
       last_name,
       full_name: full_name || `${first_name} ${last_name}`.trim(),
-      role,
+      role, // This is now validated to be one of the allowed roles
       phone: phone || null,
       is_active,
       view_all_locations: role === "admin",
@@ -253,7 +263,14 @@ export async function POST(request: NextRequest) {
         console.error("[SERVER] ❌ Failed to clean up auth user:", cleanupError)
       }
 
-      return NextResponse.json({ error: `Profile creation failed: ${profileError.message}` }, { status: 500 })
+      return NextResponse.json(
+        {
+          error: `Profile creation failed: ${profileError.message}`,
+          details: profileError.details,
+          hint: profileError.hint,
+        },
+        { status: 500 },
+      )
     }
 
     console.log("[SERVER] ✅ User profile created successfully")
@@ -288,6 +305,20 @@ export async function PUT(request: NextRequest) {
 
     if (!id) {
       return NextResponse.json({ error: "User ID is required" }, { status: 400 })
+    }
+
+    // Validate role if provided
+    if (role) {
+      const allowedRoles = ["admin", "office", "aesthetician", "consultant", "staff", "user"]
+      if (!allowedRoles.includes(role)) {
+        return NextResponse.json(
+          {
+            error: `Invalid role. Must be one of: ${allowedRoles.join(", ")}`,
+            allowedRoles,
+          },
+          { status: 400 },
+        )
+      }
     }
 
     // First, check if user exists

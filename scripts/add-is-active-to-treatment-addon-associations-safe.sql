@@ -1,79 +1,81 @@
--- Safely add missing is_active column to existing treatment_addon_associations table
--- This script checks for the column first and only adds it if missing
+-- Safely add is_active column to treatment_addon_associations table
+-- This will check if the column exists first and add it if missing
 
--- Step 1: Check if column already exists
+-- Step 1: Check current table structure
+SELECT 
+    'Pre-Migration Check' as step,
+    'Checking current table structure' as description;
+
+SELECT 
+    column_name,
+    data_type,
+    is_nullable,
+    column_default
+FROM information_schema.columns 
+WHERE table_name = 'treatment_addon_associations'
+    AND table_schema = 'public'
+ORDER BY ordinal_position;
+
+-- Step 2: Add is_active column if it doesn't exist
 DO $$
 BEGIN
     -- Check if is_active column exists
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns 
-        WHERE table_schema = 'public' 
-        AND table_name = 'treatment_addon_associations'
+        WHERE table_name = 'treatment_addon_associations' 
         AND column_name = 'is_active'
+        AND table_schema = 'public'
     ) THEN
         -- Add the is_active column
         ALTER TABLE treatment_addon_associations 
         ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT true;
         
-        RAISE NOTICE 'SUCCESS: is_active column added to treatment_addon_associations table';
+        RAISE NOTICE 'Added is_active column to treatment_addon_associations table';
     ELSE
-        RAISE NOTICE 'INFO: is_active column already exists in treatment_addon_associations table';
+        RAISE NOTICE 'is_active column already exists in treatment_addon_associations table';
     END IF;
 END $$;
 
--- Step 2: Ensure all existing records have is_active = true
-UPDATE treatment_addon_associations 
-SET is_active = true 
-WHERE is_active IS NULL;
-
--- Step 3: Add helpful comment to the column
-COMMENT ON COLUMN treatment_addon_associations.is_active IS 'Indicates if this treatment-addon association is currently active';
-
--- Step 4: Create index for better performance on is_active queries
-CREATE INDEX IF NOT EXISTS idx_treatment_addon_associations_is_active 
-ON treatment_addon_associations(is_active);
-
--- Step 5: Create composite index for common queries
-CREATE INDEX IF NOT EXISTS idx_treatment_addon_associations_treatment_active 
-ON treatment_addon_associations(treatment_id, is_active);
-
--- Step 6: Verify the changes
+-- Step 3: Verify the column was added
 SELECT 
-    'Verification' as check_type,
+    'Post-Migration Check' as step,
+    'Verifying is_active column exists' as description;
+
+SELECT 
+    CASE WHEN EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_name = 'treatment_addon_associations' 
+        AND column_name = 'is_active'
+        AND table_schema = 'public'
+    ) THEN 'SUCCESS - is_active column exists' 
+    ELSE 'FAILED - is_active column missing' 
+    END as result;
+
+-- Step 4: Show updated table structure
+SELECT 
+    'Updated Table Structure' as step,
     column_name,
     data_type,
     is_nullable,
     column_default
-FROM information_schema.columns
-WHERE table_schema = 'public'
-AND table_name = 'treatment_addon_associations'
-AND column_name = 'is_active';
-
--- Step 7: Show updated table structure
-SELECT 
-    'Updated Table Structure' as check_type,
-    column_name,
-    data_type,
-    is_nullable,
-    column_default,
-    ordinal_position
-FROM information_schema.columns
-WHERE table_schema = 'public'
-AND table_name = 'treatment_addon_associations'
+FROM information_schema.columns 
+WHERE table_name = 'treatment_addon_associations'
+    AND table_schema = 'public'
 ORDER BY ordinal_position;
 
--- Step 8: Show sample data with new column
-SELECT 
-    'Sample Data with is_active' as check_type,
-    id,
-    treatment_id,
-    addon_id,
-    is_active,
-    created_at
-FROM treatment_addon_associations
-LIMIT 5;
+-- Step 5: Update any existing records to be active by default
+UPDATE treatment_addon_associations 
+SET is_active = true 
+WHERE is_active IS NULL;
 
--- Final success message
+-- Step 6: Show sample of updated data
 SELECT 
-    'Result' as check_type,
-    'SUCCESS: is_active column has been safely added to treatment_addon_associations table' as message;
+    'Sample Updated Records' as step,
+    COUNT(*) as total_records,
+    COUNT(CASE WHEN is_active = true THEN 1 END) as active_records,
+    COUNT(CASE WHEN is_active = false THEN 1 END) as inactive_records
+FROM treatment_addon_associations;
+
+SELECT 
+    'Migration Complete' as status,
+    'is_active column has been safely added to treatment_addon_associations' as result;
