@@ -3,7 +3,19 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js"
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 
-// Client-side Supabase client
+// Validate environment variables
+if (!supabaseUrl) {
+  throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable")
+}
+
+if (!supabaseAnonKey) {
+  throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable")
+}
+
+console.log("🔍 [DEBUG] Supabase URL:", supabaseUrl)
+console.log("🔍 [DEBUG] Anon Key:", supabaseAnonKey ? "✅ Set" : "❌ Missing")
+
+// Client-side Supabase client (uses anon key)
 export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
@@ -15,7 +27,7 @@ export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey, {
   },
 })
 
-// Export createClient function for compatibility
+// Export createClient function for client-side usage (uses anon key)
 export function createClient() {
   return createSupabaseClient(supabaseUrl, supabaseAnonKey, {
     auth: {
@@ -29,7 +41,7 @@ export function createClient() {
   })
 }
 
-// Server-side client for API routes (no cookies dependency)
+// Server-side client for API routes (uses service role key)
 export function createServerClient() {
   console.log("🔍 [DEBUG] createServerClient called")
   console.log("🔍 [DEBUG] SUPABASE_URL:", process.env.NEXT_PUBLIC_SUPABASE_URL ? "✅ Set" : "❌ Missing")

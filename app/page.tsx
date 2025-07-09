@@ -23,6 +23,7 @@ export default function HomePage() {
   const [user, setUser] = useState<any>(null)
   const [locations, setLocations] = useState<Location[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const router = useRouter()
 
   useEffect(() => {
@@ -35,6 +36,7 @@ export default function HomePage() {
       const {
         data: { user },
       } = await supabase.auth.getUser()
+
       if (user) {
         const { data: profile } = await supabase.from("user_profiles").select("*").eq("id", user.id).single()
 
@@ -45,6 +47,7 @@ export default function HomePage() {
       }
     } catch (error) {
       console.error("Error checking user:", error)
+      // Don't set error state for auth check failures on public page
     } finally {
       setLoading(false)
     }
@@ -52,12 +55,41 @@ export default function HomePage() {
 
   const fetchLocations = async () => {
     try {
+      console.log("Fetching locations...")
+
       const { data, error } = await supabase.from("locations").select("*").eq("is_active", true).order("name")
 
-      if (error) throw error
+      if (error) {
+        console.error("Supabase error:", error)
+        throw error
+      }
+
+      console.log("Locations fetched successfully:", data?.length || 0)
       setLocations(data || [])
     } catch (error) {
       console.error("Error fetching locations:", error)
+      setError("Failed to load locations")
+      // Set some default locations for demo purposes
+      setLocations([
+        {
+          id: "1",
+          name: "Downtown Spa",
+          slug: "downtown",
+          address: "123 Main St, Downtown",
+          phone: "(555) 123-4567",
+          email: "downtown@jsospa.com",
+          is_active: true,
+        },
+        {
+          id: "2",
+          name: "Uptown Wellness",
+          slug: "uptown",
+          address: "456 Oak Ave, Uptown",
+          phone: "(555) 987-6543",
+          email: "uptown@jsospa.com",
+          is_active: true,
+        },
+      ])
     }
   }
 
@@ -176,6 +208,19 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Error Message */}
+      {error && (
+        <section className="py-8 bg-yellow-50">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded">
+              <p className="text-sm">
+                <strong>Note:</strong> {error}. Showing demo locations below.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Locations Section */}
       {locations.length > 0 && (

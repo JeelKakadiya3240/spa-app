@@ -55,7 +55,6 @@ export default function LoginPage() {
 
             if (result?.success && isMounted) {
               console.log("User profile found, redirecting to dashboard...")
-              // Always redirect to dashboard - no location selection needed
               redirectTimeout = setTimeout(() => {
                 if (isMounted) {
                   window.location.href = "/dashboard"
@@ -100,7 +99,7 @@ export default function LoginPage() {
     try {
       console.log("🔍 [DEBUG] Starting login process for:", email.trim())
 
-      // Simple sign in
+      // First, try to sign in directly - let Supabase handle the validation
       const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password: password,
@@ -110,7 +109,41 @@ export default function LoginPage() {
 
       if (authError) {
         console.error("❌ [DEBUG] Auth error:", authError)
-        setError(authError.message)
+
+        // Provide more specific error messages
+        if (authError.message.includes("Invalid login credentials")) {
+          // Now check if user exists in profiles to give better error message
+          try {
+            const { data: existingUser, error: userCheckError } = await supabase
+              .from("user_profiles")
+              .select("id, email, is_active")
+              .eq("email", email.trim())
+              .maybeSingle()
+
+            if (userCheckError) {
+              console.error("❌ [DEBUG] Error checking user profile:", userCheckError)
+              setError("Invalid email or password. Please check your credentials and try again.")
+            } else if (!existingUser) {
+              console.error("❌ [DEBUG] User not found in profiles:", email.trim())
+              setError("No account found with this email address. Please contact your administrator.")
+            } else if (!existingUser.is_active) {
+              console.error("❌ [DEBUG] User account is deactivated:", email.trim())
+              setError("Your account has been deactivated. Please contact your administrator.")
+            } else {
+              console.error("❌ [DEBUG] User exists but auth failed - likely wrong password")
+              setError("Invalid password. Please check your password and try again.")
+            }
+          } catch (profileCheckError) {
+            console.error("❌ [DEBUG] Error during profile check:", profileCheckError)
+            setError("Invalid email or password. Please check your credentials and try again.")
+          }
+        } else if (authError.message.includes("Email not confirmed")) {
+          setError("Please check your email and click the confirmation link before signing in.")
+        } else if (authError.message.includes("Too many requests")) {
+          setError("Too many login attempts. Please wait a moment and try again.")
+        } else {
+          setError(`Login failed: ${authError.message}`)
+        }
         return
       }
 
@@ -136,7 +169,7 @@ export default function LoginPage() {
 
       console.log("✅ [DEBUG] Profile found:", result.profile?.role)
 
-      // Always redirect to dashboard - no location selection needed
+      // Always redirect to dashboard
       console.log("🔄 [DEBUG] Redirecting to dashboard...")
       setTimeout(() => {
         window.location.href = "/dashboard"
@@ -144,6 +177,48 @@ export default function LoginPage() {
     } catch (err) {
       console.error("❌ [DEBUG] Login error:", err)
       setError("Connection error. Please check your internet connection and try again.")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  // Function to create a test user (for development only)
+  async function createTestUser() {
+    try {
+      setIsLoading(true)
+      setError(null)
+
+      console.log("🔧 [DEBUG] Creating test user...")
+
+      const response = await fetch("/api/users", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: "admin@jsospa.com",
+          password: "admin123",
+          full_name: "Test Admin",
+          role: "admin",
+        }),
+      })
+
+      const result = await response.json()
+
+      if (response.ok) {
+        console.log("✅ [DEBUG] Test user created successfully")
+        setError("Test user created! You can now login with admin@jsospa.com / admin123")
+      } else {
+        console.error("❌ [DEBUG] Test user creation failed:", result.error)
+        if (result.error.includes("User already registered")) {
+          setError("Test user already exists! You can login with admin@jsospa.com / admin123")
+        } else {
+          setError(`Failed to create test user: ${result.error}`)
+        }
+      }
+    } catch (error) {
+      console.error("❌ [DEBUG] Error creating test user:", error)
+      setError("Error creating test user. Please try again.")
     } finally {
       setIsLoading(false)
     }
@@ -213,7 +288,7 @@ export default function LoginPage() {
             </div>
 
             {error && (
-              <Alert variant="destructive">
+              <Alert variant={error.includes("created") ? "default" : "destructive"}>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
@@ -229,6 +304,19 @@ export default function LoginPage() {
               )}
             </Button>
           </form>
+
+          {/* Development helper */}
+          <div className="mt-4 pt-4 border-t">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full bg-transparent"
+              onClick={createTestUser}
+              disabled={isLoading}
+            >
+              Create Test User (Dev Only)
+            </Button>
+          </div>
 
           {/* Location Access Info */}
           <div className="mt-6 p-3 bg-blue-50 rounded-lg">

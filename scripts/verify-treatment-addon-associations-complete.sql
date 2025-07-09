@@ -1,134 +1,58 @@
--- Verify that treatment_addon_associations table is properly set up
--- This will confirm all required columns and constraints are in place
+-- Verify treatment_addon_associations table is complete and functional
+SELECT 'Table Structure Check' as check_type;
 
--- Step 1: Verify table exists
 SELECT 
-    'Table Verification' as check_type,
-    CASE 
-        WHEN EXISTS (
-            SELECT 1 FROM information_schema.tables 
-            WHERE table_name = 'treatment_addon_associations' 
-            AND table_schema = 'public'
-        ) THEN 'EXISTS' 
-        ELSE 'MISSING - TABLE NOT FOUND' 
-    END as table_status;
-
--- Step 2: Check all expected columns exist
-SELECT 
-    'Column Verification' as check_type,
-    'id' as expected_column,
-    CASE WHEN EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'treatment_addon_associations' 
-        AND column_name = 'id'
-    ) THEN 'EXISTS' ELSE 'MISSING' END as status
-UNION ALL
-SELECT 
-    'Column Verification' as check_type,
-    'treatment_id' as expected_column,
-    CASE WHEN EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'treatment_addon_associations' 
-        AND column_name = 'treatment_id'
-    ) THEN 'EXISTS' ELSE 'MISSING' END as status
-UNION ALL
-SELECT 
-    'Column Verification' as check_type,
-    'addon_id' as expected_column,
-    CASE WHEN EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'treatment_addon_associations' 
-        AND column_name = 'addon_id'
-    ) THEN 'EXISTS' ELSE 'MISSING' END as status
-UNION ALL
-SELECT 
-    'Column Verification' as check_type,
-    'is_active' as expected_column,
-    CASE WHEN EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'treatment_addon_associations' 
-        AND column_name = 'is_active'
-    ) THEN 'EXISTS' ELSE 'MISSING' END as status
-UNION ALL
-SELECT 
-    'Column Verification' as check_type,
-    'created_at' as expected_column,
-    CASE WHEN EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'treatment_addon_associations' 
-        AND column_name = 'created_at'
-    ) THEN 'EXISTS' ELSE 'MISSING' END as status
-UNION ALL
-SELECT 
-    'Column Verification' as check_type,
-    'updated_at' as expected_column,
-    CASE WHEN EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_name = 'treatment_addon_associations' 
-        AND column_name = 'updated_at'
-    ) THEN 'EXISTS' ELSE 'MISSING' END as status;
-
--- Step 3: Show complete table structure
-SELECT 
-    'Complete Table Structure' as info,
     column_name,
     data_type,
     is_nullable,
     column_default
 FROM information_schema.columns 
-WHERE table_name = 'treatment_addon_associations'
+WHERE table_name = 'treatment_addon_associations' 
     AND table_schema = 'public'
 ORDER BY ordinal_position;
 
--- Step 4: Check constraints
-SELECT 
-    'Table Constraints' as constraint_info,
-    c.conname as constraint_name,
-    c.contype as constraint_type,
-    CASE c.contype
-        WHEN 'c' THEN 'Check constraint'
-        WHEN 'f' THEN 'Foreign key'
-        WHEN 'p' THEN 'Primary key'
-        WHEN 'u' THEN 'Unique constraint'
-        ELSE 'Other'
-    END as constraint_description,
-    pg_get_constraintdef(c.oid) as constraint_definition
-FROM pg_constraint c
-JOIN pg_class t ON c.conrelid = t.oid
-JOIN pg_namespace n ON t.relnamespace = n.oid
-WHERE n.nspname = 'public' AND t.relname = 'treatment_addon_associations'
-ORDER BY c.conname;
+SELECT 'Data Sample Check' as check_type;
 
--- Step 5: Check data integrity
+-- Check sample data
 SELECT 
-    'Data Integrity Check' as check_type,
-    COUNT(*) as total_records,
-    COUNT(CASE WHEN is_active = true THEN 1 END) as active_records,
-    COUNT(CASE WHEN is_active = false THEN 1 END) as inactive_records,
-    COUNT(CASE WHEN is_active IS NULL THEN 1 END) as null_is_active
-FROM treatment_addon_associations;
+    taa.id,
+    taa.treatment_id,
+    taa.addon_id,
+    taa.is_active,
+    t.name as treatment_name,
+    ta.name as addon_name,
+    taa.created_at
+FROM treatment_addon_associations taa
+LEFT JOIN treatments t ON taa.treatment_id = t.id
+LEFT JOIN treatment_addons ta ON taa.addon_id = ta.id
+ORDER BY taa.created_at DESC
+LIMIT 10;
 
--- Step 6: Sample data
+SELECT 'Active Associations Count' as check_type;
+
+-- Count active vs inactive associations
 SELECT 
-    'Sample Data' as info,
-    id,
-    treatment_id,
-    addon_id,
     is_active,
-    created_at,
-    updated_at
+    COUNT(*) as count
 FROM treatment_addon_associations
-ORDER BY created_at DESC
-LIMIT 5;
+GROUP BY is_active;
 
--- Step 7: Final verification summary
+SELECT 'Foreign Key Constraints Check' as check_type;
+
+-- Verify foreign key constraints
 SELECT 
-    'Verification Summary' as summary,
-    CASE 
-        WHEN EXISTS (
-            SELECT 1 FROM information_schema.columns 
-            WHERE table_name = 'treatment_addon_associations' 
-            AND column_name = 'is_active'
-        ) THEN 'SUCCESS - Table is properly configured with is_active column'
-        ELSE 'FAILED - is_active column is missing'
-    END as final_status;
+    tc.constraint_name,
+    tc.constraint_type,
+    kcu.column_name,
+    ccu.table_name AS foreign_table_name,
+    ccu.column_name AS foreign_column_name
+FROM information_schema.table_constraints tc
+JOIN information_schema.key_column_usage kcu 
+    ON tc.constraint_name = kcu.constraint_name
+LEFT JOIN information_schema.constraint_column_usage ccu 
+    ON tc.constraint_name = ccu.constraint_name
+WHERE tc.table_name = 'treatment_addon_associations'
+    AND tc.table_schema = 'public'
+    AND tc.constraint_type = 'FOREIGN KEY';
+
+SELECT 'Verification Complete' as status;

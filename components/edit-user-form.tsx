@@ -8,54 +8,82 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { toast } from "sonner"
-import { Loader2, AlertTriangle, MapPin, Shield, Eye, EyeOff, User, Mail } from "lucide-react"
+import { Loader2, AlertTriangle, MapPin } from "lucide-react"
 import type { Location } from "@/lib/locations"
 
+interface User {
+  id: string
+  email: string
+  full_name: string
+  first_name: string
+  last_name: string
+  role: string
+  is_active: boolean
+  location_ids: string[]
+  view_all_locations: boolean
+  created_at: string
+  updated_at: string
+  user_location_assignments?: Array<{
+    id: string
+    location_id: string
+    assigned_at: string
+    assigned_until?: string
+    is_active: boolean
+    locations: {
+      id: string
+      name: string
+      slug: string
+      city: string
+      state: string
+      is_active: boolean
+    }
+  }>
+}
+
 interface EditUserFormProps {
-  user: any
+  user: User
   locations: Location[]
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSuccess: (user: any) => void
+  onSuccess: (user: User) => void
   onCancel: () => void
 }
 
 export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, onCancel }: EditUserFormProps) {
-  const [formData, setFormData] = useState({
-    first_name: "",
-    last_name: "",
-    role: "office",
-    view_all_locations: false,
-    is_active: true,
-    location_ids: [] as string[],
-    current_location_id: "",
-  })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [formData, setFormData] = useState({
+    email: "",
+    first_name: "",
+    last_name: "",
+    role: "",
+    is_active: true,
+    view_all_locations: false,
+    location_ids: [] as string[],
+  })
 
   // Initialize form data when user changes
   useEffect(() => {
     if (user) {
-      console.log("🔄 [FORM] Initializing edit form with user:", user.email)
-      console.log("📍 [FORM] User location data:", {
-        location_ids: user.location_ids,
-        view_all_locations: user.view_all_locations,
-        assignments: user.user_location_assignments,
-      })
-
       setFormData({
+        email: user.email || "",
         first_name: user.first_name || "",
         last_name: user.last_name || "",
-        role: user.role || "office",
+        role: user.role || "",
+        is_active: user.is_active ?? true,
         view_all_locations: user.view_all_locations || false,
-        is_active: user.is_active !== undefined ? user.is_active : true,
         location_ids: user.location_ids || [],
-        current_location_id: user.current_location_id || "",
       })
       setError(null)
     }
@@ -67,10 +95,7 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
     setError(null)
 
     try {
-      console.log("🔄 [FORM] Submitting user update:", {
-        id: user.id,
-        ...formData,
-      })
+      console.log("🔄 [FORM] Updating user:", user.id)
 
       const response = await fetch("/api/users", {
         method: "PUT",
@@ -78,8 +103,15 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          id: user.id,
-          ...formData,
+          userId: user.id,
+          email: formData.email,
+          first_name: formData.first_name,
+          last_name: formData.last_name,
+          full_name: `${formData.first_name} ${formData.last_name}`.trim(),
+          role: formData.role,
+          is_active: formData.is_active,
+          view_all_locations: formData.view_all_locations,
+          location_ids: formData.view_all_locations ? [] : formData.location_ids,
         }),
       })
 
@@ -89,24 +121,24 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
         throw new Error(data.error || "Failed to update user")
       }
 
-      console.log("✅ [FORM] User updated successfully:", data)
+      console.log("✅ [FORM] User updated successfully")
       toast.success("User updated successfully")
 
-      // Call onSuccess with the updated user data
-      if (data.user) {
-        onSuccess(data.user)
-      } else {
-        // Fallback: create updated user object
-        const updatedUser = {
-          ...user,
-          ...formData,
-          full_name: `${formData.first_name} ${formData.last_name}`.trim(),
-          updated_at: new Date().toISOString(),
-        }
-        onSuccess(updatedUser)
+      // Create updated user object for callback
+      const updatedUser: User = {
+        ...user,
+        email: formData.email,
+        first_name: formData.first_name,
+        last_name: formData.last_name,
+        full_name: `${formData.first_name} ${formData.last_name}`.trim(),
+        role: formData.role,
+        is_active: formData.is_active,
+        view_all_locations: formData.view_all_locations,
+        location_ids: formData.view_all_locations ? [] : formData.location_ids,
+        updated_at: new Date().toISOString(),
       }
 
-      onOpenChange(false)
+      onSuccess(updatedUser)
     } catch (err) {
       console.error("❌ [FORM] Error updating user:", err)
       const errorMessage = err instanceof Error ? err.message : "An unexpected error occurred"
@@ -124,50 +156,27 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
     }))
   }
 
-  const getLocationName = (locationId: string): string => {
-    const location = locations.find((loc) => loc.id === locationId)
-    return location ? `${location.name} (${location.city}, ${location.state})` : "Unknown Location"
+  const getSelectedLocationNames = () => {
+    if (formData.view_all_locations) {
+      return "All Locations"
+    }
+    if (formData.location_ids.length === 0) {
+      return "No locations selected"
+    }
+    return formData.location_ids
+      .map((id) => {
+        const location = locations.find((loc) => loc.id === id)
+        return location ? `${location.name} (${location.city})` : "Unknown Location"
+      })
+      .join(", ")
   }
-
-  const handleRoleChange = (newRole: string) => {
-    console.log("🔄 [FORM] Role changing to:", newRole)
-    setFormData((prev) => ({
-      ...prev,
-      role: newRole,
-      // If changing to admin, automatically grant all location access
-      view_all_locations: newRole === "admin" ? true : prev.view_all_locations,
-      // Clear specific location assignments if granting all access
-      location_ids: newRole === "admin" ? [] : prev.location_ids,
-    }))
-  }
-
-  const handleViewAllLocationsChange = (checked: boolean) => {
-    console.log("🔄 [FORM] View all locations changing to:", checked)
-    setFormData((prev) => ({
-      ...prev,
-      view_all_locations: checked,
-      // Clear specific location assignments if granting all access
-      location_ids: checked ? [] : prev.location_ids,
-      current_location_id: checked ? "" : prev.current_location_id,
-    }))
-  }
-
-  const isAdmin = formData.role === "admin"
-  const hasAllLocationAccess = isAdmin || formData.view_all_locations
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
-              <User className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <div className="text-lg font-semibold">Edit User</div>
-              <div className="text-sm text-muted-foreground font-normal">Editing: {user?.full_name || user?.email}</div>
-            </div>
-          </DialogTitle>
+          <DialogTitle>Edit User</DialogTitle>
+          <DialogDescription>Update user account details and permissions</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -181,15 +190,12 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
           {/* Basic Information */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Mail className="h-4 w-4" />
-                Basic Information
-              </CardTitle>
-              <CardDescription>Update the user's personal information</CardDescription>
+              <CardTitle className="text-lg">Basic Information</CardTitle>
+              <CardDescription>User account details</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
                   <Label htmlFor="first_name">First Name</Label>
                   <Input
                     id="first_name"
@@ -199,7 +205,7 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
                     required
                   />
                 </div>
-                <div>
+                <div className="space-y-2">
                   <Label htmlFor="last_name">Last Name</Label>
                   <Input
                     id="last_name"
@@ -211,31 +217,26 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
                 </div>
               </div>
 
-              <div>
-                <Label htmlFor="email">Email Address</Label>
-                <Input id="email" value={user?.email || ""} disabled className="bg-muted text-muted-foreground" />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Email addresses cannot be changed after account creation
-                </p>
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
+                  placeholder="Enter email address"
+                  required
+                />
               </div>
-            </CardContent>
-          </Card>
 
-          {/* Role and Permissions */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Shield className="h-4 w-4" />
-                Role and Permissions
-              </CardTitle>
-              <CardDescription>Configure the user's role and access level</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
+              <div className="space-y-2">
                 <Label htmlFor="role">Role</Label>
-                <Select value={formData.role} onValueChange={handleRoleChange}>
+                <Select
+                  value={formData.role}
+                  onValueChange={(value) => setFormData((prev) => ({ ...prev, role: value }))}
+                >
                   <SelectTrigger>
-                    <SelectValue />
+                    <SelectValue placeholder="Select role" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="admin">Administrator</SelectItem>
@@ -244,11 +245,6 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
                     <SelectItem value="consultant">Consultant</SelectItem>
                   </SelectContent>
                 </Select>
-                {isAdmin && (
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Administrators automatically have access to all locations
-                  </p>
-                )}
               </div>
 
               <div className="flex items-center space-x-2">
@@ -257,35 +253,15 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
                   checked={formData.is_active}
                   onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, is_active: !!checked }))}
                 />
-                <Label htmlFor="is_active" className="flex items-center gap-2">
-                  {formData.is_active ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                  Active User
-                  {formData.is_active ? (
-                    <Badge variant="default" className="text-xs">
-                      Active
-                    </Badge>
-                  ) : (
-                    <Badge variant="destructive" className="text-xs">
-                      Inactive
-                    </Badge>
-                  )}
-                </Label>
+                <Label htmlFor="is_active">Active User</Label>
               </div>
-              {!formData.is_active && (
-                <p className="text-xs text-muted-foreground">
-                  Inactive users cannot sign in but their data remains in historical records
-                </p>
-              )}
             </CardContent>
           </Card>
 
           {/* Location Access */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <MapPin className="h-4 w-4" />
-                Location Access
-              </CardTitle>
+              <CardTitle className="text-lg">Location Access</CardTitle>
               <CardDescription>Configure which locations this user can access</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -293,100 +269,62 @@ export function EditUserForm({ user, locations, open, onOpenChange, onSuccess, o
                 <Checkbox
                   id="view_all_locations"
                   checked={formData.view_all_locations}
-                  onCheckedChange={handleViewAllLocationsChange}
-                  disabled={isAdmin}
+                  onCheckedChange={(checked) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      view_all_locations: !!checked,
+                      location_ids: !!checked ? [] : prev.location_ids,
+                    }))
+                  }
                 />
-                <Label htmlFor="view_all_locations" className="flex items-center gap-2">
-                  Access to All Locations
-                  {isAdmin && (
-                    <Badge variant="secondary" className="text-xs">
-                      Required for Admin
-                    </Badge>
-                  )}
-                </Label>
+                <Label htmlFor="view_all_locations">Access to All Locations</Label>
               </div>
 
-              {hasAllLocationAccess ? (
-                <Alert className="border-green-200 bg-green-50">
-                  <Shield className="h-4 w-4 text-green-600" />
-                  <AlertDescription className="text-green-800">
-                    <div className="font-medium mb-1">All Locations Access</div>
-                    <p className="text-sm">This user has access to all current and future locations.</p>
-                  </AlertDescription>
-                </Alert>
-              ) : (
-                <div className="space-y-4">
-                  <div>
-                    <Label className="text-sm font-medium mb-3 block">Assigned Locations</Label>
-                    <p className="text-xs text-muted-foreground mb-3">Select which locations this user can access</p>
+              {!formData.view_all_locations && (
+                <div className="space-y-3">
+                  <Label>Specific Locations</Label>
+                  <div className="grid grid-cols-1 gap-2 max-h-48 overflow-y-auto border rounded-md p-3">
                     {locations.length === 0 ? (
                       <p className="text-sm text-muted-foreground">No locations available</p>
                     ) : (
-                      <div className="space-y-2 max-h-48 overflow-y-auto border rounded-md p-3">
-                        {locations.map((location) => (
-                          <div key={location.id} className="flex items-center space-x-2">
-                            <Checkbox
-                              id={`location-${location.id}`}
-                              checked={formData.location_ids.includes(location.id)}
-                              onCheckedChange={(checked) => handleLocationToggle(location.id, !!checked)}
-                            />
-                            <Label htmlFor={`location-${location.id}`} className="text-sm">
-                              <div>
-                                <div className="font-medium">{location.name}</div>
-                                <div className="text-xs text-muted-foreground">
-                                  {location.city}, {location.state}
-                                </div>
-                              </div>
-                            </Label>
-                          </div>
-                        ))}
-                      </div>
+                      locations.map((location) => (
+                        <div key={location.id} className="flex items-center space-x-2">
+                          <Checkbox
+                            id={`location-${location.id}`}
+                            checked={formData.location_ids.includes(location.id)}
+                            onCheckedChange={(checked) => handleLocationToggle(location.id, !!checked)}
+                          />
+                          <Label htmlFor={`location-${location.id}`} className="text-sm">
+                            {location.name} ({location.city}, {location.state})
+                          </Label>
+                        </div>
+                      ))
                     )}
                   </div>
-
-                  {formData.location_ids.length > 0 && (
-                    <div>
-                      <Label className="text-sm font-medium mb-2 block">
-                        Selected Locations ({formData.location_ids.length})
-                      </Label>
-                      <div className="flex flex-wrap gap-2">
-                        {formData.location_ids.map((locationId) => (
-                          <Badge key={locationId} variant="secondary">
-                            {getLocationName(locationId)}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
+
+              {/* Current Selection Summary */}
+              <div className="p-3 bg-muted rounded-md">
+                <div className="flex items-center gap-2 text-sm">
+                  <MapPin className="h-4 w-4 text-muted-foreground" />
+                  <span className="font-medium">Current Access:</span>
+                  <span>{getSelectedLocationNames()}</span>
+                </div>
+              </div>
             </CardContent>
           </Card>
 
-          {/* Debug Information */}
-          <Card className="border-dashed border-gray-300">
-            <CardHeader>
-              <CardTitle className="text-sm text-gray-500">Debug Information</CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-gray-500 space-y-1">
-              <div>User ID: {user?.id}</div>
-              <div>Current Role: {formData.role}</div>
-              <div>View All Locations: {formData.view_all_locations ? "Yes" : "No"}</div>
-              <div>Selected Locations: {formData.location_ids.length}</div>
-              <div>Is Active: {formData.is_active ? "Yes" : "No"}</div>
-            </CardContent>
-          </Card>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading}>
+              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Update User
+            </Button>
+          </DialogFooter>
         </form>
-
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>
-            Cancel
-          </Button>
-          <Button type="submit" onClick={handleSubmit} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            Update User
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )
