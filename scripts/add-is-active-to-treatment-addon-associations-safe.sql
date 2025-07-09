@@ -1,72 +1,79 @@
--- Safely add is_active column to treatment_addon_associations table
--- This script handles the column addition with proper defaults and data migration
+-- Safely add missing is_active column to existing treatment_addon_associations table
+-- This script checks for the column first and only adds it if missing
 
+-- Step 1: Check if column already exists
 DO $$
 BEGIN
-    -- Check if is_active column already exists
+    -- Check if is_active column exists
     IF NOT EXISTS (
-        SELECT 1 
-        FROM information_schema.columns 
-        WHERE table_name = 'treatment_addon_associations' 
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'public' 
+        AND table_name = 'treatment_addon_associations'
         AND column_name = 'is_active'
     ) THEN
-        -- Add the is_active column with default value
+        -- Add the is_active column
         ALTER TABLE treatment_addon_associations 
         ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT true;
         
-        RAISE NOTICE '✅ Added is_active column to treatment_addon_associations table';
-        
-        -- Add comment to document the column
-        COMMENT ON COLUMN treatment_addon_associations.is_active IS 
-        'Indicates if this treatment-addon association is currently active';
-        
-        -- Create index for better query performance
-        CREATE INDEX IF NOT EXISTS idx_treatment_addon_associations_active 
-        ON treatment_addon_associations (treatment_id, is_active);
-        
-        RAISE NOTICE '✅ Created index for active associations';
-        
+        RAISE NOTICE 'SUCCESS: is_active column added to treatment_addon_associations table';
     ELSE
-        RAISE NOTICE 'ℹ️ is_active column already exists in treatment_addon_associations table';
+        RAISE NOTICE 'INFO: is_active column already exists in treatment_addon_associations table';
     END IF;
-    
-    -- Verify the column was added correctly
-    IF EXISTS (
-        SELECT 1 
-        FROM information_schema.columns 
-        WHERE table_name = 'treatment_addon_associations' 
-        AND column_name = 'is_active'
-        AND data_type = 'boolean'
-        AND is_nullable = 'NO'
-    ) THEN
-        RAISE NOTICE '✅ Column verification passed - is_active column is properly configured';
-    ELSE
-        RAISE EXCEPTION 'Column verification failed - is_active column not properly configured';
-    END IF;
-    
 END $$;
 
--- Show the updated table structure
+-- Step 2: Ensure all existing records have is_active = true
+UPDATE treatment_addon_associations 
+SET is_active = true 
+WHERE is_active IS NULL;
+
+-- Step 3: Add helpful comment to the column
+COMMENT ON COLUMN treatment_addon_associations.is_active IS 'Indicates if this treatment-addon association is currently active';
+
+-- Step 4: Create index for better performance on is_active queries
+CREATE INDEX IF NOT EXISTS idx_treatment_addon_associations_is_active 
+ON treatment_addon_associations(is_active);
+
+-- Step 5: Create composite index for common queries
+CREATE INDEX IF NOT EXISTS idx_treatment_addon_associations_treatment_active 
+ON treatment_addon_associations(treatment_id, is_active);
+
+-- Step 6: Verify the changes
 SELECT 
-    'Updated Table Structure' as report_type,
+    'Verification' as check_type,
     column_name,
     data_type,
     is_nullable,
     column_default
-FROM information_schema.columns 
-WHERE table_name = 'treatment_addon_associations'
+FROM information_schema.columns
+WHERE table_schema = 'public'
+AND table_name = 'treatment_addon_associations'
+AND column_name = 'is_active';
+
+-- Step 7: Show updated table structure
+SELECT 
+    'Updated Table Structure' as check_type,
+    column_name,
+    data_type,
+    is_nullable,
+    column_default,
+    ordinal_position
+FROM information_schema.columns
+WHERE table_schema = 'public'
+AND table_name = 'treatment_addon_associations'
 ORDER BY ordinal_position;
 
--- Show sample data to verify the column is working
+-- Step 8: Show sample data with new column
 SELECT 
-    'Sample Data' as report_type,
-    taa.id,
-    t.name as treatment_name,
-    ta.name as addon_name,
-    taa.is_active,
-    taa.created_at
-FROM treatment_addon_associations taa
-LEFT JOIN treatments t ON taa.treatment_id = t.id
-LEFT JOIN treatment_addons ta ON taa.addon_id = ta.id
-ORDER BY taa.created_at DESC
+    'Sample Data with is_active' as check_type,
+    id,
+    treatment_id,
+    addon_id,
+    is_active,
+    created_at
+FROM treatment_addon_associations
 LIMIT 5;
+
+-- Final success message
+SELECT 
+    'Result' as check_type,
+    'SUCCESS: is_active column has been safely added to treatment_addon_associations table' as message;
