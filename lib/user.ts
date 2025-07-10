@@ -149,26 +149,10 @@ export async function getCurrentUserWithProfile(): Promise<{
       return { success: false, error: authError?.message || "Not authenticated" }
     }
 
+    // Get user profile without the problematic relationship
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
-      .select(`
-        *,
-        user_location_assignments (
-          id,
-          location_id,
-          assigned_at,
-          assigned_until,
-          is_active,
-          locations (
-            id,
-            name,
-            slug,
-            city,
-            state,
-            is_active
-          )
-        )
-      `)
+      .select("*")
       .eq("id", user.id)
       .single()
 
@@ -177,8 +161,43 @@ export async function getCurrentUserWithProfile(): Promise<{
       return { success: false, error: profileError.message }
     }
 
+    // Get location assignments separately
+    const { data: assignments, error: assignmentsError } = await supabase
+      .from("user_location_assignments")
+      .select(`
+        id,
+        location_id,
+        assigned_at,
+        assigned_until,
+        is_active,
+        locations (
+          id,
+          name,
+          slug,
+          city,
+          state,
+          is_active
+        )
+      `)
+      .eq("user_id", user.id)
+      .eq("is_active", true)
+
+    if (assignmentsError) {
+      console.warn("⚠️ [DEBUG] Assignments error:", assignmentsError)
+      // Continue without assignments
+    }
+
+    // Add location_ids for backward compatibility
+    const location_ids = assignments?.map((a) => a.location_id) || []
+
+    const profileWithLocations = {
+      ...profile,
+      location_ids,
+      user_location_assignments: assignments || [],
+    }
+
     console.log("✅ [DEBUG] User profile loaded successfully")
-    return { success: true, profile }
+    return { success: true, profile: profileWithLocations }
   } catch (error) {
     console.error("❌ [DEBUG] Error in getCurrentUserWithProfile:", error)
     return {
@@ -195,27 +214,10 @@ async function getUserProfileWithLocations(userId: string): Promise<UserProfile 
 
     const supabase = createClient()
 
-    // Get profile with location assignments
+    // Get profile first
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
-      .select(`
-        *,
-        user_location_assignments (
-          id,
-          location_id,
-          assigned_at,
-          assigned_until,
-          is_active,
-          locations (
-            id,
-            name,
-            slug,
-            city,
-            state,
-            is_active
-          )
-        )
-      `)
+      .select("*")
       .eq("id", userId)
       .single()
 
@@ -224,11 +226,34 @@ async function getUserProfileWithLocations(userId: string): Promise<UserProfile 
       return null
     }
 
+    // Get location assignments separately
+    const { data: assignments, error: assignmentsError } = await supabase
+      .from("user_location_assignments")
+      .select(`
+        id,
+        location_id,
+        assigned_at,
+        assigned_until,
+        is_active,
+        locations (
+          id,
+          name,
+          slug,
+          city,
+          state,
+          is_active
+        )
+      `)
+      .eq("user_id", userId)
+      .eq("is_active", true)
+
+    if (assignmentsError) {
+      console.warn("⚠️ [DEBUG] Assignments error:", assignmentsError)
+    }
+
     // Get active location assignments
     const activeAssignments =
-      profile.user_location_assignments?.filter(
-        (assignment) => assignment.is_active && assignment.locations?.is_active,
-      ) || []
+      assignments?.filter((assignment) => assignment.is_active && assignment.locations?.is_active) || []
 
     // Compute location_ids for backward compatibility
     const location_ids = activeAssignments.map((assignment) => assignment.location_id)
@@ -958,18 +983,29 @@ export async function getUsersByLocation(locationId: string, includeFormer = fal
 
     const supabase = createClient()
 
-    // Build query to get users assigned to this location or with all-location access
+    // Get user assignments for this location
+    const { data: assignments, error: assignmentsError } = await supabase
+      .from("user_location_assignments")
+      .select(`
+        user_id,
+        is_active
+      `)
+      .eq("location_id", locationId)
+
+    if (assignmentsError) {
+      console.error("❌ [DEBUG] Error fetching assignments:", assignmentsError)
+      return []
+    }
+
+    const userIds = assignments?.map((a) => a.user_id) || []
+    if (userIds.length === 0) return []
+
+    // Get user profiles
     let query = supabase
       .from("user_profiles")
-      .select(`
-        *,
-        user_location_assignments (
-          location_id,
-          is_active
-        )
-      `)
-      .or(`user_location_assignments.location_id.eq.${locationId},view_all_locations.eq.true`)
-      .order("is_active", { ascending: false }) // Active users first
+      .select("*")
+      .in("id", userIds)
+      .order("is_active", { ascending: false })
       .order("created_at", { ascending: false })
 
     // Filter by active status if not including former users
@@ -977,18 +1013,16 @@ export async function getUsersByLocation(locationId: string, includeFormer = fal
       query = query.eq("is_active", true)
     }
 
-    const { data, error } = await query
+    const { data: profiles, error: profilesError } = await query
 
-    console.log("📡 [DEBUG] getUsersByLocation response:", { count: data?.length, error })
-
-    if (error) {
-      console.error("❌ [DEBUG] Error fetching users by location:", error)
+    if (profilesError) {
+      console.error("❌ [DEBUG] Error fetching user profiles:", profilesError)
       return []
     }
 
     // Compute location_ids for each user
     const users: UserProfile[] = []
-    for (const profile of data || []) {
+    for (const profile of profiles || []) {
       const userWithLocations = await getUserProfileWithLocations(profile.id)
       if (userWithLocations) {
         users.push(userWithLocations)
@@ -1227,81 +1261,6 @@ export async function getUsers(): Promise<User[]> {
     return users || []
   } catch (error) {
     console.error("❌ Failed to fetch users:", error)
-    throw error
-  }
-}
-
-// Assign to locations if specified
-async function assignUserToLocations(userId: string, locationIds: string[]): Promise<void> {
-  console.log(`🔄 Assigning user ${userId} to ${locationIds.length} locations`)
-
-  for (const locationId of locationIds) {
-    await assignUserToLocation(userId, locationId)
-  }
-
-  console.log("✅ All location assignments completed")
-}
-
-// Handle location assignments if specified
-async function updateUserLocationAssignments(userId: string, locationIds: string[]): Promise<void> {
-  const supabase = createClient()
-
-  try {
-    console.log(`🔄 Updating location assignments for user: ${userId}`)
-
-    // Get current assignments
-    const currentAssignments = await getUserLocationAssignments(userId)
-    const currentActiveLocationIds =
-      currentAssignments.assignments?.filter((a) => a.is_active).map((a) => a.location_id) || []
-
-    // Determine which locations to add and remove
-    const locationsToAdd = locationIds.filter((id) => !currentActiveLocationIds.includes(id))
-    const locationsToRemove = currentActiveLocationIds.filter((id) => !locationIds.includes(id))
-
-    console.log(`📝 Adding ${locationsToAdd.length} locations, removing ${locationsToRemove.length} locations`)
-
-    // Add new assignments
-    for (const locationId of locationsToAdd) {
-      await assignUserToLocation(userId, locationId)
-    }
-
-    // Remove old assignments
-    for (const locationId of locationsToRemove) {
-      await removeUserFromLocation(userId, locationId)
-    }
-
-    console.log("✅ Location assignments updated")
-  } catch (error) {
-    console.error("❌ Failed to update user location assignments:", error)
-    throw error
-  }
-}
-
-// End all active location assignments
-async function endAllUserLocationAssignments(userId: string): Promise<void> {
-  const supabase = createClient()
-
-  try {
-    console.log(`🔄 Ending all location assignments for user: ${userId}`)
-
-    const { error } = await supabase
-      .from("user_location_assignments")
-      .update({
-        is_active: false,
-        assigned_until: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", userId)
-      .eq("is_active", true)
-
-    if (error) {
-      console.error("❌ Failed to end all location assignments:", error)
-      throw error
-    }
-
-    console.log("✅ All location assignments ended successfully")
-  } catch (error) {
-    console.error("❌ Failed to end all location assignments:", error)
     throw error
   }
 }

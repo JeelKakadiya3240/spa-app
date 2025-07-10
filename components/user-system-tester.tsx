@@ -1,127 +1,346 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { toast } from "sonner"
 import {
-  createUser,
-  updateUser,
-  getUsersWithLocations,
-  type CreateUserData,
-  type UpdateUserData,
-  type Location,
-} from "@/lib/user"
-import { TestTube, Play, AlertCircle, CheckCircle, XCircle, Eye, EyeOff } from "lucide-react"
+  Loader2,
+  Play,
+  CheckCircle,
+  XCircle,
+  Database,
+  Users,
+  MapPin,
+  TestTube,
+  RefreshCw,
+  Eye,
+  EyeOff,
+} from "lucide-react"
 
-interface UserSystemTesterProps {
-  locations: Location[]
+interface Location {
+  id: string
+  name: string
+  city: string
+  state: string
+  is_active: boolean
 }
 
-export function UserSystemTester({ locations }: UserSystemTesterProps) {
-  const [loading, setLoading] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
-  const [testResults, setTestResults] = useState<any[]>([])
+interface TestResult {
+  test: string
+  status: "success" | "error" | "running"
+  message: string
+  data?: any
+  timestamp: string
+}
 
-  // Create User Test Data
-  const [createData, setCreateData] = useState<CreateUserData>({
+export default function UserSystemTester() {
+  const [testData, setTestData] = useState({
     email: "test@example.com",
-    password: "testpass123",
-    first_name: "Test",
-    last_name: "User",
-    role: "office",
-    location_ids: [],
-    current_location_id: null,
-  })
-
-  // Update User Test Data
-  const [updateUserId, setUpdateUserId] = useState("")
-  const [updateData, setUpdateData] = useState<UpdateUserData>({
-    first_name: "Updated",
-    last_name: "Name",
+    full_name: "Test User",
     role: "aesthetician",
-    is_active: true,
+    location_ids: [] as string[],
+    password: "testpass123",
   })
+  const [locations, setLocations] = useState<Location[]>([])
+  const [testResults, setTestResults] = useState<TestResult[]>([])
+  const [loading, setLoading] = useState(false)
+  const [loadingLocations, setLoadingLocations] = useState(true)
+  const [createdUserId, setCreatedUserId] = useState<string | null>(null)
+  const [showPassword, setShowPassword] = useState(false)
 
-  const addTestResult = (test: string, success: boolean, data: any, error?: string) => {
-    const result = {
+  useEffect(() => {
+    fetchLocations()
+  }, [])
+
+  const fetchLocations = async () => {
+    try {
+      setLoadingLocations(true)
+      const response = await fetch("/api/locations")
+      if (response.ok) {
+        const data = await response.json()
+        setLocations(Array.isArray(data) ? data.filter((loc: Location) => loc.is_active) : [])
+      }
+    } catch (error) {
+      console.error("Error fetching locations:", error)
+    } finally {
+      setLoadingLocations(false)
+    }
+  }
+
+  const addTestResult = (test: string, status: "success" | "error" | "running", message: string, data?: any) => {
+    const result: TestResult = {
       test,
-      success,
+      status,
+      message,
       data,
-      error,
-      timestamp: new Date().toISOString(),
+      timestamp: new Date().toLocaleTimeString(),
     }
     setTestResults((prev) => [result, ...prev])
+    return result
+  }
 
-    if (success) {
-      toast.success(`${test} completed successfully`)
-    } else {
-      toast.error(`${test} failed: ${error}`)
-    }
+  const updateTestResult = (index: number, status: "success" | "error", message: string, data?: any) => {
+    setTestResults((prev) =>
+      prev.map((result, i) =>
+        i === index
+          ? {
+              ...result,
+              status,
+              message,
+              data,
+              timestamp: new Date().toLocaleTimeString(),
+            }
+          : result,
+      ),
+    )
   }
 
   const testCreateUser = async () => {
-    setLoading(true)
-    console.log("🧪 [TEST] Starting create user test...")
+    const resultIndex = testResults.length
+    addTestResult("Create User", "running", "Creating user with auth and location assignments...")
 
     try {
-      const result = await createUser(createData)
-      console.log("🧪 [TEST] Create user result:", result)
+      const response = await fetch("/api/users", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(testData),
+      })
 
-      addTestResult("Create User", result.success, result, result.error)
+      const data = await response.json()
 
-      if (result.success && result.profile) {
-        setUpdateUserId(result.profile.id)
+      if (response.ok) {
+        setCreatedUserId(data.id)
+        updateTestResult(
+          resultIndex,
+          "success",
+          `User created successfully: ${data.email} with ${data.user_location_assignments?.length || 0} location assignments`,
+          data,
+        )
+      } else {
+        updateTestResult(resultIndex, "error", `Failed to create user: ${data.error}`, data)
       }
     } catch (error) {
-      console.error("🧪 [TEST] Create user error:", error)
-      addTestResult("Create User", false, null, error instanceof Error ? error.message : "Unknown error")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const testUpdateUser = async () => {
-    if (!updateUserId) {
-      toast.error("Please create a user first or enter a user ID")
-      return
-    }
-
-    setLoading(true)
-    console.log("🧪 [TEST] Starting update user test...")
-
-    try {
-      const result = await updateUser(updateUserId, updateData)
-      console.log("🧪 [TEST] Update user result:", result)
-
-      addTestResult("Update User", result.success, result, result.error)
-    } catch (error) {
-      console.error("🧪 [TEST] Update user error:", error)
-      addTestResult("Update User", false, null, error instanceof Error ? error.message : "Unknown error")
-    } finally {
-      setLoading(false)
+      updateTestResult(resultIndex, "error", `Error creating user: ${error}`)
     }
   }
 
   const testGetUsers = async () => {
-    setLoading(true)
-    console.log("🧪 [TEST] Starting get users test...")
+    const resultIndex = testResults.length
+    addTestResult("Get Users", "running", "Fetching all users...")
 
     try {
-      const result = await getUsersWithLocations()
-      console.log("🧪 [TEST] Get users result:", result)
+      const response = await fetch("/api/users")
+      const data = await response.json()
 
-      addTestResult("Get Users", result.success, result, result.error)
+      if (response.ok) {
+        updateTestResult(resultIndex, "success", `Successfully fetched ${data.length} users`, {
+          count: data.length,
+          users: data.slice(0, 3),
+        })
+      } else {
+        updateTestResult(resultIndex, "error", `Failed to fetch users: ${data.error}`, data)
+      }
     } catch (error) {
-      console.error("🧪 [TEST] Get users error:", error)
-      addTestResult("Get Users", false, null, error instanceof Error ? error.message : "Unknown error")
+      updateTestResult(resultIndex, "error", `Error fetching users: ${error}`)
+    }
+  }
+
+  const testGetSpecificUser = async () => {
+    if (!createdUserId) {
+      addTestResult("Get Specific User", "error", "No user ID available. Create a user first.")
+      return
+    }
+
+    const resultIndex = testResults.length
+    addTestResult("Get Specific User", "running", `Fetching user ${createdUserId}...`)
+
+    try {
+      const response = await fetch(`/api/users?id=${createdUserId}`)
+      const data = await response.json()
+
+      if (response.ok) {
+        updateTestResult(
+          resultIndex,
+          "success",
+          `Successfully fetched user: ${data.email} with ${data.user_location_assignments?.length || 0} assignments`,
+          data,
+        )
+      } else {
+        updateTestResult(resultIndex, "error", `Failed to fetch user: ${data.error}`, data)
+      }
+    } catch (error) {
+      updateTestResult(resultIndex, "error", `Error fetching user: ${error}`)
+    }
+  }
+
+  const testUpdateUser = async () => {
+    if (!createdUserId) {
+      addTestResult("Update User", "error", "No user ID available. Create a user first.")
+      return
+    }
+
+    const resultIndex = testResults.length
+    addTestResult("Update User", "running", "Updating user information and location assignments...")
+
+    try {
+      // Update with different location assignments
+      const updatedData = {
+        id: createdUserId,
+        email: testData.email,
+        full_name: "Updated Test User",
+        role: "consultant",
+        location_ids: locations.slice(0, 2).map((loc) => loc.id), // Different locations
+      }
+
+      const response = await fetch("/api/users", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(updatedData),
+      })
+
+      const data = await response.json()
+
+      if (response.ok) {
+        updateTestResult(
+          resultIndex,
+          "success",
+          `User updated successfully: ${data.full_name} (${data.role}) with ${data.user_location_assignments?.length || 0} assignments`,
+          data,
+        )
+      } else {
+        updateTestResult(resultIndex, "error", `Failed to update user: ${data.error}`, data)
+      }
+    } catch (error) {
+      updateTestResult(resultIndex, "error", `Error updating user: ${error}`)
+    }
+  }
+
+  const testDeleteUser = async () => {
+    if (!createdUserId) {
+      addTestResult("Delete User", "error", "No user ID available. Create a user first.")
+      return
+    }
+
+    const resultIndex = testResults.length
+    addTestResult("Delete User", "running", "Deactivating user...")
+
+    try {
+      const response = await fetch(`/api/users?id=${createdUserId}`, {
+        method: "DELETE",
+      })
+
+      const data = await response.json()
+
+      if (response.ok) {
+        updateTestResult(resultIndex, "success", "User deactivated successfully", data)
+        setCreatedUserId(null) // Clear the user ID since it's deactivated
+      } else {
+        updateTestResult(resultIndex, "error", `Failed to deactivate user: ${data.error}`, data)
+      }
+    } catch (error) {
+      updateTestResult(resultIndex, "error", `Error deactivating user: ${error}`)
+    }
+  }
+
+  const testLocationAssignment = async () => {
+    if (!createdUserId) {
+      addTestResult("Location Assignment", "error", "No user ID available. Create a user first.")
+      return
+    }
+
+    const resultIndex = testResults.length
+    addTestResult("Location Assignment", "running", "Testing location assignment changes...")
+
+    try {
+      // First, assign to all locations
+      const allLocationIds = locations.map((loc) => loc.id)
+      const response1 = await fetch("/api/users", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          id: createdUserId,
+          email: testData.email,
+          full_name: testData.full_name,
+          role: testData.role,
+          location_ids: allLocationIds,
+        }),
+      })
+
+      if (!response1.ok) {
+        const error1 = await response1.json()
+        updateTestResult(resultIndex, "error", `Failed to assign all locations: ${error1.error}`)
+        return
+      }
+
+      // Then, remove half of the locations
+      const halfLocationIds = allLocationIds.slice(0, Math.ceil(allLocationIds.length / 2))
+      const response2 = await fetch("/api/users", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          id: createdUserId,
+          email: testData.email,
+          full_name: testData.full_name,
+          role: testData.role,
+          location_ids: halfLocationIds,
+        }),
+      })
+
+      const data2 = await response2.json()
+
+      if (response2.ok) {
+        updateTestResult(
+          resultIndex,
+          "success",
+          `Location assignment test completed. User now has ${data2.user_location_assignments?.length || 0} active assignments`,
+          data2,
+        )
+      } else {
+        updateTestResult(resultIndex, "error", `Failed to modify location assignments: ${data2.error}`)
+      }
+    } catch (error) {
+      updateTestResult(resultIndex, "error", `Error testing location assignments: ${error}`)
+    }
+  }
+
+  const runAllTests = async () => {
+    setLoading(true)
+    setTestResults([])
+    setCreatedUserId(null)
+
+    try {
+      await testCreateUser()
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
+      await testGetUsers()
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
+      await testGetSpecificUser()
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
+      await testLocationAssignment()
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
+      await testUpdateUser()
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
+      await testDeleteUser()
     } finally {
       setLoading(false)
     }
@@ -129,46 +348,63 @@ export function UserSystemTester({ locations }: UserSystemTesterProps) {
 
   const clearResults = () => {
     setTestResults([])
-    toast.success("Test results cleared")
+    setCreatedUserId(null)
+  }
+
+  const handleLocationChange = (locationId: string, checked: boolean) => {
+    if (checked) {
+      setTestData({
+        ...testData,
+        location_ids: [...testData.location_ids, locationId],
+      })
+    } else {
+      setTestData({
+        ...testData,
+        location_ids: testData.location_ids.filter((id) => id !== locationId),
+      })
+    }
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 bg-orange-100 rounded-full flex items-center justify-center">
-          <TestTube className="h-5 w-5 text-orange-600" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">User System Tester</h3>
-          <p className="text-sm text-muted-foreground">Test user creation, updates, and data fetching</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Create User Test */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Test Create User</CardTitle>
-            <CardDescription>Test user creation with various configurations</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Database className="h-5 w-5" />
+            Database User System Tester
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {/* Test Data Configuration */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-4">
               <div>
-                <Label htmlFor="create-email">Email</Label>
+                <Label htmlFor="test-email">Test Email</Label>
                 <Input
-                  id="create-email"
-                  value={createData.email}
-                  onChange={(e) => setCreateData({ ...createData, email: e.target.value })}
+                  id="test-email"
+                  value={testData.email}
+                  onChange={(e) => setTestData({ ...testData, email: e.target.value })}
+                  placeholder="test@example.com"
                 />
               </div>
               <div>
-                <Label htmlFor="create-password">Password</Label>
+                <Label htmlFor="test-name">Full Name</Label>
+                <Input
+                  id="test-name"
+                  value={testData.full_name}
+                  onChange={(e) => setTestData({ ...testData, full_name: e.target.value })}
+                  placeholder="Test User"
+                />
+              </div>
+              <div>
+                <Label htmlFor="test-password">Password</Label>
                 <div className="relative">
                   <Input
-                    id="create-password"
+                    id="test-password"
                     type={showPassword ? "text" : "password"}
-                    value={createData.password}
-                    onChange={(e) => setCreateData({ ...createData, password: e.target.value })}
+                    value={testData.password}
+                    onChange={(e) => setTestData({ ...testData, password: e.target.value })}
+                    placeholder="testpass123"
                   />
                   <Button
                     type="button"
@@ -181,311 +417,168 @@ export function UserSystemTester({ locations }: UserSystemTesterProps) {
                   </Button>
                 </div>
               </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label htmlFor="create-first-name">First Name</Label>
-                <Input
-                  id="create-first-name"
-                  value={createData.first_name}
-                  onChange={(e) => setCreateData({ ...createData, first_name: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="create-last-name">Last Name</Label>
-                <Input
-                  id="create-last-name"
-                  value={createData.last_name}
-                  onChange={(e) => setCreateData({ ...createData, last_name: e.target.value })}
-                />
+                <Label htmlFor="test-role">Role</Label>
+                <Select value={testData.role} onValueChange={(value) => setTestData({ ...testData, role: value })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="admin">Administrator</SelectItem>
+                    <SelectItem value="office">Office Staff</SelectItem>
+                    <SelectItem value="aesthetician">Aesthetician</SelectItem>
+                    <SelectItem value="consultant">Consultant</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
-            <div>
-              <Label htmlFor="create-role">Role</Label>
-              <Select
-                value={createData.role}
-                onValueChange={(value) => setCreateData({ ...createData, role: value as any })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="admin">Administrator</SelectItem>
-                  <SelectItem value="office">Office Staff</SelectItem>
-                  <SelectItem value="aesthetician">Aesthetician</SelectItem>
-                  <SelectItem value="consultant">Consultant</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="space-y-4">
+              <Label>Test Location Assignments</Label>
+              {loadingLocations ? (
+                <div className="flex items-center space-x-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span className="text-sm">Loading locations...</span>
+                </div>
+              ) : (
+                <ScrollArea className="h-40 border rounded p-3">
+                  <div className="space-y-2">
+                    {locations.length === 0 ? (
+                      <p className="text-sm text-gray-500">No locations available</p>
+                    ) : (
+                      locations.map((location) => (
+                        <div key={location.id} className="flex items-center space-x-2">
+                          <Checkbox
+                            id={`test-location-${location.id}`}
+                            checked={testData.location_ids.includes(location.id)}
+                            onCheckedChange={(checked) => handleLocationChange(location.id, checked as boolean)}
+                          />
+                          <Label htmlFor={`test-location-${location.id}`} className="text-sm">
+                            {location.name} ({location.city}, {location.state})
+                          </Label>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </ScrollArea>
+              )}
+            </div>
+          </div>
+
+          <Separator />
+
+          {/* Test Controls */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold flex items-center gap-2">
+                <TestTube className="h-5 w-5" />
+                Test Controls
+              </h3>
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={clearResults} disabled={loading}>
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  Clear Results
+                </Button>
+                <Button onClick={runAllTests} disabled={loading}>
+                  {loading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Running Tests...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-4 w-4 mr-2" />
+                      Run All Tests
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
 
-            {createData.role !== "admin" && (
-              <div>
-                <Label className="text-sm font-medium">Location Assignments</Label>
-                <div className="space-y-2 mt-2">
-                  {locations.map((location) => (
-                    <div key={location.id} className="flex items-center space-x-2">
-                      <Checkbox
-                        id={`create-location-${location.id}`}
-                        checked={createData.location_ids.includes(location.id)}
-                        onCheckedChange={(checked) => {
-                          if (checked) {
-                            setCreateData({
-                              ...createData,
-                              location_ids: [...createData.location_ids, location.id],
-                              current_location_id: createData.current_location_id || location.id,
-                            })
-                          } else {
-                            const newLocationIds = createData.location_ids.filter((id) => id !== location.id)
-                            setCreateData({
-                              ...createData,
-                              location_ids: newLocationIds,
-                              current_location_id:
-                                createData.current_location_id === location.id
-                                  ? newLocationIds[0] || null
-                                  : createData.current_location_id,
-                            })
-                          }
-                        }}
-                      />
-                      <Label htmlFor={`create-location-${location.id}`} className="text-sm">
-                        {location.name}
-                      </Label>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+              <Button variant="outline" onClick={testCreateUser} disabled={loading} size="sm">
+                <Users className="h-4 w-4 mr-2" />
+                Create User
+              </Button>
+              <Button variant="outline" onClick={testGetUsers} disabled={loading} size="sm">
+                <Database className="h-4 w-4 mr-2" />
+                Get All Users
+              </Button>
+              <Button variant="outline" onClick={testGetSpecificUser} disabled={loading || !createdUserId} size="sm">
+                <Users className="h-4 w-4 mr-2" />
+                Get User
+              </Button>
+              <Button variant="outline" onClick={testLocationAssignment} disabled={loading || !createdUserId} size="sm">
+                <MapPin className="h-4 w-4 mr-2" />
+                Test Assignments
+              </Button>
+              <Button variant="outline" onClick={testUpdateUser} disabled={loading || !createdUserId} size="sm">
+                <Users className="h-4 w-4 mr-2" />
+                Update User
+              </Button>
+              <Button variant="outline" onClick={testDeleteUser} disabled={loading || !createdUserId} size="sm">
+                <Users className="h-4 w-4 mr-2" />
+                Delete User
+              </Button>
+            </div>
+
+            {createdUserId && (
+              <Alert>
+                <CheckCircle className="h-4 w-4" />
+                <AlertDescription>
+                  Test user created with ID: <code className="bg-gray-100 px-1 rounded">{createdUserId}</code>
+                </AlertDescription>
+              </Alert>
+            )}
+          </div>
+
+          <Separator />
+
+          {/* Test Results */}
+          <div className="space-y-4">
+            <h3 className="text-lg font-semibold">Test Results</h3>
+            <ScrollArea className="h-96 border rounded p-4">
+              {testResults.length === 0 ? (
+                <p className="text-gray-500 text-center py-8">
+                  No test results yet. Run some tests to see results here.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {testResults.map((result, index) => (
+                    <div key={index} className="border rounded p-3">
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          {result.status === "success" && <CheckCircle className="h-4 w-4 text-green-500" />}
+                          {result.status === "error" && <XCircle className="h-4 w-4 text-red-500" />}
+                          {result.status === "running" && <Loader2 className="h-4 w-4 animate-spin text-blue-500" />}
+                          <span className="font-medium">{result.test}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={result.status === "success" ? "default" : "destructive"}>
+                            {result.status}
+                          </Badge>
+                          <span className="text-xs text-gray-500">{result.timestamp}</span>
+                        </div>
+                      </div>
+                      <p className="text-sm text-gray-700 mb-2">{result.message}</p>
+                      {result.data && (
+                        <details className="text-xs">
+                          <summary className="cursor-pointer text-blue-600 hover:text-blue-800">
+                            View Response Data
+                          </summary>
+                          <pre className="mt-2 bg-gray-50 p-2 rounded overflow-x-auto">
+                            {JSON.stringify(result.data, null, 2)}
+                          </pre>
+                        </details>
+                      )}
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
-
-            <Button onClick={testCreateUser} disabled={loading} className="w-full">
-              <Play className="h-4 w-4 mr-2" />
-              {loading ? "Creating..." : "Test Create User"}
-            </Button>
-          </CardContent>
-        </Card>
-
-        {/* Update User Test */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Test Update User</CardTitle>
-            <CardDescription>Test user updates and modifications</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label htmlFor="update-user-id">User ID</Label>
-              <Input
-                id="update-user-id"
-                value={updateUserId}
-                onChange={(e) => setUpdateUserId(e.target.value)}
-                placeholder="Enter user ID or create a user first"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="update-first-name">First Name</Label>
-                <Input
-                  id="update-first-name"
-                  value={updateData.first_name || ""}
-                  onChange={(e) => setUpdateData({ ...updateData, first_name: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="update-last-name">Last Name</Label>
-                <Input
-                  id="update-last-name"
-                  value={updateData.last_name || ""}
-                  onChange={(e) => setUpdateData({ ...updateData, last_name: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label htmlFor="update-role">Role</Label>
-              <Select
-                value={updateData.role || ""}
-                onValueChange={(value) => setUpdateData({ ...updateData, role: value as any })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select role" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="admin">Administrator</SelectItem>
-                  <SelectItem value="office">Office Staff</SelectItem>
-                  <SelectItem value="aesthetician">Aesthetician</SelectItem>
-                  <SelectItem value="consultant">Consultant</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="update-is-active"
-                checked={updateData.is_active}
-                onCheckedChange={(checked) => setUpdateData({ ...updateData, is_active: checked as boolean })}
-              />
-              <Label htmlFor="update-is-active">Active User</Label>
-            </div>
-
-            <Button onClick={testUpdateUser} disabled={loading || !updateUserId} className="w-full">
-              <Play className="h-4 w-4 mr-2" />
-              {loading ? "Updating..." : "Test Update User"}
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Additional Tests */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Additional Tests</CardTitle>
-          <CardDescription>Test other user system functions</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex gap-4">
-            <Button onClick={testGetUsers} disabled={loading} variant="outline">
-              <Play className="h-4 w-4 mr-2" />
-              Test Get Users
-            </Button>
-            <Button onClick={clearResults} variant="outline">
-              Clear Results
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Authentication Tests */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Authentication Tests</CardTitle>
-          <CardDescription>Test user authentication and profile retrieval</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <Label htmlFor="auth-email">Test Email</Label>
-              <Input id="auth-email" type="email" value="admin@example.com" placeholder="Enter email to test" />
-            </div>
-            <div>
-              <Label htmlFor="auth-password">Test Password</Label>
-              <Input id="auth-password" type="password" value="password123" placeholder="Enter password to test" />
-            </div>
-          </div>
-
-          <div className="flex gap-4">
-            <Button
-              onClick={async () => {
-                setLoading(true)
-                try {
-                  const { signInUser, getCurrentUserWithProfile } = await import("@/lib/user")
-
-                  // Test sign in
-                  const signInResult = await signInUser("admin@example.com", "password123")
-                  addTestResult("Sign In User", signInResult.success, signInResult, signInResult.error)
-
-                  if (signInResult.success) {
-                    // Test get current user profile
-                    const profileResult = await getCurrentUserWithProfile()
-                    addTestResult("Get Current User Profile", profileResult.success, profileResult, profileResult.error)
-                  }
-                } catch (error) {
-                  addTestResult(
-                    "Authentication Test",
-                    false,
-                    null,
-                    error instanceof Error ? error.message : "Unknown error",
-                  )
-                } finally {
-                  setLoading(false)
-                }
-              }}
-              disabled={loading}
-              variant="outline"
-            >
-              <Play className="h-4 w-4 mr-2" />
-              Test Authentication
-            </Button>
-
-            <Button
-              onClick={async () => {
-                setLoading(true)
-                try {
-                  const { getCurrentUserWithProfile } = await import("@/lib/user")
-                  const result = await getCurrentUserWithProfile()
-                  addTestResult("Get Current Profile", result.success, result, result.error)
-                } catch (error) {
-                  addTestResult(
-                    "Get Current Profile",
-                    false,
-                    null,
-                    error instanceof Error ? error.message : "Unknown error",
-                  )
-                } finally {
-                  setLoading(false)
-                }
-              }}
-              disabled={loading}
-              variant="outline"
-            >
-              <Play className="h-4 w-4 mr-2" />
-              Test Current Profile
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Test Results */}
-      {testResults.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Test Results</CardTitle>
-            <CardDescription>Results from recent tests</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ScrollArea className="h-96">
-              <div className="space-y-4">
-                {testResults.map((result, index) => (
-                  <div key={index} className="border rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        {result.success ? (
-                          <CheckCircle className="h-4 w-4 text-green-600" />
-                        ) : (
-                          <XCircle className="h-4 w-4 text-red-600" />
-                        )}
-                        <span className="font-medium">{result.test}</span>
-                        <Badge variant={result.success ? "default" : "destructive"}>
-                          {result.success ? "Success" : "Failed"}
-                        </Badge>
-                      </div>
-                      <span className="text-xs text-muted-foreground">
-                        {new Date(result.timestamp).toLocaleTimeString()}
-                      </span>
-                    </div>
-
-                    {result.error && (
-                      <Alert className="mb-2">
-                        <AlertCircle className="h-4 w-4" />
-                        <AlertDescription>{result.error}</AlertDescription>
-                      </Alert>
-                    )}
-
-                    <details className="mt-2">
-                      <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
-                        View Details
-                      </summary>
-                      <pre className="mt-2 p-2 bg-muted rounded text-xs overflow-auto max-h-32">
-                        {JSON.stringify(result.data, null, 2)}
-                      </pre>
-                    </details>
-                  </div>
-                ))}
-              </div>
+              )}
             </ScrollArea>
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

@@ -4,15 +4,36 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
-import { Users, Search, Plus, Phone, Mail, MoreHorizontal, Filter } from "lucide-react"
+import { Users, Search, Plus, Phone, Mail, MoreHorizontal, Filter, MapPin } from "lucide-react"
 import { DashboardLayout } from "@/components/dashboard-layout"
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { getCurrentUserWithProfile } from "@/lib/user"
 
 export default function ClientsPage() {
   const [searchTerm, setSearchTerm] = useState("")
   const [filterStatus, setFilterStatus] = useState("")
+  const [currentUser, setCurrentUser] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
 
-  const clients = [
+  useEffect(() => {
+    async function loadUser() {
+      try {
+        const result = await getCurrentUserWithProfile()
+        if (result.success && result.profile) {
+          setCurrentUser(result.profile)
+        }
+      } catch (error) {
+        console.error("Error loading user:", error)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadUser()
+  }, [])
+
+  // Sample clients data - in real app, this would be filtered by location from API
+  const allClients = [
     {
       id: 1,
       name: "Sarah Johnson",
@@ -22,6 +43,8 @@ export default function ClientsPage() {
       status: "active",
       treatments: 12,
       totalSpent: 2450,
+      locationId: "loc1", // Downtown location
+      locationName: "Downtown Spa",
     },
     {
       id: 2,
@@ -32,6 +55,8 @@ export default function ClientsPage() {
       status: "active",
       treatments: 8,
       totalSpent: 1680,
+      locationId: "loc2", // Uptown location
+      locationName: "Uptown Wellness",
     },
     {
       id: 3,
@@ -42,6 +67,8 @@ export default function ClientsPage() {
       status: "inactive",
       treatments: 3,
       totalSpent: 420,
+      locationId: "loc1", // Downtown location
+      locationName: "Downtown Spa",
     },
     {
       id: 4,
@@ -52,6 +79,8 @@ export default function ClientsPage() {
       status: "active",
       treatments: 15,
       totalSpent: 3200,
+      locationId: "loc3", // Westside location
+      locationName: "Westside Retreat",
     },
     {
       id: 5,
@@ -62,16 +91,38 @@ export default function ClientsPage() {
       status: "active",
       treatments: 6,
       totalSpent: 890,
+      locationId: "loc2", // Uptown location
+      locationName: "Uptown Wellness",
     },
   ]
 
-  const filteredClients = clients.filter((client) => {
-    const matchesSearch =
-      client.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      client.email.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesStatus = !filterStatus || client.status === filterStatus
-    return matchesSearch && matchesStatus
-  })
+  // Filter clients based on user's location access
+  const getFilteredClients = () => {
+    if (!currentUser) return []
+
+    let clients = allClients
+
+    // If user is not admin and doesn't have view_all_locations, filter by assigned locations
+    if (currentUser.role !== "admin" && !currentUser.view_all_locations) {
+      if (currentUser.location_ids && currentUser.location_ids.length > 0) {
+        clients = clients.filter((client) => currentUser.location_ids.includes(client.locationId))
+      } else {
+        // User has no location assignments, show no clients
+        clients = []
+      }
+    }
+
+    // Apply search and status filters
+    return clients.filter((client) => {
+      const matchesSearch =
+        client.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        client.email.toLowerCase().includes(searchTerm.toLowerCase())
+      const matchesStatus = !filterStatus || client.status === filterStatus
+      return matchesSearch && matchesStatus
+    })
+  }
+
+  const filteredClients = getFilteredClients()
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -96,14 +147,37 @@ export default function ClientsPage() {
     }
   }
 
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="flex h-64 items-center justify-center">
+          <div className="text-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto"></div>
+            <p className="mt-2 text-sm text-muted-foreground">Loading clients...</p>
+          </div>
+        </div>
+      </DashboardLayout>
+    )
+  }
+
   return (
-    <DashboardLayout currentPath="/clients">
+    <DashboardLayout>
       <div className="space-y-4 md:space-y-6">
         {/* Header */}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-xl font-bold text-gray-900 md:text-2xl lg:text-3xl">Client Management</h1>
-            <p className="text-sm text-gray-600 md:text-base">Manage your client database</p>
+            <p className="text-sm text-gray-600 md:text-base">
+              {currentUser?.role === "admin" || currentUser?.view_all_locations
+                ? "Manage your client database across all locations"
+                : "Manage clients for your assigned locations"}
+            </p>
+            {currentUser?.role !== "admin" && !currentUser?.view_all_locations && (
+              <div className="flex items-center gap-2 mt-2">
+                <MapPin className="h-4 w-4 text-gray-500" />
+                <span className="text-sm text-gray-500">Showing clients from your assigned locations only</span>
+              </div>
+            )}
           </div>
           <Button className="touch-target">
             <Plus className="h-4 w-4 mr-2" />
@@ -146,14 +220,14 @@ export default function ClientsPage() {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           <Card>
             <CardContent className="p-4 text-center">
-              <p className="text-lg font-bold text-gray-900 md:text-2xl">{clients.length}</p>
+              <p className="text-lg font-bold text-gray-900 md:text-2xl">{filteredClients.length}</p>
               <p className="text-xs text-gray-600 md:text-sm">Total Clients</p>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4 text-center">
               <p className="text-lg font-bold text-green-600 md:text-2xl">
-                {clients.filter((c) => c.status === "active").length}
+                {filteredClients.filter((c) => c.status === "active").length}
               </p>
               <p className="text-xs text-gray-600 md:text-sm">Active</p>
             </CardContent>
@@ -161,7 +235,7 @@ export default function ClientsPage() {
           <Card>
             <CardContent className="p-4 text-center">
               <p className="text-lg font-bold text-blue-600 md:text-2xl">
-                ${clients.reduce((sum, c) => sum + c.totalSpent, 0).toLocaleString()}
+                ${filteredClients.reduce((sum, c) => sum + c.totalSpent, 0).toLocaleString()}
               </p>
               <p className="text-xs text-gray-600 md:text-sm">Total Revenue</p>
             </CardContent>
@@ -169,7 +243,9 @@ export default function ClientsPage() {
           <Card>
             <CardContent className="p-4 text-center">
               <p className="text-lg font-bold text-purple-600 md:text-2xl">
-                {Math.round(clients.reduce((sum, c) => sum + c.totalSpent, 0) / clients.length)}
+                {filteredClients.length > 0
+                  ? Math.round(filteredClients.reduce((sum, c) => sum + c.totalSpent, 0) / filteredClients.length)
+                  : 0}
               </p>
               <p className="text-xs text-gray-600 md:text-sm">Avg. Value</p>
             </CardContent>
@@ -181,9 +257,13 @@ export default function ClientsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base md:text-lg">
               <Users className="h-4 w-4 md:h-5 md:w-5" />
-              All Clients ({filteredClients.length})
+              Clients ({filteredClients.length})
             </CardTitle>
-            <CardDescription className="text-sm">Complete list of your clients</CardDescription>
+            <CardDescription className="text-sm">
+              {currentUser?.role === "admin" || currentUser?.view_all_locations
+                ? "Complete list of clients across all locations"
+                : "Clients from your assigned locations"}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {/* Mobile Card Layout */}
@@ -206,6 +286,10 @@ export default function ClientsPage() {
                           {getStatusBadge(client.status)}
                         </div>
                         <p className="text-xs text-gray-600 truncate">{client.email}</p>
+                        <div className="flex items-center gap-1 mt-1">
+                          <MapPin className="h-3 w-3 text-gray-400" />
+                          <p className="text-xs text-gray-500">{client.locationName}</p>
+                        </div>
                       </div>
                     </div>
                     <Button variant="ghost" size="sm" className="shrink-0">
@@ -243,6 +327,7 @@ export default function ClientsPage() {
                     <tr className="border-b">
                       <th className="text-left p-3 font-medium text-sm">Client</th>
                       <th className="text-left p-3 font-medium text-sm">Contact</th>
+                      <th className="text-left p-3 font-medium text-sm">Location</th>
                       <th className="text-left p-3 font-medium text-sm">Treatments</th>
                       <th className="text-left p-3 font-medium text-sm">Total Spent</th>
                       <th className="text-left p-3 font-medium text-sm">Last Visit</th>
@@ -281,6 +366,12 @@ export default function ClientsPage() {
                           </div>
                         </td>
                         <td className="p-3">
+                          <div className="flex items-center space-x-1">
+                            <MapPin className="h-3 w-3 text-gray-400" />
+                            <span className="text-sm text-gray-600">{client.locationName}</span>
+                          </div>
+                        </td>
+                        <td className="p-3">
                           <p className="font-medium text-sm">{client.treatments}</p>
                         </td>
                         <td className="p-3">
@@ -306,7 +397,11 @@ export default function ClientsPage() {
               <div className="text-center py-8">
                 <Users className="h-12 w-12 text-gray-400 mx-auto mb-4" />
                 <p className="text-gray-500">No clients found</p>
-                <p className="text-sm text-gray-400 mt-2">Try adjusting your search or filters</p>
+                <p className="text-sm text-gray-400 mt-2">
+                  {currentUser?.role !== "admin" && !currentUser?.view_all_locations
+                    ? "No clients found for your assigned locations"
+                    : "Try adjusting your search or filters"}
+                </p>
               </div>
             )}
           </CardContent>

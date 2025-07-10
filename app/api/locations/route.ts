@@ -1,159 +1,161 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 
-// Create a server-side Supabase client with service role key
-function createServerClient() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
+const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+  },
+})
 
-  return createClient(supabaseUrl, supabaseServiceKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  })
+async function checkAdminAccess(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get("authorization")
+    if (!authHeader?.startsWith("Bearer ")) {
+      return { hasAccess: false, error: "No authorization token" }
+    }
+
+    const token = authHeader.substring(7)
+
+    // Verify the JWT token and get user
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser(token)
+
+    if (userError || !user) {
+      return { hasAccess: false, error: "Invalid token" }
+    }
+
+    // Get user profile to check role
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select("role")
+      .eq("id", user.id)
+      .single()
+
+    if (profileError || !profile) {
+      return { hasAccess: false, error: "User profile not found" }
+    }
+
+    if (profile.role !== "admin") {
+      return { hasAccess: false, error: "Admin access required" }
+    }
+
+    return { hasAccess: true, userId: user.id }
+  } catch (error) {
+    return { hasAccess: false, error: "Access verification failed" }
+  }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    console.log("🔍 [API] GET /api/locations called")
+    // For GET requests, we allow authenticated users (not just admins)
+    // since location data is needed for user creation forms
+    const authHeader = request.headers.get("authorization")
+    if (authHeader?.startsWith("Bearer ")) {
+      const token = authHeader.substring(7)
 
-    const supabase = createServerClient()
+      // Verify the JWT token
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser(token)
 
-    // Get all active locations
-    const { data: locations, error } = await supabase.from("locations").select("*").eq("is_active", true).order("name")
+      if (userError || !user) {
+        return NextResponse.json({ error: "Invalid token" }, { status: 401 })
+      }
+    }
+
+    const { data, error } = await supabase.from("locations").select("*")
 
     if (error) {
-      console.error("❌ [API] Error fetching locations:", error)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    console.log("✅ [API] Locations fetched successfully:", locations?.length || 0)
-    return NextResponse.json(locations || [])
-  } catch (error) {
-    console.error("❌ [API] Unexpected error in GET /api/locations:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(data)
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
 
 export async function POST(request: NextRequest) {
+  const { hasAccess, error: accessError } = await checkAdminAccess(request)
+
+  if (!hasAccess) {
+    return NextResponse.json({ error: accessError }, { status: 403 })
+  }
+
   try {
-    console.log("🔍 [API] POST /api/locations called")
-
     const body = await request.json()
-    const { name, address, city, state, zip_code, phone, email } = body
+    const { name, latitude, longitude } = body
 
-    if (!name || !city || !state) {
-      return NextResponse.json({ error: "Name, city, and state are required" }, { status: 400 })
+    if (!name || !latitude || !longitude) {
+      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
 
-    const supabase = createServerClient()
-
-    const { data: location, error } = await supabase
-      .from("locations")
-      .insert({
-        name,
-        address,
-        city,
-        state,
-        zip_code,
-        phone,
-        email,
-        is_active: true,
-      })
-      .select()
-      .single()
+    const { data, error } = await supabase.from("locations").insert([{ name, latitude, longitude }]).select()
 
     if (error) {
-      console.error("❌ [API] Location creation failed:", error)
-      return NextResponse.json({ error: `Failed to create location: ${error.message}` }, { status: 400 })
+      return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    console.log("✅ [API] Location created successfully:", location.id)
-    return NextResponse.json({
-      message: "Location created successfully",
-      location,
-    })
-  } catch (error) {
-    console.error("❌ [API] Unexpected error in POST /api/locations:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(data, { status: 201 })
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
 
 export async function PUT(request: NextRequest) {
+  const { hasAccess, error: accessError } = await checkAdminAccess(request)
+
+  if (!hasAccess) {
+    return NextResponse.json({ error: accessError }, { status: 403 })
+  }
+
   try {
-    console.log("🔍 [API] PUT /api/locations called")
-
     const body = await request.json()
-    const { id, name, address, city, state, zip_code, phone, email, is_active } = body
+    const { id, name, latitude, longitude } = body
 
-    if (!id) {
-      return NextResponse.json({ error: "Location ID is required" }, { status: 400 })
+    if (!id || !name || !latitude || !longitude) {
+      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
 
-    const supabase = createServerClient()
-
-    const updateData: any = {}
-    if (name !== undefined) updateData.name = name
-    if (address !== undefined) updateData.address = address
-    if (city !== undefined) updateData.city = city
-    if (state !== undefined) updateData.state = state
-    if (zip_code !== undefined) updateData.zip_code = zip_code
-    if (phone !== undefined) updateData.phone = phone
-    if (email !== undefined) updateData.email = email
-    if (is_active !== undefined) updateData.is_active = is_active
-
-    const { data: location, error } = await supabase.from("locations").update(updateData).eq("id", id).select().single()
+    const { data, error } = await supabase.from("locations").update({ name, latitude, longitude }).eq("id", id).select()
 
     if (error) {
-      console.error("❌ [API] Location update failed:", error)
-      return NextResponse.json({ error: `Failed to update location: ${error.message}` }, { status: 400 })
+      return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    console.log("✅ [API] Location updated successfully:", location.id)
-    return NextResponse.json({
-      message: "Location updated successfully",
-      location,
-    })
-  } catch (error) {
-    console.error("❌ [API] Unexpected error in PUT /api/locations:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(data)
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
 
 export async function DELETE(request: NextRequest) {
-  try {
-    console.log("🔍 [API] DELETE /api/locations called")
+  const { hasAccess, error: accessError } = await checkAdminAccess(request)
 
+  if (!hasAccess) {
+    return NextResponse.json({ error: accessError }, { status: 403 })
+  }
+
+  try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get("id")
 
     if (!id) {
-      return NextResponse.json({ error: "Location ID is required" }, { status: 400 })
+      return NextResponse.json({ error: "Missing location ID" }, { status: 400 })
     }
 
-    const supabase = createServerClient()
-
-    // Soft delete by setting is_active to false
-    const { data: location, error } = await supabase
-      .from("locations")
-      .update({ is_active: false })
-      .eq("id", id)
-      .select()
-      .single()
+    const { data, error } = await supabase.from("locations").delete().eq("id", id).select()
 
     if (error) {
-      console.error("❌ [API] Location deactivation failed:", error)
-      return NextResponse.json({ error: `Failed to deactivate location: ${error.message}` }, { status: 400 })
+      return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    console.log("✅ [API] Location deactivated successfully:", location.id)
-    return NextResponse.json({
-      message: "Location deactivated successfully",
-      location,
-    })
-  } catch (error) {
-    console.error("❌ [API] Unexpected error in DELETE /api/locations:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json({ message: "Location deleted successfully" })
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

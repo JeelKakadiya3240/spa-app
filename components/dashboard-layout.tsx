@@ -3,11 +3,13 @@
 import type React from "react"
 
 import { useState, useEffect } from "react"
-import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,312 +19,401 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  Calendar,
+  Home,
   Users,
   MapPin,
-  Scissors,
+  Calendar,
+  Stethoscope,
   BarChart3,
   Settings,
-  Menu,
-  User,
   LogOut,
-  Building2,
-  UserPlus,
-  Tags,
-  ClipboardList,
+  Menu,
+  Shield,
+  MessageSquare,
+  PanelLeftOpen,
+  PanelLeftClose,
 } from "lucide-react"
-import { getCurrentUserWithProfile, signOutUser } from "@/lib/user"
-import { LocationSwitcher } from "@/components/location-switcher"
+import { createClient } from "@/lib/supabase"
+import { toast } from "sonner"
+import { LocationSwitcher } from "./location-switcher"
+
+interface User {
+  id: string
+  email: string
+  full_name: string
+  role: string
+  is_active: boolean
+  view_all_locations?: boolean
+}
+
+interface Location {
+  id: string
+  name: string
+  city: string
+  state: string
+  slug: string
+  is_active: boolean
+}
 
 interface DashboardLayoutProps {
   children: React.ReactNode
 }
 
+const roleConfig = {
+  admin: {
+    label: "Administrator",
+    icon: Shield,
+    color: "text-red-600",
+    bgColor: "bg-red-50",
+  },
+  office: {
+    label: "Office Staff",
+    icon: Users,
+    color: "text-blue-600",
+    bgColor: "bg-blue-50",
+  },
+  aesthetician: {
+    label: "Aesthetician",
+    icon: Stethoscope,
+    color: "text-green-600",
+    bgColor: "bg-green-50",
+  },
+  consultant: {
+    label: "Consultant",
+    icon: MessageSquare,
+    color: "text-purple-600",
+    bgColor: "bg-purple-50",
+  },
+}
+
 export function DashboardLayout({ children }: DashboardLayoutProps) {
+  const [user, setUser] = useState<User | null>(null)
+  const [locations, setLocations] = useState<Location[]>([])
+  const [currentLocation, setCurrentLocation] = useState<Location | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const pathname = usePathname()
   const router = useRouter()
-  const [currentUser, setCurrentUser] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    async function loadUser() {
-      try {
-        const result = await getCurrentUserWithProfile()
-        if (result.success && result.profile) {
-          setCurrentUser(result.profile)
-        } else {
-          console.error("Failed to load user profile:", result.error)
-          router.push("/login")
-        }
-      } catch (error) {
-        console.error("Error loading user:", error)
-        router.push("/login")
-      } finally {
-        setLoading(false)
-      }
-    }
+    loadUserData()
+  }, [])
 
-    loadUser()
-  }, [router])
-
-  const handleSignOut = async () => {
+  const loadUserData = async () => {
     try {
-      await signOutUser()
-      router.push("/login")
+      const supabase = createClient()
+
+      const {
+        data: { user: authUser },
+        error: authError,
+      } = await supabase.auth.getUser()
+
+      if (authError || !authUser) {
+        router.push("/login")
+        return
+      }
+
+      // Get user profile
+      const { data: profile, error: profileError } = await supabase
+        .from("user_profiles")
+        .select("*")
+        .eq("id", authUser.id)
+        .single()
+
+      if (profileError || !profile) {
+        console.error("Error loading user profile:", profileError)
+        toast.error("Failed to load user profile")
+        return
+      }
+
+      setUser(profile)
+
+      // Load locations based on user permissions
+      await loadLocations(profile)
     } catch (error) {
-      console.error("Sign out error:", error)
+      console.error("Error loading user data:", error)
+      toast.error("Failed to load user data")
+    } finally {
+      setLoading(false)
     }
   }
 
-  const navigation = [
-    {
-      name: "Dashboard",
-      href: "/dashboard",
-      icon: BarChart3,
-      current: pathname === "/dashboard",
-    },
-    {
-      name: "Appointments",
-      href: "/appointments",
-      icon: Calendar,
-      current: pathname.startsWith("/appointments"),
-    },
-    {
-      name: "Clients",
-      href: "/clients",
-      icon: Users,
-      current: pathname.startsWith("/clients"),
-    },
-    {
-      name: "Treatments",
-      href: "/treatments",
-      icon: Scissors,
-      current: pathname.startsWith("/treatments"),
-    },
-    {
-      name: "Locations",
-      href: "/locations",
-      icon: MapPin,
-      current: pathname.startsWith("/locations"),
-    },
-    {
-      name: "Users",
-      href: "/users",
-      icon: UserPlus,
-      current: pathname.startsWith("/users"),
-    },
-    {
-      name: "Reports",
-      href: "/reports",
-      icon: ClipboardList,
-      current: pathname.startsWith("/reports"),
-    },
-  ]
+  const loadLocations = async (userProfile: User) => {
+    try {
+      const supabase = createClient()
 
-  // Admin-only navigation items
-  const adminNavigation = [
-    {
-      name: "Categories",
-      href: "/admin/categories",
-      icon: Tags,
-      current: pathname.startsWith("/admin/categories"),
-    },
-    {
-      name: "Settings",
-      href: "/settings",
-      icon: Settings,
-      current: pathname.startsWith("/settings"),
-    },
-  ]
+      if (userProfile.role === "admin" || userProfile.view_all_locations) {
+        // Admin or global access users see all locations
+        const { data: allLocations, error } = await supabase
+          .from("locations")
+          .select("*")
+          .eq("is_active", true)
+          .order("name")
 
-  const isAdmin = currentUser?.role === "admin"
+        if (error) throw error
+        setLocations(allLocations || [])
+        if (allLocations && allLocations.length > 0) {
+          setCurrentLocation(allLocations[0])
+        }
+      } else {
+        // Regular users see only assigned locations
+        const { data: userLocations, error } = await supabase
+          .from("user_location_assignments")
+          .select(`
+            locations!inner(*)
+          `)
+          .eq("user_id", userProfile.id)
+          .eq("is_active", true)
+          .eq("locations.is_active", true)
 
-  if (loading) {
+        if (error) throw error
+
+        const assignedLocations = (userLocations || []).map((assignment: any) => assignment.locations)
+        setLocations(assignedLocations)
+        if (assignedLocations.length > 0) {
+          setCurrentLocation(assignedLocations[0])
+        }
+      }
+    } catch (error) {
+      console.error("Error loading locations:", error)
+      toast.error("Failed to load locations")
+    }
+  }
+
+  const handleLogout = async () => {
+    try {
+      const supabase = createClient()
+      await supabase.auth.signOut()
+      router.push("/login")
+    } catch (error) {
+      console.error("Error logging out:", error)
+      toast.error("Failed to log out")
+    }
+  }
+
+  const getNavItems = () => {
+    const baseItems = [
+      { href: "/dashboard", icon: Home, label: "Dashboard" },
+      { href: "/clients", icon: Users, label: "Clients" },
+      { href: "/appointments", icon: Calendar, label: "Appointments" },
+      { href: "/treatments", icon: Stethoscope, label: "Treatments" },
+    ]
+
+    // Add admin-only items
+    if (user?.role === "admin") {
+      baseItems.push(
+        { href: "/users", icon: Users, label: "Users" },
+        { href: "/locations", icon: MapPin, label: "Locations" },
+        { href: "/reports", icon: BarChart3, label: "Reports" },
+      )
+    }
+
+    baseItems.push({ href: "/settings", icon: Settings, label: "Settings" })
+
+    return baseItems
+  }
+
+  const isActiveRoute = (href: string) => {
+    if (href === "/dashboard") {
+      return pathname === "/" || pathname === "/dashboard"
+    }
+    return pathname.startsWith(href)
+  }
+
+  const getUserInitials = (name: string) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2)
+  }
+
+  const getRoleConfig = (role: string) => {
+    return roleConfig[role as keyof typeof roleConfig] || roleConfig.office
+  }
+
+  const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => {
+    const navItems = getNavItems()
+    const config = user ? getRoleConfig(user.role) : null
+    const RoleIcon = config?.icon || Users
+
     return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent"></div>
-          <p className="mt-2 text-sm text-muted-foreground">Loading...</p>
+      <div className="flex flex-col h-full">
+        {/* Header */}
+        <div className="p-4 border-b">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
+                <span className="text-primary-foreground font-bold text-sm">JSO</span>
+              </div>
+              {(!sidebarCollapsed || isMobile) && (
+                <div>
+                  <h2 className="font-semibold text-lg">JSO Spa</h2>
+                  <p className="text-xs text-muted-foreground">Management System</p>
+                </div>
+              )}
+            </div>
+            {!isMobile && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                className="h-8 w-8 p-0"
+              >
+                {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Location Switcher */}
+        {(!sidebarCollapsed || isMobile) && locations.length > 0 && (
+          <div className="p-4 border-b">
+            <LocationSwitcher
+              locations={locations}
+              currentLocation={currentLocation}
+              onLocationChange={setCurrentLocation}
+              userRole={user?.role || "office"}
+              viewAllLocations={user?.view_all_locations}
+            />
+          </div>
+        )}
+
+        {/* Navigation */}
+        <nav className="flex-1 p-4 space-y-2">
+          {navItems.map((item) => {
+            const Icon = item.icon
+            const isActive = isActiveRoute(item.href)
+
+            if (sidebarCollapsed && !isMobile) {
+              return (
+                <TooltipProvider key={item.href}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Link href={item.href}>
+                        <Button
+                          variant={isActive ? "default" : "ghost"}
+                          size="sm"
+                          className="w-full h-10 p-0 justify-center"
+                        >
+                          <Icon className="h-4 w-4" />
+                        </Button>
+                      </Link>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">
+                      <p>{item.label}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )
+            }
+
+            return (
+              <Link key={item.href} href={item.href}>
+                <Button variant={isActive ? "default" : "ghost"} size="sm" className="w-full justify-start">
+                  <Icon className="mr-2 h-4 w-4" />
+                  {item.label}
+                </Button>
+              </Link>
+            )
+          })}
+        </nav>
+
+        {/* User Profile */}
+        <div className="p-4 border-t">
+          {user && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="w-full justify-start p-2">
+                  <div className="flex items-center space-x-3">
+                    <Avatar className="h-8 w-8">
+                      <AvatarImage src="/placeholder-user.jpg" />
+                      <AvatarFallback className="text-xs">{getUserInitials(user.full_name)}</AvatarFallback>
+                    </Avatar>
+                    {(!sidebarCollapsed || isMobile) && (
+                      <div className="flex-1 text-left">
+                        <div className="font-medium text-sm">{user.full_name}</div>
+                        <div className="flex items-center space-x-1">
+                          <RoleIcon className={`h-3 w-3 ${config?.color}`} />
+                          <span className="text-xs text-muted-foreground">{config?.label}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>
+                  <div className="flex flex-col space-y-1">
+                    <p className="text-sm font-medium">{user.full_name}</p>
+                    <p className="text-xs text-muted-foreground">{user.email}</p>
+                    <Badge variant="outline" className={`w-fit text-xs ${config?.color}`}>
+                      <RoleIcon className="mr-1 h-3 w-3" />
+                      {config?.label}
+                    </Badge>
+                  </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => router.push("/settings")}>
+                  <Settings className="mr-2 h-4 w-4" />
+                  Settings
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleLogout}>
+                  <LogOut className="mr-2 h-4 w-4" />
+                  Log out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
     )
   }
 
-  if (!currentUser) {
-    return null
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      </div>
+    )
   }
 
   return (
-    <div className="flex h-screen bg-gray-100">
+    <div className="flex h-screen bg-background">
       {/* Desktop Sidebar */}
-      <div className="hidden w-64 flex-col bg-white shadow-sm lg:flex">
-        <div className="flex h-16 items-center justify-center border-b px-4">
-          <Link href="/dashboard" className="flex items-center space-x-2">
-            <Building2 className="h-8 w-8 text-primary" />
-            <span className="text-xl font-bold">JSO Spa</span>
-          </Link>
-        </div>
-
-        <nav className="flex-1 space-y-1 px-2 py-4">
-          {navigation.map((item) => {
-            const Icon = item.icon
-            return (
-              <Link
-                key={item.name}
-                href={item.href}
-                className={`group flex items-center rounded-md px-2 py-2 text-sm font-medium ${
-                  item.current
-                    ? "bg-primary text-primary-foreground"
-                    : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                }`}
-              >
-                <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
-                {item.name}
-              </Link>
-            )
-          })}
-
-          {isAdmin && (
-            <>
-              <div className="border-t border-gray-200 pt-4 mt-4">
-                <p className="px-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">Administration</p>
-              </div>
-              {adminNavigation.map((item) => {
-                const Icon = item.icon
-                return (
-                  <Link
-                    key={item.name}
-                    href={item.href}
-                    className={`group flex items-center rounded-md px-2 py-2 text-sm font-medium ${
-                      item.current
-                        ? "bg-primary text-primary-foreground"
-                        : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                    }`}
-                  >
-                    <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
-                    {item.name}
-                  </Link>
-                )
-              })}
-            </>
-          )}
-        </nav>
+      <div
+        className={`hidden md:flex flex-col border-r bg-background transition-all duration-200 ${
+          sidebarCollapsed ? "w-16" : "w-64"
+        }`}
+      >
+        <SidebarContent />
       </div>
 
-      {/* Mobile Sidebar */}
-      <Sheet>
-        <SheetTrigger asChild>
-          <Button variant="ghost" size="icon" className="lg:hidden fixed top-4 left-4 z-50">
-            <Menu className="h-6 w-6" />
-          </Button>
-        </SheetTrigger>
-        <SheetContent side="left" className="w-64 p-0">
-          <div className="flex h-16 items-center justify-center border-b px-4">
-            <Link href="/dashboard" className="flex items-center space-x-2">
-              <Building2 className="h-8 w-8 text-primary" />
-              <span className="text-xl font-bold">JSO Spa</span>
-            </Link>
+      {/* Mobile Header */}
+      <div className="md:hidden flex items-center justify-between p-4 border-b bg-background">
+        <div className="flex items-center space-x-2">
+          <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
+            <span className="text-primary-foreground font-bold text-sm">JSO</span>
           </div>
-
-          <nav className="flex-1 space-y-1 px-2 py-4">
-            {navigation.map((item) => {
-              const Icon = item.icon
-              return (
-                <Link
-                  key={item.name}
-                  href={item.href}
-                  className={`group flex items-center rounded-md px-2 py-2 text-sm font-medium ${
-                    item.current
-                      ? "bg-primary text-primary-foreground"
-                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                  }`}
-                >
-                  <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
-                  {item.name}
-                </Link>
-              )
-            })}
-
-            {isAdmin && (
-              <>
-                <div className="border-t border-gray-200 pt-4 mt-4">
-                  <p className="px-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">Administration</p>
-                </div>
-                {adminNavigation.map((item) => {
-                  const Icon = item.icon
-                  return (
-                    <Link
-                      key={item.name}
-                      href={item.href}
-                      className={`group flex items-center rounded-md px-2 py-2 text-sm font-medium ${
-                        item.current
-                          ? "bg-primary text-primary-foreground"
-                          : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                      }`}
-                    >
-                      <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
-                      {item.name}
-                    </Link>
-                  )
-                })}
-              </>
-            )}
-          </nav>
-        </SheetContent>
-      </Sheet>
+          <h1 className="font-semibold">JSO Spa</h1>
+        </div>
+        <Sheet>
+          <SheetTrigger asChild>
+            <Button variant="ghost" size="sm">
+              <Menu className="h-5 w-5" />
+            </Button>
+          </SheetTrigger>
+          <SheetContent side="left" className="p-0 w-64">
+            <SidebarContent isMobile />
+          </SheetContent>
+        </Sheet>
+      </div>
 
       {/* Main Content */}
-      <div className="flex flex-1 flex-col overflow-hidden">
-        {/* Top Header */}
-        <header className="bg-white shadow-sm border-b">
-          <div className="flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center space-x-4">
-              <h1 className="text-2xl font-semibold text-gray-900 lg:block hidden">
-                {navigation.find((item) => item.current)?.name ||
-                  adminNavigation.find((item) => item.current)?.name ||
-                  "Dashboard"}
-              </h1>
-            </div>
-
-            <div className="flex items-center space-x-4">
-              <LocationSwitcher />
-
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="relative h-8 w-8 rounded-full">
-                    <User className="h-5 w-5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-56" align="end" forceMount>
-                  <DropdownMenuLabel className="font-normal">
-                    <div className="flex flex-col space-y-1">
-                      <p className="text-sm font-medium leading-none">{currentUser.full_name || currentUser.email}</p>
-                      <p className="text-xs leading-none text-muted-foreground">{currentUser.email}</p>
-                      <div className="flex items-center space-x-2 pt-1">
-                        <Badge variant="secondary" className="text-xs">
-                          {currentUser.role}
-                        </Badge>
-                        {!currentUser.is_active && (
-                          <Badge variant="destructive" className="text-xs">
-                            Inactive
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleSignOut}>
-                    <LogOut className="mr-2 h-4 w-4" />
-                    <span>Log out</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-        </header>
-
-        {/* Page Content */}
-        <main className="flex-1 overflow-y-auto bg-gray-50 p-4 sm:p-6 lg:p-8">{children}</main>
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <main className="flex-1 overflow-y-auto p-6">{children}</main>
       </div>
     </div>
   )
