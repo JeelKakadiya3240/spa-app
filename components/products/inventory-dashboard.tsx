@@ -16,19 +16,30 @@ import { getLocationInventory, adjustInventory } from "@/lib/products"
 interface InventoryItem {
   id: string
   product_id: string
-  product_name: string
-  product_brand: string
-  product_sku: string
-  category_name: string
-  category_color: string
   current_stock: number
   reorder_level: number
-  unit_cost: number
-  retail_price: number
-  size_volume: string
-  unit: string
-  last_restocked: string | null
-  stock_status: "in_stock" | "low_stock" | "out_of_stock"
+  unit_cost?: number
+  location_price?: number
+  last_restocked?: string | null
+  products?: {
+    id: string
+    name: string
+    sku?: string
+    brand?: string
+    base_retail_price: number
+    size_volume?: string
+    unit?: string
+    product_categories?: {
+      id: string
+      name: string
+      color: string
+    }
+  }
+  locations?: {
+    id: string
+    name: string
+    slug: string
+  }
 }
 
 interface InventoryDashboardProps {
@@ -44,6 +55,7 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
   const [categoryFilter, setCategoryFilter] = useState("all")
   const [statusFilter, setStatusFilter] = useState("all")
   const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [adjustmentDialog, setAdjustmentDialog] = useState<{
     isOpen: boolean
     item: InventoryItem | null
@@ -57,42 +69,21 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
     notes: "",
   })
 
-  // Mock data - replace with actual API call
   useEffect(() => {
     const fetchInventory = async () => {
       if (!currentLocationId) return
 
       setIsLoading(true)
+      setError(null)
+
       try {
+        console.log("Fetching inventory for location:", currentLocationId)
         const inventoryData = await getLocationInventory(currentLocationId)
-
-        // Transform the data to match our interface
-        const transformedInventory: InventoryItem[] = inventoryData.map((item: any) => ({
-          id: item.id,
-          product_id: item.product_id,
-          product_name: item.products.name,
-          product_brand: item.products.brand || "",
-          product_sku: item.products.sku || "",
-          category_name: item.products.product_categories.name,
-          category_color: item.products.product_categories.color,
-          current_stock: item.current_stock,
-          reorder_level: item.reorder_level,
-          unit_cost: item.unit_cost || 0,
-          retail_price: item.location_price || item.products.base_retail_price,
-          size_volume: item.products.size_volume || "",
-          unit: item.products.unit,
-          last_restocked: item.last_restocked,
-          stock_status:
-            item.current_stock === 0
-              ? "out_of_stock"
-              : item.current_stock <= item.reorder_level
-                ? "low_stock"
-                : "in_stock",
-        }))
-
-        setInventory(transformedInventory)
+        console.log("Inventory data received:", inventoryData.length, "items")
+        setInventory(inventoryData)
       } catch (error) {
         console.error("Error fetching inventory:", error)
+        setError(error instanceof Error ? error.message : "Failed to fetch inventory")
       } finally {
         setIsLoading(false)
       }
@@ -108,22 +99,31 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
     if (searchTerm) {
       filtered = filtered.filter(
         (item) =>
-          item.product_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          item.product_brand.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          item.product_sku.toLowerCase().includes(searchTerm.toLowerCase()),
+          item.products?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          item.products?.brand?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          item.products?.sku?.toLowerCase().includes(searchTerm.toLowerCase()),
       )
     }
 
     if (categoryFilter !== "all") {
-      filtered = filtered.filter((item) => item.category_name === categoryFilter)
+      filtered = filtered.filter((item) => item.products?.product_categories?.name === categoryFilter)
     }
 
     if (statusFilter !== "all") {
-      filtered = filtered.filter((item) => item.stock_status === statusFilter)
+      filtered = filtered.filter((item) => {
+        const stockStatus = getStockStatus(item.current_stock, item.reorder_level)
+        return stockStatus === statusFilter
+      })
     }
 
     setFilteredInventory(filtered)
   }, [inventory, searchTerm, categoryFilter, statusFilter])
+
+  const getStockStatus = (currentStock: number, reorderLevel: number) => {
+    if (currentStock === 0) return "out_of_stock"
+    if (currentStock <= reorderLevel) return "low_stock"
+    return "in_stock"
+  }
 
   const openAdjustmentDialog = (item: InventoryItem) => {
     setAdjustmentDialog({ isOpen: true, item })
@@ -162,12 +162,7 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
             ? {
                 ...item,
                 current_stock: Math.max(0, item.current_stock + adjustment),
-                stock_status:
-                  item.current_stock + adjustment === 0
-                    ? "out_of_stock"
-                    : item.current_stock + adjustment <= item.reorder_level
-                      ? "low_stock"
-                      : "in_stock",
+                last_restocked: adjustment > 0 ? new Date().toISOString() : item.last_restocked,
               }
             : item,
         ),
@@ -180,7 +175,8 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
     }
   }
 
-  const getStockStatusBadge = (status: string, currentStock: number) => {
+  const getStockStatusBadge = (currentStock: number, reorderLevel: number) => {
+    const status = getStockStatus(currentStock, reorderLevel)
     switch (status) {
       case "out_of_stock":
         return <Badge variant="destructive">Out of Stock</Badge>
@@ -207,14 +203,40 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
     }
   }
 
-  const categories = Array.from(new Set(inventory.map((item) => item.category_name)))
+  const categories = Array.from(
+    new Set(inventory.map((item) => item.products?.product_categories?.name).filter(Boolean)),
+  )
   const totalProducts = inventory.length
-  const lowStockCount = inventory.filter((item) => item.stock_status === "low_stock").length
-  const outOfStockCount = inventory.filter((item) => item.stock_status === "out_of_stock").length
-  const totalValue = inventory.reduce((sum, item) => sum + item.current_stock * item.unit_cost, 0)
+  const lowStockCount = inventory.filter(
+    (item) => getStockStatus(item.current_stock, item.reorder_level) === "low_stock",
+  ).length
+  const outOfStockCount = inventory.filter(
+    (item) => getStockStatus(item.current_stock, item.reorder_level) === "out_of_stock",
+  ).length
+  const totalValue = inventory.reduce((sum, item) => sum + item.current_stock * (item.unit_cost || 0), 0)
 
   if (isLoading) {
-    return <div>Loading inventory...</div>
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <div className="text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
+          <p className="text-muted-foreground">Loading inventory...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <div className="text-center">
+          <AlertTriangle className="h-12 w-12 text-red-500 mx-auto mb-4" />
+          <h3 className="text-lg font-semibold mb-2">Error Loading Inventory</h3>
+          <p className="text-muted-foreground mb-4">{error}</p>
+          <Button onClick={() => window.location.reload()}>Try Again</Button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -287,7 +309,7 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
               <Input
                 placeholder="Search products..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value || "")}
+                onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
@@ -297,7 +319,7 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
               <SelectContent>
                 <SelectItem value="all">All Categories</SelectItem>
                 {categories.map((category) => (
-                  <SelectItem key={category} value={category}>
+                  <SelectItem key={category} value={category!}>
                     {category}
                   </SelectItem>
                 ))}
@@ -346,21 +368,31 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
                       <div className="flex items-center space-x-3">
                         <Package className="h-8 w-8 text-muted-foreground" />
                         <div>
-                          <p className="font-medium">{item.product_name}</p>
+                          <p className="font-medium">{item.products?.name || "Unknown Product"}</p>
                           <p className="text-sm text-muted-foreground">
-                            {item.product_brand} • {item.product_sku}
+                            {item.products?.brand && `${item.products.brand} • `}
+                            {item.products?.sku || "No SKU"}
                           </p>
-                          <p className="text-xs text-muted-foreground">
-                            {item.size_volume} {item.unit}
-                          </p>
+                          {item.products?.size_volume && item.products?.unit && (
+                            <p className="text-xs text-muted-foreground">
+                              {item.products.size_volume} {item.products.unit}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center space-x-2">
-                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.category_color }} />
-                        <span>{item.category_name}</span>
-                      </div>
+                      {item.products?.product_categories ? (
+                        <div className="flex items-center space-x-2">
+                          <div
+                            className="w-3 h-3 rounded-full"
+                            style={{ backgroundColor: item.products.product_categories.color }}
+                          />
+                          <span>{item.products.product_categories.name}</span>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">No Category</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center space-x-2">
@@ -369,10 +401,12 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
                       </div>
                     </TableCell>
                     <TableCell>{item.reorder_level}</TableCell>
-                    <TableCell>${item.unit_cost.toFixed(2)}</TableCell>
-                    <TableCell>${item.retail_price.toFixed(2)}</TableCell>
-                    <TableCell>{getStockStatusBadge(item.stock_status, item.current_stock)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{item.last_restocked || "Never"}</TableCell>
+                    <TableCell>${(item.unit_cost || 0).toFixed(2)}</TableCell>
+                    <TableCell>${(item.location_price || item.products?.base_retail_price || 0).toFixed(2)}</TableCell>
+                    <TableCell>{getStockStatusBadge(item.current_stock, item.reorder_level)}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {item.last_restocked ? new Date(item.last_restocked).toLocaleDateString() : "Never"}
+                    </TableCell>
                     <TableCell className="text-right">
                       <Button size="sm" variant="outline" onClick={() => openAdjustmentDialog(item)}>
                         <Edit className="h-3 w-3 mr-1" />
@@ -387,7 +421,9 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
 
           {filteredInventory.length === 0 && (
             <div className="text-center py-8 text-muted-foreground">
-              No inventory items found matching your criteria.
+              {inventory.length === 0
+                ? "No inventory items found for this location."
+                : "No inventory items found matching your criteria."}
             </div>
           )}
         </CardContent>
@@ -397,7 +433,7 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
       <Dialog open={adjustmentDialog.isOpen} onOpenChange={(open) => !open && closeAdjustmentDialog()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Adjust Stock - {adjustmentDialog.item?.product_name}</DialogTitle>
+            <DialogTitle>Adjust Stock - {adjustmentDialog.item?.products?.name}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div>
@@ -444,7 +480,7 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
                   id="quantity"
                   type="number"
                   value={adjustmentForm.quantity}
-                  onChange={(e) => setAdjustmentForm((prev) => ({ ...prev, quantity: e.target.value || "" }))}
+                  onChange={(e) => setAdjustmentForm((prev) => ({ ...prev, quantity: e.target.value }))}
                   placeholder="0"
                   className="text-center"
                 />
@@ -472,7 +508,7 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
               <Textarea
                 id="notes"
                 value={adjustmentForm.notes}
-                onChange={(e) => setAdjustmentForm((prev) => ({ ...prev, notes: e.target.value || "" }))}
+                onChange={(e) => setAdjustmentForm((prev) => ({ ...prev, notes: e.target.value }))}
                 placeholder="Reason for adjustment..."
                 rows={3}
               />

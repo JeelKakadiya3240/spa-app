@@ -114,31 +114,44 @@ export function LocationStaffDialog({ location, onClose }: LocationStaffDialogPr
   const loadCurrentStaff = async () => {
     try {
       const supabase = createClient()
-      const { data, error } = await supabase
+
+      // First get the assignments
+      const { data: assignments, error: assignmentsError } = await supabase
         .from("user_location_assignments")
-        .select(`
-          assigned_at,
-          is_active,
-          user_profiles!inner(
-            id,
-            email,
-            full_name,
-            role,
-            is_active,
-            created_at
-          )
-        `)
+        .select("user_id, assigned_at, is_active")
         .eq("location_id", location.id)
         .eq("is_active", true)
-        .eq("user_profiles.is_active", true)
 
-      if (error) throw error
+      if (assignmentsError) throw assignmentsError
 
-      const staff = (data || []).map((assignment: any) => ({
-        ...assignment.user_profiles,
-        assigned_at: assignment.assigned_at,
-        is_assignment_active: assignment.is_active,
-      }))
+      if (!assignments || assignments.length === 0) {
+        setCurrentStaff([])
+        return
+      }
+
+      // Then get the user profiles separately
+      const userIds = assignments.map((a) => a.user_id)
+      const { data: profiles, error: profilesError } = await supabase
+        .from("user_profiles")
+        .select("id, email, full_name, role, is_active, created_at")
+        .in("id", userIds)
+        .eq("is_active", true)
+
+      if (profilesError) throw profilesError
+
+      // Combine the data
+      const staff = assignments
+        .map((assignment) => {
+          const profile = profiles?.find((p) => p.id === assignment.user_id)
+          if (!profile) return null
+
+          return {
+            ...profile,
+            assigned_at: assignment.assigned_at,
+            is_assignment_active: assignment.is_active,
+          }
+        })
+        .filter(Boolean) as StaffMember[]
 
       setCurrentStaff(staff)
     } catch (error) {
@@ -188,6 +201,7 @@ export function LocationStaffDialog({ location, onClose }: LocationStaffDialogPr
         user_id: userId,
         location_id: location.id,
         is_active: true,
+        assigned_at: new Date().toISOString(),
       })
 
       if (error) throw error
@@ -209,7 +223,10 @@ export function LocationStaffDialog({ location, onClose }: LocationStaffDialogPr
       const supabase = createClient()
       const { error } = await supabase
         .from("user_location_assignments")
-        .update({ is_active: false })
+        .update({
+          is_active: false,
+          assigned_until: new Date().toISOString(),
+        })
         .eq("user_id", userId)
         .eq("location_id", location.id)
 
@@ -231,37 +248,37 @@ export function LocationStaffDialog({ location, onClose }: LocationStaffDialogPr
 
     try {
       setCreatingUser(true)
-      const supabase = createClient()
 
-      // Create auth user
-      const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-        email: newUserEmail,
-        password: newUserPassword,
-        email_confirm: true,
+      // Use the API route to create the user
+      const response = await fetch("/api/users", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: newUserEmail,
+          full_name: newUserFullName,
+          first_name: newUserFullName.split(" ")[0] || "",
+          last_name: newUserFullName.split(" ").slice(1).join(" ") || "",
+          role: newUserRole,
+          password: newUserPassword,
+          is_active: true,
+        }),
       })
 
-      if (authError) throw authError
+      const data = await response.json()
 
-      if (!authData.user) {
-        throw new Error("Failed to create user")
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to create user")
       }
 
-      // Create user profile
-      const { error: profileError } = await supabase.from("user_profiles").insert({
-        id: authData.user.id,
-        email: newUserEmail,
-        full_name: newUserFullName,
-        role: newUserRole,
-        is_active: true,
-      })
-
-      if (profileError) throw profileError
-
       // Assign to location
+      const supabase = createClient()
       const { error: assignmentError } = await supabase.from("user_location_assignments").insert({
-        user_id: authData.user.id,
+        user_id: data.user.id,
         location_id: location.id,
         is_active: true,
+        assigned_at: new Date().toISOString(),
       })
 
       if (assignmentError) throw assignmentError
@@ -280,7 +297,7 @@ export function LocationStaffDialog({ location, onClose }: LocationStaffDialogPr
       setActiveTab("current")
     } catch (error) {
       console.error("Error creating user:", error)
-      toast.error("Failed to create user")
+      toast.error(error instanceof Error ? error.message : "Failed to create user")
     } finally {
       setCreatingUser(false)
     }

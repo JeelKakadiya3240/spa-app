@@ -12,72 +12,34 @@ import { EditLocationForm } from "@/components/edit-location-form"
 import { LocationStaffDialog } from "@/components/location-staff-dialog"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { MapPin, Building2, Users, Package, Plus, Edit, Settings } from "lucide-react"
-
-interface Location {
-  id: string
-  name: string
-  slug: string
-  address: string
-  phone: string
-  email: string
-  is_active: boolean
-  staff_count: number
-  manager_name: string
-  created_at: string
-}
+import { getAllLocationStats, type LocationWithStats } from "@/lib/locations"
 
 export default function LocationsPage() {
-  const [locations, setLocations] = useState<Location[]>([])
+  const [locations, setLocations] = useState<LocationWithStats[]>([])
   const [selectedLocationId, setSelectedLocationId] = useState("")
   const [isLoading, setIsLoading] = useState(true)
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
-  const [editingLocation, setEditingLocation] = useState<Location | null>(null)
-  const [staffDialogLocation, setStaffDialogLocation] = useState<Location | null>(null)
+  const [editingLocation, setEditingLocation] = useState<LocationWithStats | null>(null)
+  const [staffDialogLocation, setStaffDialogLocation] = useState<LocationWithStats | null>(null)
 
-  // Mock data - replace with actual API call
   useEffect(() => {
-    const mockLocations: Location[] = [
-      {
-        id: "loc-1",
-        name: "Downtown Spa",
-        slug: "downtown-spa",
-        address: "123 Main St, Downtown",
-        phone: "(555) 123-4567",
-        email: "downtown@spa.com",
-        is_active: true,
-        staff_count: 8,
-        manager_name: "Sarah Johnson",
-        created_at: "2024-01-15T10:00:00Z",
-      },
-      {
-        id: "loc-2",
-        name: "Uptown Spa",
-        slug: "uptown-spa",
-        address: "456 Oak Ave, Uptown",
-        phone: "(555) 234-5678",
-        email: "uptown@spa.com",
-        is_active: true,
-        staff_count: 6,
-        manager_name: "Mike Chen",
-        created_at: "2024-01-10T10:00:00Z",
-      },
-      {
-        id: "loc-3",
-        name: "Mall Spa",
-        slug: "mall-spa",
-        address: "789 Shopping Center, Mall",
-        phone: "(555) 345-6789",
-        email: "mall@spa.com",
-        is_active: true,
-        staff_count: 4,
-        manager_name: "Lisa Wong",
-        created_at: "2024-01-05T10:00:00Z",
-      },
-    ]
+    const fetchLocations = async () => {
+      try {
+        const result = await getAllLocationStats()
+        if (result.success && result.locations) {
+          setLocations(result.locations)
+          if (result.locations.length > 0) {
+            setSelectedLocationId(result.locations[0].id)
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching locations:", error)
+      } finally {
+        setIsLoading(false)
+      }
+    }
 
-    setLocations(mockLocations)
-    setSelectedLocationId(mockLocations[0]?.id || "")
-    setIsLoading(false)
+    fetchLocations()
   }, [])
 
   const handleLocationChange = (locationId: string) => {
@@ -86,17 +48,14 @@ export default function LocationsPage() {
 
   const handleCreateLocation = async (locationData: any) => {
     try {
-      const newLocation: Location = {
-        id: `loc-${Date.now()}`,
-        ...locationData,
-        staff_count: 0,
-        manager_name: "TBD",
-        created_at: new Date().toISOString(),
-      }
-
-      setLocations((prev) => [...prev, newLocation])
+      // TODO: Implement actual API call
+      console.log("Creating location:", locationData)
       setIsCreateDialogOpen(false)
-      console.log("Created location:", newLocation)
+      // Refresh locations after creation
+      const result = await getAllLocationStats()
+      if (result.success && result.locations) {
+        setLocations(result.locations)
+      }
     } catch (error) {
       console.error("Error creating location:", error)
     }
@@ -106,14 +65,14 @@ export default function LocationsPage() {
     if (!editingLocation) return
 
     try {
-      const updatedLocation = {
-        ...editingLocation,
-        ...locationData,
-      }
-
-      setLocations((prev) => prev.map((loc) => (loc.id === editingLocation.id ? updatedLocation : loc)))
+      // TODO: Implement actual API call
+      console.log("Updating location:", locationData)
       setEditingLocation(null)
-      console.log("Updated location:", updatedLocation)
+      // Refresh locations after update
+      const result = await getAllLocationStats()
+      if (result.success && result.locations) {
+        setLocations(result.locations)
+      }
     } catch (error) {
       console.error("Error updating location:", error)
     }
@@ -130,10 +89,17 @@ export default function LocationsPage() {
 
   const selectedLocation = locations.find((loc) => loc.id === selectedLocationId)
   const activeLocations = locations.filter((loc) => loc.is_active)
-  const totalStaff = locations.reduce((sum, loc) => sum + loc.staff_count, 0)
+  const totalStaff = locations.reduce((sum, loc) => sum + (loc.stats?.total_staff || 0), 0)
 
   if (isLoading) {
-    return <div>Loading locations...</div>
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <div className="text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
+          <p className="text-muted-foreground">Loading locations...</p>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -259,12 +225,12 @@ export default function LocationsPage() {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="text-center p-4 border rounded-lg">
-                      <p className="text-2xl font-bold">{selectedLocation.staff_count}</p>
+                      <p className="text-2xl font-bold">{selectedLocation.stats?.total_staff || 0}</p>
                       <p className="text-sm text-muted-foreground">Total Staff</p>
                     </div>
                     <div className="text-center p-4 border rounded-lg">
-                      <p className="text-lg font-medium">{selectedLocation.manager_name}</p>
-                      <p className="text-sm text-muted-foreground">Manager</p>
+                      <p className="text-2xl font-bold">{selectedLocation.stats?.active_staff || 0}</p>
+                      <p className="text-sm text-muted-foreground">Active Staff</p>
                     </div>
                     <div className="text-center p-4 border rounded-lg">
                       <Badge variant={selectedLocation.is_active ? "default" : "secondary"}>
@@ -295,18 +261,24 @@ export default function LocationsPage() {
                     <div>
                       <h4 className="font-medium mb-2">Contact Information</h4>
                       <div className="space-y-2 text-sm">
-                        <div className="flex items-center space-x-2">
-                          <MapPin className="h-4 w-4" />
-                          <span>{selectedLocation.address}</span>
-                        </div>
-                        <div className="flex items-center space-x-2">
-                          <span>📞</span>
-                          <span>{selectedLocation.phone}</span>
-                        </div>
-                        <div className="flex items-center space-x-2">
-                          <span>✉️</span>
-                          <span>{selectedLocation.email}</span>
-                        </div>
+                        {selectedLocation.address && (
+                          <div className="flex items-center space-x-2">
+                            <MapPin className="h-4 w-4" />
+                            <span>{selectedLocation.address}</span>
+                          </div>
+                        )}
+                        {selectedLocation.phone && (
+                          <div className="flex items-center space-x-2">
+                            <span>📞</span>
+                            <span>{selectedLocation.phone}</span>
+                          </div>
+                        )}
+                        {selectedLocation.email && (
+                          <div className="flex items-center space-x-2">
+                            <span>✉️</span>
+                            <span>{selectedLocation.email}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div>
@@ -346,12 +318,12 @@ export default function LocationsPage() {
                       <span className="font-medium">{selectedLocation.name}</span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>Manager</span>
-                      <span className="font-medium">{selectedLocation.manager_name}</span>
+                      <span>Staff Count</span>
+                      <Badge variant="outline">{selectedLocation.stats?.total_staff || 0} members</Badge>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>Staff Count</span>
-                      <Badge variant="outline">{selectedLocation.staff_count} members</Badge>
+                      <span>Active Treatments</span>
+                      <Badge variant="outline">{selectedLocation.stats?.active_treatments || 0} treatments</Badge>
                     </div>
                     <div className="flex items-center justify-between">
                       <span>Status</span>

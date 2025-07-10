@@ -3,17 +3,16 @@
 import { useState, useEffect } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
-import { MapPin, Building2, Users } from "lucide-react"
+import { MapPin, Building2 } from "lucide-react"
+import { getAllLocations } from "@/lib/locations"
 
 interface Location {
   id: string
   name: string
   slug: string
-  address: string
-  phone: string
+  address?: string
+  phone?: string
   is_active: boolean
-  staff_count: number
-  manager_name: string
 }
 
 interface LocationSwitcherProps {
@@ -33,49 +32,27 @@ export function LocationSwitcher({
   const [selectedLocationId, setSelectedLocationId] = useState(currentLocationId)
   const [isLoading, setIsLoading] = useState(true)
 
-  // Mock data - replace with actual API call
   useEffect(() => {
-    const mockLocations: Location[] = [
-      {
-        id: "loc-1",
-        name: "Downtown Spa",
-        slug: "downtown-spa",
-        address: "123 Main St, Downtown",
-        phone: "(555) 123-4567",
-        is_active: true,
-        staff_count: 8,
-        manager_name: "Sarah Johnson",
-      },
-      {
-        id: "loc-2",
-        name: "Uptown Spa",
-        slug: "uptown-spa",
-        address: "456 Oak Ave, Uptown",
-        phone: "(555) 234-5678",
-        is_active: true,
-        staff_count: 6,
-        manager_name: "Mike Chen",
-      },
-      {
-        id: "loc-3",
-        name: "Mall Spa",
-        slug: "mall-spa",
-        address: "789 Shopping Center, Mall",
-        phone: "(555) 345-6789",
-        is_active: true,
-        staff_count: 4,
-        manager_name: "Lisa Wong",
-      },
-    ]
+    const fetchLocations = async () => {
+      try {
+        const result = await getAllLocations()
+        if (result.success && result.locations) {
+          setLocations(result.locations)
 
-    setLocations(mockLocations)
-    setIsLoading(false)
-
-    // Set default location if none selected
-    if (!currentLocationId && mockLocations.length > 0) {
-      setSelectedLocationId(mockLocations[0].id)
-      onLocationChange?.(mockLocations[0].id)
+          // Set default location if none selected
+          if (!currentLocationId && result.locations.length > 0) {
+            setSelectedLocationId(result.locations[0].id)
+            onLocationChange?.(result.locations[0].id)
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching locations:", error)
+      } finally {
+        setIsLoading(false)
+      }
     }
+
+    fetchLocations()
   }, [currentLocationId, onLocationChange])
 
   const handleLocationChange = (locationId: string) => {
@@ -131,8 +108,6 @@ export function LocationSwitcher({
                   <span className="font-medium">{location.name}</span>
                 </div>
                 <div className="flex items-center space-x-2">
-                  <Users className="h-3 w-3" />
-                  <span className="text-xs">{location.staff_count}</span>
                   {!location.is_active && <Badge variant="secondary">Inactive</Badge>}
                 </div>
               </div>
@@ -151,22 +126,18 @@ export function LocationSwitcher({
               </Badge>
             </div>
             <div className="text-sm text-muted-foreground space-y-1">
-              <div className="flex items-center space-x-2">
-                <MapPin className="h-3 w-3" />
-                <span>{currentLocation.address}</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span>📞</span>
-                <span>{currentLocation.phone}</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Users className="h-3 w-3" />
-                <span>{currentLocation.staff_count} staff members</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span>👤</span>
-                <span>Manager: {currentLocation.manager_name}</span>
-              </div>
+              {currentLocation.address && (
+                <div className="flex items-center space-x-2">
+                  <MapPin className="h-3 w-3" />
+                  <span>{currentLocation.address}</span>
+                </div>
+              )}
+              {currentLocation.phone && (
+                <div className="flex items-center space-x-2">
+                  <span>📞</span>
+                  <span>{currentLocation.phone}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
