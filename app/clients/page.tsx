@@ -1,412 +1,522 @@
 "use client"
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useState } from "react"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
-import { Users, Search, Plus, Phone, Mail, MoreHorizontal, Filter, MapPin } from "lucide-react"
-import { DashboardLayout } from "@/components/dashboard-layout"
-import { useState, useEffect } from "react"
-import { getCurrentUserWithProfile } from "@/lib/user"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import {
+  Users,
+  Package,
+  Calendar,
+  TrendingUp,
+  User,
+  Phone,
+  Mail,
+  History,
+  CreditCard,
+  QrCode,
+  Search,
+  Download,
+  UserPlus,
+} from "lucide-react"
+import { StaffClientLookup } from "@/components/staff-client-lookup"
+import { ClientPackageDashboard } from "@/components/client-package-dashboard"
+import { PackagePurchaseFlow } from "@/components/package-purchase-flow"
+import { createClientProfile, type ClientProfile } from "@/lib/client-auth"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+
+// Mock data for demonstration
+const mockClients: ClientProfile[] = [
+  {
+    id: "1",
+    email: "sarah.johnson@email.com",
+    phone: "5551234567",
+    first_name: "Sarah",
+    last_name: "Johnson",
+    full_name: "Sarah Johnson",
+    membership_number: "JSO1234567890",
+    qr_code: "QR1234567890",
+    date_of_birth: "1990-05-15",
+    preferred_location_id: "loc1",
+    created_at: "2024-01-15T10:00:00Z",
+    updated_at: "2024-03-01T14:30:00Z",
+    last_visit: "2024-02-28T11:00:00Z",
+    total_visits: 12,
+    is_active: true,
+  },
+  {
+    id: "2",
+    email: "mike.davis@email.com",
+    phone: "5552345678",
+    first_name: "Mike",
+    last_name: "Davis",
+    full_name: "Mike Davis",
+    membership_number: "JSO2345678901",
+    qr_code: "QR2345678901",
+    preferred_location_id: "loc1",
+    created_at: "2024-02-01T09:00:00Z",
+    updated_at: "2024-03-05T16:00:00Z",
+    last_visit: "2024-03-01T15:30:00Z",
+    total_visits: 8,
+    is_active: true,
+  },
+  {
+    id: "3",
+    email: "lisa.chen@email.com",
+    phone: "5553456789",
+    first_name: "Lisa",
+    last_name: "Chen",
+    full_name: "Lisa Chen",
+    membership_number: "JSO3456789012",
+    qr_code: "QR3456789012",
+    preferred_location_id: "loc2",
+    created_at: "2024-01-10T11:00:00Z",
+    updated_at: "2024-02-20T13:00:00Z",
+    last_visit: "2024-02-18T10:00:00Z",
+    total_visits: 15,
+    is_active: true,
+  },
+]
 
 export default function ClientsPage() {
-  const [searchTerm, setSearchTerm] = useState("")
-  const [filterStatus, setFilterStatus] = useState("")
-  const [currentUser, setCurrentUser] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
+  const [clients, setClients] = useState<ClientProfile[]>(mockClients)
+  const [selectedClient, setSelectedClient] = useState<ClientProfile | null>(null)
+  const [activeTab, setActiveTab] = useState("overview")
+  const [showClientPackages, setShowClientPackages] = useState(false)
+  const [showPurchaseFlow, setShowPurchaseFlow] = useState(false)
+  const [showNewClientForm, setShowNewClientForm] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    async function loadUser() {
-      try {
-        const result = await getCurrentUserWithProfile()
-        if (result.success && result.profile) {
-          setCurrentUser(result.profile)
-        }
-      } catch (error) {
-        console.error("Error loading user:", error)
-      } finally {
-        setLoading(false)
-      }
-    }
+  // New client form state
+  const [newClientData, setNewClientData] = useState({
+    first_name: "",
+    last_name: "",
+    email: "",
+    phone: "",
+    date_of_birth: "",
+    preferred_location_id: "",
+  })
 
-    loadUser()
-  }, [])
+  const handleClientSelect = (client: ClientProfile) => {
+    setSelectedClient(client)
+    setActiveTab("profile")
+  }
 
-  // Sample clients data - in real app, this would be filtered by location from API
-  const allClients = [
-    {
-      id: 1,
-      name: "Sarah Johnson",
-      email: "sarah.johnson@email.com",
-      phone: "(555) 123-4567",
-      lastVisit: "2024-01-15",
-      status: "active",
-      treatments: 12,
-      totalSpent: 2450,
-      locationId: "loc1", // Downtown location
-      locationName: "Downtown Spa",
-    },
-    {
-      id: 2,
-      name: "Michael Brown",
-      email: "michael.brown@email.com",
-      phone: "(555) 234-5678",
-      lastVisit: "2024-01-10",
-      status: "active",
-      treatments: 8,
-      totalSpent: 1680,
-      locationId: "loc2", // Uptown location
-      locationName: "Uptown Wellness",
-    },
-    {
-      id: 3,
-      name: "Emma Davis",
-      email: "emma.davis@email.com",
-      phone: "(555) 345-6789",
-      lastVisit: "2023-12-20",
-      status: "inactive",
-      treatments: 3,
-      totalSpent: 420,
-      locationId: "loc1", // Downtown location
-      locationName: "Downtown Spa",
-    },
-    {
-      id: 4,
-      name: "James Wilson",
-      email: "james.wilson@email.com",
-      phone: "(555) 456-7890",
-      lastVisit: "2024-01-18",
-      status: "active",
-      treatments: 15,
-      totalSpent: 3200,
-      locationId: "loc3", // Westside location
-      locationName: "Westside Retreat",
-    },
-    {
-      id: 5,
-      name: "Lisa Chen",
-      email: "lisa.chen@email.com",
-      phone: "(555) 567-8901",
-      lastVisit: "2024-01-12",
-      status: "active",
-      treatments: 6,
-      totalSpent: 890,
-      locationId: "loc2", // Uptown location
-      locationName: "Uptown Wellness",
-    },
-  ]
+  const handleViewPackages = (client: ClientProfile) => {
+    setSelectedClient(client)
+    setShowClientPackages(true)
+  }
 
-  // Filter clients based on user's location access
-  const getFilteredClients = () => {
-    if (!currentUser) return []
+  const handlePurchasePackage = (client: ClientProfile) => {
+    setSelectedClient(client)
+    setShowPurchaseFlow(true)
+  }
 
-    let clients = allClients
+  const handleCreateNewClient = async () => {
+    try {
+      setLoading(true)
+      setError(null)
 
-    // If user is not admin and doesn't have view_all_locations, filter by assigned locations
-    if (currentUser.role !== "admin" && !currentUser.view_all_locations) {
-      if (currentUser.location_ids && currentUser.location_ids.length > 0) {
-        clients = clients.filter((client) => currentUser.location_ids.includes(client.locationId))
+      const result = await createClientProfile(newClientData)
+
+      if (result.success && result.client) {
+        setClients([...clients, result.client])
+        setNewClientData({
+          first_name: "",
+          last_name: "",
+          email: "",
+          phone: "",
+          date_of_birth: "",
+          preferred_location_id: "",
+        })
+        setShowNewClientForm(false)
+        setSelectedClient(result.client)
       } else {
-        // User has no location assignments, show no clients
-        clients = []
+        setError(result.error || "Failed to create client")
       }
-    }
-
-    // Apply search and status filters
-    return clients.filter((client) => {
-      const matchesSearch =
-        client.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        client.email.toLowerCase().includes(searchTerm.toLowerCase())
-      const matchesStatus = !filterStatus || client.status === filterStatus
-      return matchesSearch && matchesStatus
-    })
-  }
-
-  const filteredClients = getFilteredClients()
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "active":
-        return (
-          <Badge variant="default" className="text-xs">
-            Active
-          </Badge>
-        )
-      case "inactive":
-        return (
-          <Badge variant="secondary" className="text-xs">
-            Inactive
-          </Badge>
-        )
-      default:
-        return (
-          <Badge variant="outline" className="text-xs">
-            {status}
-          </Badge>
-        )
+    } catch (err) {
+      console.error("Error creating client:", err)
+      setError("Failed to create client")
+    } finally {
+      setLoading(false)
     }
   }
 
-  if (loading) {
-    return (
-      <DashboardLayout>
-        <div className="flex h-64 items-center justify-center">
-          <div className="text-center">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto"></div>
-            <p className="mt-2 text-sm text-muted-foreground">Loading clients...</p>
-          </div>
-        </div>
-      </DashboardLayout>
-    )
+  const getInitials = (name: string) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2)
   }
+
+  const formatPhoneNumber = (phone: string) => {
+    if (!phone) return ""
+    const cleaned = phone.replace(/\D/g, "")
+    if (cleaned.length === 10) {
+      return `(${cleaned.slice(0, 3)}) ${cleaned.slice(3, 6)}-${cleaned.slice(6)}`
+    }
+    return phone
+  }
+
+  const totalClients = clients.length
+  const activeClients = clients.filter((c) => c.is_active).length
+  const totalVisits = clients.reduce((sum, c) => sum + c.total_visits, 0)
+  const recentClients = clients.filter(
+    (c) => c.last_visit && new Date(c.last_visit) > new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+  )
 
   return (
-    <DashboardLayout>
-      <div className="space-y-4 md:space-y-6">
-        {/* Header */}
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900 md:text-2xl lg:text-3xl">Client Management</h1>
-            <p className="text-sm text-gray-600 md:text-base">
-              {currentUser?.role === "admin" || currentUser?.view_all_locations
-                ? "Manage your client database across all locations"
-                : "Manage clients for your assigned locations"}
-            </p>
-            {currentUser?.role !== "admin" && !currentUser?.view_all_locations && (
-              <div className="flex items-center gap-2 mt-2">
-                <MapPin className="h-4 w-4 text-gray-500" />
-                <span className="text-sm text-gray-500">Showing clients from your assigned locations only</span>
-              </div>
-            )}
-          </div>
-          <Button className="touch-target">
-            <Plus className="h-4 w-4 mr-2" />
-            Add New Client
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold">Clients</h1>
+          <p className="text-muted-foreground">Manage your client database and packages</p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm">
+            <Download className="h-4 w-4 mr-2" />
+            Export
+          </Button>
+          <Button onClick={() => setShowNewClientForm(true)} size="sm">
+            <UserPlus className="h-4 w-4 mr-2" />
+            New Client
           </Button>
         </div>
+      </div>
 
-        {/* Search and Filters */}
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardContent className="p-4">
-            <div className="flex flex-col gap-3 md:flex-row md:items-center">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                <Input
-                  placeholder="Search clients..."
-                  className="pl-10 touch-target"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Total Clients</p>
+                <p className="text-2xl font-bold">{totalClients}</p>
               </div>
-              <div className="flex gap-2">
-                <select
-                  className="px-3 py-2 border border-gray-300 rounded-md text-sm touch-target"
-                  value={filterStatus}
-                  onChange={(e) => setFilterStatus(e.target.value)}
-                >
-                  <option value="">All Status</option>
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </select>
-                <Button variant="outline" size="sm" className="touch-target bg-transparent">
-                  <Filter className="h-4 w-4" />
-                </Button>
-              </div>
+              <Users className="h-8 w-8 text-blue-600" />
             </div>
           </CardContent>
         </Card>
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-          <Card>
-            <CardContent className="p-4 text-center">
-              <p className="text-lg font-bold text-gray-900 md:text-2xl">{filteredClients.length}</p>
-              <p className="text-xs text-gray-600 md:text-sm">Total Clients</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4 text-center">
-              <p className="text-lg font-bold text-green-600 md:text-2xl">
-                {filteredClients.filter((c) => c.status === "active").length}
-              </p>
-              <p className="text-xs text-gray-600 md:text-sm">Active</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4 text-center">
-              <p className="text-lg font-bold text-blue-600 md:text-2xl">
-                ${filteredClients.reduce((sum, c) => sum + c.totalSpent, 0).toLocaleString()}
-              </p>
-              <p className="text-xs text-gray-600 md:text-sm">Total Revenue</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4 text-center">
-              <p className="text-lg font-bold text-purple-600 md:text-2xl">
-                {filteredClients.length > 0
-                  ? Math.round(filteredClients.reduce((sum, c) => sum + c.totalSpent, 0) / filteredClients.length)
-                  : 0}
-              </p>
-              <p className="text-xs text-gray-600 md:text-sm">Avg. Value</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Clients List */}
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base md:text-lg">
-              <Users className="h-4 w-4 md:h-5 md:w-5" />
-              Clients ({filteredClients.length})
-            </CardTitle>
-            <CardDescription className="text-sm">
-              {currentUser?.role === "admin" || currentUser?.view_all_locations
-                ? "Complete list of clients across all locations"
-                : "Clients from your assigned locations"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {/* Mobile Card Layout */}
-            <div className="space-y-3 md:hidden">
-              {filteredClients.map((client) => (
-                <div key={client.id} className="p-4 border rounded-lg touch-manipulation">
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex items-center space-x-3">
-                      <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center shrink-0">
-                        <span className="text-gray-600 font-medium text-sm">
-                          {client.name
-                            .split(" ")
-                            .map((n) => n[0])
-                            .join("")}
-                        </span>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <p className="font-medium text-sm truncate">{client.name}</p>
-                          {getStatusBadge(client.status)}
-                        </div>
-                        <p className="text-xs text-gray-600 truncate">{client.email}</p>
-                        <div className="flex items-center gap-1 mt-1">
-                          <MapPin className="h-3 w-3 text-gray-400" />
-                          <p className="text-xs text-gray-500">{client.locationName}</p>
-                        </div>
-                      </div>
-                    </div>
-                    <Button variant="ghost" size="sm" className="shrink-0">
-                      <MoreHorizontal className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 text-xs">
-                    <div>
-                      <p className="text-gray-500">Treatments</p>
-                      <p className="font-medium">{client.treatments}</p>
-                    </div>
-                    <div>
-                      <p className="text-gray-500">Total Spent</p>
-                      <p className="font-medium">${client.totalSpent.toLocaleString()}</p>
-                    </div>
-                    <div>
-                      <p className="text-gray-500">Last Visit</p>
-                      <p className="font-medium">{new Date(client.lastVisit).toLocaleDateString()}</p>
-                    </div>
-                    <div>
-                      <p className="text-gray-500">Phone</p>
-                      <p className="font-medium truncate">{client.phone}</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Desktop Table Layout */}
-            <div className="hidden md:block">
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left p-3 font-medium text-sm">Client</th>
-                      <th className="text-left p-3 font-medium text-sm">Contact</th>
-                      <th className="text-left p-3 font-medium text-sm">Location</th>
-                      <th className="text-left p-3 font-medium text-sm">Treatments</th>
-                      <th className="text-left p-3 font-medium text-sm">Total Spent</th>
-                      <th className="text-left p-3 font-medium text-sm">Last Visit</th>
-                      <th className="text-left p-3 font-medium text-sm">Status</th>
-                      <th className="text-left p-3 font-medium text-sm">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredClients.map((client) => (
-                      <tr key={client.id} className="border-b hover:bg-gray-50">
-                        <td className="p-3">
-                          <div className="flex items-center space-x-3">
-                            <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center">
-                              <span className="text-gray-600 font-medium text-xs">
-                                {client.name
-                                  .split(" ")
-                                  .map((n) => n[0])
-                                  .join("")}
-                              </span>
-                            </div>
-                            <div>
-                              <p className="font-medium text-sm">{client.name}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <div className="space-y-1">
-                            <div className="flex items-center space-x-1 text-xs text-gray-600">
-                              <Mail className="h-3 w-3" />
-                              <span className="truncate max-w-[150px]">{client.email}</span>
-                            </div>
-                            <div className="flex items-center space-x-1 text-xs text-gray-600">
-                              <Phone className="h-3 w-3" />
-                              <span>{client.phone}</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <div className="flex items-center space-x-1">
-                            <MapPin className="h-3 w-3 text-gray-400" />
-                            <span className="text-sm text-gray-600">{client.locationName}</span>
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <p className="font-medium text-sm">{client.treatments}</p>
-                        </td>
-                        <td className="p-3">
-                          <p className="font-medium text-sm">${client.totalSpent.toLocaleString()}</p>
-                        </td>
-                        <td className="p-3">
-                          <p className="text-sm">{new Date(client.lastVisit).toLocaleDateString()}</p>
-                        </td>
-                        <td className="p-3">{getStatusBadge(client.status)}</td>
-                        <td className="p-3">
-                          <Button variant="ghost" size="sm">
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Active Clients</p>
+                <p className="text-2xl font-bold">{activeClients}</p>
               </div>
+              <TrendingUp className="h-8 w-8 text-green-600" />
             </div>
+          </CardContent>
+        </Card>
 
-            {filteredClients.length === 0 && (
-              <div className="text-center py-8">
-                <Users className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                <p className="text-gray-500">No clients found</p>
-                <p className="text-sm text-gray-400 mt-2">
-                  {currentUser?.role !== "admin" && !currentUser?.view_all_locations
-                    ? "No clients found for your assigned locations"
-                    : "Try adjusting your search or filters"}
-                </p>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Total Visits</p>
+                <p className="text-2xl font-bold">{totalVisits}</p>
               </div>
-            )}
+              <Calendar className="h-8 w-8 text-purple-600" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Recent Visits</p>
+                <p className="text-2xl font-bold">{recentClients.length}</p>
+              </div>
+              <History className="h-8 w-8 text-orange-600" />
+            </div>
           </CardContent>
         </Card>
       </div>
-    </DashboardLayout>
+
+      {/* Main Content */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Client Search/Lookup */}
+        <div className="lg:col-span-1">
+          <StaffClientLookup onClientSelect={handleClientSelect} selectedClient={selectedClient} mode="both" />
+        </div>
+
+        {/* Client Details */}
+        <div className="lg:col-span-2">
+          {selectedClient ? (
+            <Tabs value={activeTab} onValueChange={setActiveTab}>
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="profile">Profile</TabsTrigger>
+                <TabsTrigger value="packages">Packages</TabsTrigger>
+                <TabsTrigger value="treatments">Treatments</TabsTrigger>
+                <TabsTrigger value="activity">Activity</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="profile" className="space-y-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <User className="h-5 w-5" />
+                      Client Profile
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex items-start gap-4">
+                      <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center">
+                        <span className="text-2xl font-medium">{getInitials(selectedClient.full_name)}</span>
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-2">
+                          <h3 className="text-xl font-semibold">{selectedClient.full_name}</h3>
+                          <Badge variant="outline">{selectedClient.membership_number}</Badge>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                          <div className="flex items-center gap-2">
+                            <Mail className="h-4 w-4 text-muted-foreground" />
+                            <span>{selectedClient.email}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Phone className="h-4 w-4 text-muted-foreground" />
+                            <span>{formatPhoneNumber(selectedClient.phone)}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <QrCode className="h-4 w-4 text-muted-foreground" />
+                            <span>{selectedClient.qr_code}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Calendar className="h-4 w-4 text-muted-foreground" />
+                            <span>{selectedClient.total_visits} total visits</span>
+                          </div>
+                          {selectedClient.last_visit && (
+                            <div className="flex items-center gap-2">
+                              <History className="h-4 w-4 text-muted-foreground" />
+                              <span>Last visit: {new Date(selectedClient.last_visit).toLocaleDateString()}</span>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <Users className="h-4 w-4 text-muted-foreground" />
+                            <span>Member since: {new Date(selectedClient.created_at).toLocaleDateString()}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Quick Actions */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Quick Actions</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-2 gap-4">
+                      <Button onClick={() => handleViewPackages(selectedClient)} className="h-20 flex-col">
+                        <Package className="h-6 w-6 mb-2" />
+                        <span>View Packages</span>
+                      </Button>
+                      <Button onClick={() => handlePurchasePackage(selectedClient)} className="h-20 flex-col">
+                        <CreditCard className="h-6 w-6 mb-2" />
+                        <span>Sell Package</span>
+                      </Button>
+                      <Button variant="outline" className="h-20 flex-col bg-transparent">
+                        <Calendar className="h-6 w-6 mb-2" />
+                        <span>Book Treatment</span>
+                      </Button>
+                      <Button variant="outline" className="h-20 flex-col bg-transparent">
+                        <History className="h-6 w-6 mb-2" />
+                        <span>View History</span>
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="packages" className="space-y-4">
+                <ClientPackageDashboard clientId={selectedClient.id} />
+              </TabsContent>
+
+              <TabsContent value="treatments" className="space-y-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Treatment History</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-center py-8">
+                      <Calendar className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                      <p className="text-muted-foreground">Treatment history will be displayed here</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="activity" className="space-y-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Client Activity</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-center py-8">
+                      <History className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                      <p className="text-muted-foreground">Activity log will be displayed here</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </Tabs>
+          ) : (
+            <Card>
+              <CardContent className="p-12 text-center">
+                <Search className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
+                <h3 className="text-lg font-semibold mb-2">Select a Client</h3>
+                <p className="text-muted-foreground">
+                  Search for a client or use direct lookup to view their profile and packages
+                </p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* Client Packages Dialog */}
+      <Dialog open={showClientPackages} onOpenChange={setShowClientPackages}>
+        <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{selectedClient?.full_name} - Packages</DialogTitle>
+          </DialogHeader>
+          {selectedClient && <ClientPackageDashboard clientId={selectedClient.id} />}
+        </DialogContent>
+      </Dialog>
+
+      {/* Package Purchase Dialog */}
+      <Dialog open={showPurchaseFlow} onOpenChange={setShowPurchaseFlow}>
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Sell Package - {selectedClient?.full_name}</DialogTitle>
+          </DialogHeader>
+          {selectedClient && (
+            <PackagePurchaseFlow
+              clientId={selectedClient.id}
+              onComplete={() => setShowPurchaseFlow(false)}
+              onCancel={() => setShowPurchaseFlow(false)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* New Client Form Dialog */}
+      <Dialog open={showNewClientForm} onOpenChange={setShowNewClientForm}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add New Client</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label htmlFor="first_name">First Name</Label>
+                <Input
+                  id="first_name"
+                  value={newClientData.first_name}
+                  onChange={(e) => setNewClientData({ ...newClientData, first_name: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="last_name">Last Name</Label>
+                <Input
+                  id="last_name"
+                  value={newClientData.last_name}
+                  onChange={(e) => setNewClientData({ ...newClientData, last_name: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
+                value={newClientData.email}
+                onChange={(e) => setNewClientData({ ...newClientData, email: e.target.value })}
+                required
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="phone">Phone</Label>
+              <Input
+                id="phone"
+                type="tel"
+                value={newClientData.phone}
+                onChange={(e) => setNewClientData({ ...newClientData, phone: e.target.value })}
+                required
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="date_of_birth">Date of Birth (Optional)</Label>
+              <Input
+                id="date_of_birth"
+                type="date"
+                value={newClientData.date_of_birth}
+                onChange={(e) => setNewClientData({ ...newClientData, date_of_birth: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="preferred_location">Preferred Location (Optional)</Label>
+              <Select
+                value={newClientData.preferred_location_id}
+                onValueChange={(value) => setNewClientData({ ...newClientData, preferred_location_id: value })}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select a location" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="loc1">Downtown Spa</SelectItem>
+                  <SelectItem value="loc2">Uptown Wellness</SelectItem>
+                  <SelectItem value="loc3">West Side Clinic</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex gap-2 pt-4">
+              <Button variant="outline" onClick={() => setShowNewClientForm(false)} className="flex-1">
+                Cancel
+              </Button>
+              <Button
+                onClick={handleCreateNewClient}
+                disabled={
+                  loading ||
+                  !newClientData.first_name ||
+                  !newClientData.last_name ||
+                  !newClientData.email ||
+                  !newClientData.phone
+                }
+                className="flex-1"
+              >
+                {loading ? "Creating..." : "Create Client"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }

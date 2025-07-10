@@ -5,12 +5,13 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
-import { Plus, Loader2, TestTube, MapPin, Activity, DollarSign, Settings, Building2 } from "lucide-react"
+import { Plus, Loader2, TestTube, MapPin, Activity, DollarSign, Settings, Building2, Package } from "lucide-react"
 import { TreatmentsTable } from "@/components/treatments-table"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { CategoryManagement } from "@/components/category-management"
 import { TreatmentSystemTester } from "@/components/treatment-system-tester"
 import { LocationSystemTester } from "@/components/location-system-tester"
+import { PackageManagement } from "@/components/package-management"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import {
   Dialog,
@@ -366,7 +367,9 @@ function TreatmentsPageContent() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">Treatments</h1>
-          <p className="text-muted-foreground">Manage treatments, pricing, and location-specific configurations</p>
+          <p className="text-muted-foreground">
+            Manage treatments, pricing, packages, and location-specific configurations
+          </p>
         </div>
       </div>
 
@@ -423,6 +426,10 @@ function TreatmentsPageContent() {
         <TabsList>
           <TabsTrigger value="treatments">Treatments</TabsTrigger>
           <TabsTrigger value="addons">Add-ons</TabsTrigger>
+          <TabsTrigger value="packages">
+            <Package className="h-4 w-4 mr-2" />
+            Packages
+          </TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
           <TabsTrigger value="locations">Location Management</TabsTrigger>
           <TabsTrigger value="test-treatments">
@@ -755,6 +762,21 @@ function TreatmentsPageContent() {
                 onDelete={handleDeleteAddon}
                 onRefresh={loadData}
               />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="packages" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Package className="h-5 w-5" />
+                Treatment Packages
+              </CardTitle>
+              <CardDescription>Create and manage treatment packages for client memberships and bundles</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PackageManagement onRefresh={loadData} />
             </CardContent>
           </Card>
         </TabsContent>
