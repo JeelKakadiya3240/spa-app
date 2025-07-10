@@ -1,446 +1,416 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Input } from "@/components/ui/input"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
-import { DashboardLayout } from "@/components/dashboard-layout"
-import { LocationStaffDialog } from "@/components/location-staff-dialog"
+import { Button } from "@/components/ui/button"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { LocationSwitcher } from "@/components/location-switcher"
+import { InventoryDashboard } from "@/components/products/inventory-dashboard"
 import { CreateLocationForm } from "@/components/create-location-form"
 import { EditLocationForm } from "@/components/edit-location-form"
-import { LocationSystemTester } from "@/components/location-system-tester"
-import { createClient } from "@/lib/supabase"
-import { toast } from "sonner"
-import {
-  Plus,
-  Search,
-  MapPin,
-  Users,
-  Stethoscope,
-  Edit,
-  Trash2,
-  AlertCircle,
-  Building2,
-  Phone,
-  Mail,
-  Clock,
-} from "lucide-react"
+import { LocationStaffDialog } from "@/components/location-staff-dialog"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { MapPin, Building2, Users, Package, Plus, Edit, Settings } from "lucide-react"
 
 interface Location {
   id: string
   name: string
-  address: string
-  city: string
-  state: string
-  zip_code: string
-  phone?: string
-  email?: string
   slug: string
+  address: string
+  phone: string
+  email: string
   is_active: boolean
+  staff_count: number
+  manager_name: string
   created_at: string
-  staff_count?: number
-  treatment_count?: number
-}
-
-interface User {
-  id: string
-  role: string
 }
 
 export default function LocationsPage() {
   const [locations, setLocations] = useState<Location[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState("")
-  const [user, setUser] = useState<User | null>(null)
-  const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [staffDialogOpen, setStaffDialogOpen] = useState(false)
-  const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
+  const [selectedLocationId, setSelectedLocationId] = useState("")
+  const [isLoading, setIsLoading] = useState(true)
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
+  const [editingLocation, setEditingLocation] = useState<Location | null>(null)
+  const [staffDialogLocation, setStaffDialogLocation] = useState<Location | null>(null)
 
+  // Mock data - replace with actual API call
   useEffect(() => {
-    checkAccess()
+    const mockLocations: Location[] = [
+      {
+        id: "loc-1",
+        name: "Downtown Spa",
+        slug: "downtown-spa",
+        address: "123 Main St, Downtown",
+        phone: "(555) 123-4567",
+        email: "downtown@spa.com",
+        is_active: true,
+        staff_count: 8,
+        manager_name: "Sarah Johnson",
+        created_at: "2024-01-15T10:00:00Z",
+      },
+      {
+        id: "loc-2",
+        name: "Uptown Spa",
+        slug: "uptown-spa",
+        address: "456 Oak Ave, Uptown",
+        phone: "(555) 234-5678",
+        email: "uptown@spa.com",
+        is_active: true,
+        staff_count: 6,
+        manager_name: "Mike Chen",
+        created_at: "2024-01-10T10:00:00Z",
+      },
+      {
+        id: "loc-3",
+        name: "Mall Spa",
+        slug: "mall-spa",
+        address: "789 Shopping Center, Mall",
+        phone: "(555) 345-6789",
+        email: "mall@spa.com",
+        is_active: true,
+        staff_count: 4,
+        manager_name: "Lisa Wong",
+        created_at: "2024-01-05T10:00:00Z",
+      },
+    ]
+
+    setLocations(mockLocations)
+    setSelectedLocationId(mockLocations[0]?.id || "")
+    setIsLoading(false)
   }, [])
 
-  const checkAccess = async () => {
-    try {
-      const supabase = createClient()
-      const {
-        data: { user: authUser },
-        error: authError,
-      } = await supabase.auth.getUser()
+  const handleLocationChange = (locationId: string) => {
+    setSelectedLocationId(locationId)
+  }
 
-      if (authError || !authUser) {
-        window.location.href = "/login"
-        return
+  const handleCreateLocation = async (locationData: any) => {
+    try {
+      const newLocation: Location = {
+        id: `loc-${Date.now()}`,
+        ...locationData,
+        staff_count: 0,
+        manager_name: "TBD",
+        created_at: new Date().toISOString(),
       }
 
-      // Get user profile to check role
-      const { data: profile, error: profileError } = await supabase
-        .from("user_profiles")
-        .select("id, role")
-        .eq("id", authUser.id)
-        .single()
-
-      if (profileError || !profile) {
-        toast.error("Failed to load user profile")
-        return
-      }
-
-      if (profile.role !== "admin") {
-        toast.error("Access denied. Admin privileges required.")
-        return
-      }
-
-      setUser(profile)
-      await fetchLocations()
+      setLocations((prev) => [...prev, newLocation])
+      setIsCreateDialogOpen(false)
+      console.log("Created location:", newLocation)
     } catch (error) {
-      console.error("Error checking access:", error)
-      toast.error("Failed to verify access")
-    } finally {
-      setLoading(false)
+      console.error("Error creating location:", error)
     }
   }
 
-  const fetchLocations = async () => {
-    try {
-      const supabase = createClient()
-
-      // Get locations
-      const { data: locationsData, error: locationsError } = await supabase
-        .from("locations")
-        .select("*")
-        .order("created_at", { ascending: false })
-
-      if (locationsError) throw locationsError
-
-      // Get staff counts for each location
-      const locationsWithCounts = await Promise.all(
-        (locationsData || []).map(async (location) => {
-          // Get staff count
-          const { count: staffCount, error: staffError } = await supabase
-            .from("user_location_assignments")
-            .select("*", { count: "exact", head: true })
-            .eq("location_id", location.id)
-            .eq("is_active", true)
-
-          // Get treatment count
-          const { count: treatmentCount, error: treatmentError } = await supabase
-            .from("location_treatments")
-            .select("*", { count: "exact", head: true })
-            .eq("location_id", location.id)
-            .eq("is_active", true)
-
-          return {
-            ...location,
-            staff_count: staffError ? 0 : staffCount || 0,
-            treatment_count: treatmentError ? 0 : treatmentCount || 0,
-          }
-        }),
-      )
-
-      setLocations(locationsWithCounts)
-    } catch (error) {
-      console.error("Error fetching locations:", error)
-      toast.error("Failed to load locations")
-    }
-  }
-
-  const handleDeleteLocation = async (location: Location) => {
-    if (!confirm(`Are you sure you want to delete ${location.name}? This action cannot be undone.`)) {
-      return
-    }
+  const handleEditLocation = async (locationData: any) => {
+    if (!editingLocation) return
 
     try {
-      const supabase = createClient()
-      const { error } = await supabase.from("locations").delete().eq("id", location.id)
+      const updatedLocation = {
+        ...editingLocation,
+        ...locationData,
+      }
 
-      if (error) throw error
-
-      toast.success("Location deleted successfully")
-      await fetchLocations()
+      setLocations((prev) => prev.map((loc) => (loc.id === editingLocation.id ? updatedLocation : loc)))
+      setEditingLocation(null)
+      console.log("Updated location:", updatedLocation)
     } catch (error) {
-      console.error("Error deleting location:", error)
-      toast.error("Failed to delete location")
+      console.error("Error updating location:", error)
     }
   }
 
-  const handleEditLocation = (location: Location) => {
-    setSelectedLocation(location)
-    setEditDialogOpen(true)
+  const handleStockAdjustment = async (inventoryId: string, adjustment: number, type: string, notes?: string) => {
+    try {
+      console.log("Stock adjustment:", { inventoryId, adjustment, type, notes })
+      // TODO: Implement actual API call
+    } catch (error) {
+      console.error("Error adjusting stock:", error)
+    }
   }
 
-  const handleManageStaff = (location: Location) => {
-    setSelectedLocation(location)
-    setStaffDialogOpen(true)
-  }
+  const selectedLocation = locations.find((loc) => loc.id === selectedLocationId)
+  const activeLocations = locations.filter((loc) => loc.is_active)
+  const totalStaff = locations.reduce((sum, loc) => sum + loc.staff_count, 0)
 
-  const filteredLocations = locations.filter(
-    (location) =>
-      location.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      location.city.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      location.state.toLowerCase().includes(searchTerm.toLowerCase()),
-  )
-
-  if (loading) {
-    return (
-      <DashboardLayout>
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-8 w-48" />
-            <Skeleton className="h-10 w-32" />
-          </div>
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {[...Array(6)].map((_, i) => (
-              <Card key={i}>
-                <CardHeader>
-                  <Skeleton className="h-6 w-3/4" />
-                  <Skeleton className="h-4 w-1/2" />
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="h-4 w-2/3" />
-                    <div className="flex space-x-2">
-                      <Skeleton className="h-6 w-16" />
-                      <Skeleton className="h-6 w-16" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </DashboardLayout>
-    )
-  }
-
-  if (!user || user.role !== "admin") {
-    return (
-      <DashboardLayout>
-        <Alert>
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>Access denied. Admin privileges required to manage locations.</AlertDescription>
-        </Alert>
-      </DashboardLayout>
-    )
+  if (isLoading) {
+    return <div>Loading locations...</div>
   }
 
   return (
-    <DashboardLayout>
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold">Locations</h1>
-            <p className="text-muted-foreground">Manage spa locations and their settings</p>
-          </div>
-          <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-            <DialogTrigger asChild>
-              <Button>
-                <Plus className="mr-2 h-4 w-4" />
-                Add Location
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>Create New Location</DialogTitle>
-              </DialogHeader>
-              <CreateLocationForm
-                onSuccess={() => {
-                  setCreateDialogOpen(false)
-                  fetchLocations()
-                }}
-                onCancel={() => setCreateDialogOpen(false)}
-              />
-            </DialogContent>
-          </Dialog>
+    <div className="container mx-auto p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">Location Management</h1>
+          <p className="text-muted-foreground">Manage your spa locations and their inventory</p>
         </div>
+        <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+          <DialogTrigger asChild>
+            <Button>
+              <Plus className="h-4 w-4 mr-2" />
+              Add Location
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Create New Location</DialogTitle>
+            </DialogHeader>
+            <CreateLocationForm onSubmit={handleCreateLocation} />
+          </DialogContent>
+        </Dialog>
+      </div>
 
-        {/* Search */}
-        <div className="flex items-center space-x-2">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Search locations..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9"
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center space-x-2">
+              <Building2 className="h-4 w-4 text-blue-500" />
+              <div>
+                <p className="text-sm font-medium">Total Locations</p>
+                <p className="text-2xl font-bold">{locations.length}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center space-x-2">
+              <MapPin className="h-4 w-4 text-green-500" />
+              <div>
+                <p className="text-sm font-medium">Active Locations</p>
+                <p className="text-2xl font-bold text-green-600">{activeLocations.length}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center space-x-2">
+              <Users className="h-4 w-4 text-purple-500" />
+              <div>
+                <p className="text-sm font-medium">Total Staff</p>
+                <p className="text-2xl font-bold text-purple-600">{totalStaff}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center space-x-2">
+              <Package className="h-4 w-4 text-orange-500" />
+              <div>
+                <p className="text-sm font-medium">Avg Staff/Location</p>
+                <p className="text-2xl font-bold text-orange-600">
+                  {locations.length > 0 ? Math.round(totalStaff / locations.length) : 0}
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Location Selector */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Select Location</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <LocationSwitcher
+            currentLocationId={selectedLocationId}
+            onLocationChange={handleLocationChange}
+            showDetails={true}
+          />
+        </CardContent>
+      </Card>
+
+      {/* Location Management Tabs */}
+      {selectedLocation && (
+        <Tabs defaultValue="inventory" className="space-y-6">
+          <TabsList className="grid w-full grid-cols-4">
+            <TabsTrigger value="inventory">Inventory</TabsTrigger>
+            <TabsTrigger value="staff">Staff</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="inventory">
+            <InventoryDashboard
+              currentLocationId={selectedLocationId}
+              locationName={selectedLocation.name}
+              onStockAdjustment={handleStockAdjustment}
             />
-          </div>
-        </div>
+          </TabsContent>
 
-        {/* Locations Grid */}
-        {filteredLocations.length === 0 ? (
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center py-12">
-              <Building2 className="h-12 w-12 text-muted-foreground mb-4" />
-              <h3 className="text-lg font-semibold mb-2">No locations found</h3>
-              <p className="text-muted-foreground text-center mb-4">
-                {searchTerm
-                  ? "No locations match your search criteria."
-                  : "Get started by creating your first location."}
-              </p>
-              {!searchTerm && (
-                <Button onClick={() => setCreateDialogOpen(true)}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add Location
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {filteredLocations.map((location) => (
-              <Card key={location.id} className="hover:shadow-md transition-shadow">
-                <CardHeader>
-                  <div className="flex items-start justify-between">
-                    <div className="space-y-1">
-                      <CardTitle className="flex items-center space-x-2">
-                        <span>{location.name}</span>
-                        <Badge variant={location.is_active ? "default" : "secondary"}>
-                          {location.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </CardTitle>
-                      <CardDescription className="flex items-center space-x-1">
-                        <MapPin className="h-3 w-3" />
-                        <span>
-                          {location.city}, {location.state}
-                        </span>
-                      </CardDescription>
+          <TabsContent value="staff">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                  <span>Staff Management - {selectedLocation.name}</span>
+                  <Button onClick={() => setStaffDialogLocation(selectedLocation)}>
+                    <Users className="h-4 w-4 mr-2" />
+                    Manage Staff
+                  </Button>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="text-center p-4 border rounded-lg">
+                      <p className="text-2xl font-bold">{selectedLocation.staff_count}</p>
+                      <p className="text-sm text-muted-foreground">Total Staff</p>
+                    </div>
+                    <div className="text-center p-4 border rounded-lg">
+                      <p className="text-lg font-medium">{selectedLocation.manager_name}</p>
+                      <p className="text-sm text-muted-foreground">Manager</p>
+                    </div>
+                    <div className="text-center p-4 border rounded-lg">
+                      <Badge variant={selectedLocation.is_active ? "default" : "secondary"}>
+                        {selectedLocation.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                      <p className="text-sm text-muted-foreground">Status</p>
                     </div>
                   </div>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="settings">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                  <span>Location Settings - {selectedLocation.name}</span>
+                  <Button onClick={() => setEditingLocation(selectedLocation)}>
+                    <Edit className="h-4 w-4 mr-2" />
+                    Edit Location
+                  </Button>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <h4 className="font-medium mb-2">Contact Information</h4>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex items-center space-x-2">
+                          <MapPin className="h-4 w-4" />
+                          <span>{selectedLocation.address}</span>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <span>📞</span>
+                          <span>{selectedLocation.phone}</span>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <span>✉️</span>
+                          <span>{selectedLocation.email}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <h4 className="font-medium mb-2">Location Details</h4>
+                      <div className="space-y-2 text-sm">
+                        <div>
+                          <span className="font-medium">Slug:</span> {selectedLocation.slug}
+                        </div>
+                        <div>
+                          <span className="font-medium">Created:</span>{" "}
+                          {new Date(selectedLocation.created_at).toLocaleDateString()}
+                        </div>
+                        <div>
+                          <span className="font-medium">Status:</span>{" "}
+                          <Badge variant={selectedLocation.is_active ? "default" : "secondary"}>
+                            {selectedLocation.is_active ? "Active" : "Inactive"}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="overview">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Location Overview</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-3">
-                    {/* Address */}
-                    <div className="text-sm text-muted-foreground">
-                      <div>{location.address}</div>
-                      <div>
-                        {location.city}, {location.state} {location.zip_code}
-                      </div>
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span>Location Name</span>
+                      <span className="font-medium">{selectedLocation.name}</span>
                     </div>
-
-                    {/* Contact Info */}
-                    {(location.phone || location.email) && (
-                      <div className="space-y-1">
-                        {location.phone && (
-                          <div className="flex items-center space-x-2 text-sm">
-                            <Phone className="h-3 w-3 text-muted-foreground" />
-                            <span>{location.phone}</span>
-                          </div>
-                        )}
-                        {location.email && (
-                          <div className="flex items-center space-x-2 text-sm">
-                            <Mail className="h-3 w-3 text-muted-foreground" />
-                            <span>{location.email}</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Stats */}
-                    <div className="flex items-center space-x-4 text-sm">
-                      <div className="flex items-center space-x-1">
-                        <Users className="h-3 w-3 text-muted-foreground" />
-                        <span>{location.staff_count || 0} staff</span>
-                      </div>
-                      <div className="flex items-center space-x-1">
-                        <Stethoscope className="h-3 w-3 text-muted-foreground" />
-                        <span>{location.treatment_count || 0} treatments</span>
-                      </div>
+                    <div className="flex items-center justify-between">
+                      <span>Manager</span>
+                      <span className="font-medium">{selectedLocation.manager_name}</span>
                     </div>
-
-                    {/* Created Date */}
-                    <div className="flex items-center space-x-1 text-xs text-muted-foreground">
-                      <Clock className="h-3 w-3" />
-                      <span>Created {new Date(location.created_at).toLocaleDateString()}</span>
+                    <div className="flex items-center justify-between">
+                      <span>Staff Count</span>
+                      <Badge variant="outline">{selectedLocation.staff_count} members</Badge>
                     </div>
-
-                    {/* Actions */}
-                    <div className="flex items-center space-x-2 pt-2">
-                      <Button variant="outline" size="sm" onClick={() => handleManageStaff(location)}>
-                        <Users className="mr-1 h-3 w-3" />
-                        Staff
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => handleEditLocation(location)}>
-                        <Edit className="mr-1 h-3 w-3" />
-                        Edit
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleDeleteLocation(location)}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
+                    <div className="flex items-center justify-between">
+                      <span>Status</span>
+                      <Badge variant={selectedLocation.is_active ? "default" : "secondary"}>
+                        {selectedLocation.is_active ? "Active" : "Inactive"}
+                      </Badge>
                     </div>
                   </div>
                 </CardContent>
               </Card>
-            ))}
-          </div>
-        )}
 
-        {/* Edit Location Dialog */}
-        <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Edit Location</DialogTitle>
-            </DialogHeader>
-            {selectedLocation && (
-              <EditLocationForm
-                location={selectedLocation}
-                onSuccess={() => {
-                  setEditDialogOpen(false)
-                  setSelectedLocation(null)
-                  fetchLocations()
-                }}
-                onCancel={() => {
-                  setEditDialogOpen(false)
-                  setSelectedLocation(null)
-                }}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Quick Actions</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    <Button className="w-full" onClick={() => setStaffDialogLocation(selectedLocation)}>
+                      <Users className="h-4 w-4 mr-2" />
+                      Manage Staff
+                    </Button>
+                    <Button
+                      className="w-full bg-transparent"
+                      variant="outline"
+                      onClick={() => setEditingLocation(selectedLocation)}
+                    >
+                      <Settings className="h-4 w-4 mr-2" />
+                      Edit Settings
+                    </Button>
+                    <Button className="w-full bg-transparent" variant="outline">
+                      <Package className="h-4 w-4 mr-2" />
+                      View Inventory
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+        </Tabs>
+      )}
 
-        {/* Staff Management Dialog */}
-        <Dialog open={staffDialogOpen} onOpenChange={setStaffDialogOpen}>
-          <DialogContent className="max-w-4xl max-h-[80vh]">
-            <DialogHeader>
-              <DialogTitle>Manage Staff - {selectedLocation?.name}</DialogTitle>
-            </DialogHeader>
-            {selectedLocation && (
-              <LocationStaffDialog
-                location={selectedLocation}
-                onClose={() => {
-                  setStaffDialogOpen(false)
-                  setSelectedLocation(null)
-                  fetchLocations()
-                }}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
+      {/* Edit Location Dialog */}
+      <Dialog open={!!editingLocation} onOpenChange={(open) => !open && setEditingLocation(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Edit Location</DialogTitle>
+          </DialogHeader>
+          {editingLocation && <EditLocationForm location={editingLocation} onSubmit={handleEditLocation} />}
+        </DialogContent>
+      </Dialog>
 
-        {/* System Tester (Development Only) */}
-        {process.env.NODE_ENV === "development" && (
-          <Card>
-            <CardHeader>
-              <CardTitle>System Tester</CardTitle>
-              <CardDescription>Development tools for testing location functionality</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <LocationSystemTester />
-            </CardContent>
-          </Card>
-        )}
-      </div>
-    </DashboardLayout>
+      {/* Staff Management Dialog */}
+      {staffDialogLocation && (
+        <LocationStaffDialog
+          location={staffDialogLocation}
+          isOpen={!!staffDialogLocation}
+          onClose={() => setStaffDialogLocation(null)}
+        />
+      )}
+    </div>
   )
 }

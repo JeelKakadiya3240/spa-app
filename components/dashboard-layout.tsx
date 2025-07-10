@@ -4,9 +4,11 @@ import type React from "react"
 
 import { useState, useEffect } from "react"
 import { useRouter, usePathname } from "next/navigation"
-import { createClient } from "@/lib/supabase"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
+import { Separator } from "@/components/ui/separator"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,41 +17,50 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import { Badge } from "@/components/ui/badge"
 import {
-  LayoutDashboard,
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+} from "@/components/ui/sidebar"
+import {
+  Home,
   Users,
   Calendar,
+  MapPin,
   Settings,
-  LogOut,
-  Menu,
-  ChevronLeft,
-  ChevronRight,
-  Stethoscope,
-  UserCheck,
-  Building2,
+  Package,
+  FileText,
   BarChart3,
-  Shield,
-  MessageSquare,
+  LogOut,
+  User,
+  ChevronDown,
+  Building2,
 } from "lucide-react"
-import { LocationSwitcher } from "./location-switcher"
-import { cn } from "@/lib/utils"
+import { createClient } from "@/lib/supabase"
 
-interface User {
+interface UserProfile {
   id: string
-  email: string
   full_name: string
+  email: string
   role: string
-  view_all_locations?: boolean
+  is_active: boolean
+  avatar_url?: string
 }
 
 interface Location {
   id: string
   name: string
-  city: string
-  state: string
   slug: string
   is_active: boolean
 }
@@ -58,141 +69,103 @@ interface DashboardLayoutProps {
   children: React.ReactNode
 }
 
-const roleConfig = {
-  admin: {
-    label: "Administrator",
-    icon: Shield,
-    color: "text-red-600",
-    bgColor: "bg-red-50",
-  },
-  office: {
-    label: "Office Staff",
-    icon: Users,
-    color: "text-blue-600",
-    bgColor: "bg-blue-50",
-  },
-  aesthetician: {
-    label: "Aesthetician",
-    icon: Stethoscope,
-    color: "text-green-600",
-    bgColor: "bg-green-50",
-  },
-  consultant: {
-    label: "Consultant",
-    icon: MessageSquare,
-    color: "text-purple-600",
-    bgColor: "bg-purple-50",
-  },
-}
-
 const navigationItems = [
   {
     title: "Dashboard",
-    href: "/dashboard",
-    icon: LayoutDashboard,
-    roles: ["admin", "office", "aesthetician", "consultant"],
+    url: "/dashboard",
+    icon: Home,
   },
   {
     title: "Appointments",
-    href: "/appointments",
+    url: "/appointments",
     icon: Calendar,
-    roles: ["admin", "office", "aesthetician"],
   },
   {
     title: "Clients",
-    href: "/clients",
-    icon: UserCheck,
-    roles: ["admin", "office", "aesthetician", "consultant"],
+    url: "/clients",
+    icon: Users,
+  },
+  {
+    title: "Products",
+    url: "/products",
+    icon: Package,
   },
   {
     title: "Treatments",
-    href: "/treatments",
-    icon: Stethoscope,
-    roles: ["admin", "office", "aesthetician"],
+    url: "/treatments",
+    icon: FileText,
   },
   {
     title: "Locations",
-    href: "/locations",
-    icon: Building2,
-    roles: ["admin"],
+    url: "/locations",
+    icon: MapPin,
   },
   {
     title: "Users",
-    href: "/users",
+    url: "/users",
     icon: Users,
-    roles: ["admin"],
   },
   {
     title: "Reports",
-    href: "/reports",
+    url: "/reports",
     icon: BarChart3,
-    roles: ["admin", "office"],
   },
   {
     title: "Settings",
-    href: "/settings",
+    url: "/settings",
     icon: Settings,
-    roles: ["admin", "office"],
   },
 ]
 
 export function DashboardLayout({ children }: DashboardLayoutProps) {
-  const [user, setUser] = useState<User | null>(null)
-  const [locations, setLocations] = useState<Location[]>([])
-  const [currentLocationId, setCurrentLocationId] = useState<string>("")
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [loading, setLoading] = useState(true)
   const router = useRouter()
   const pathname = usePathname()
+  const [user, setUser] = useState<UserProfile | null>(null)
+  const [locations, setLocations] = useState<Location[]>([])
+  const [currentLocation, setCurrentLocation] = useState<Location | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    fetchUserData()
-    fetchLocations()
-  }, [])
+    const fetchUserAndLocations = async () => {
+      try {
+        const supabase = createClient()
 
-  const fetchUserData = async () => {
-    try {
-      const supabase = createClient()
-      const {
-        data: { user: authUser },
-      } = await supabase.auth.getUser()
+        // Get current user
+        const {
+          data: { user: authUser },
+        } = await supabase.auth.getUser()
 
-      if (!authUser) {
-        router.push("/login")
-        return
-      }
-
-      const { data: profile } = await supabase.from("user_profiles").select("*").eq("id", authUser.id).single()
-
-      if (profile) {
-        setUser(profile)
-      }
-    } catch (error) {
-      console.error("Error fetching user data:", error)
-      router.push("/login")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const fetchLocations = async () => {
-    try {
-      const response = await fetch("/api/locations")
-      if (response.ok) {
-        const data = await response.json()
-        const activeLocations = data.filter((loc: Location) => loc.is_active)
-        setLocations(activeLocations)
-
-        // Set first location as default if none selected
-        if (activeLocations.length > 0 && !currentLocationId) {
-          setCurrentLocationId(activeLocations[0].id)
+        if (!authUser) {
+          router.push("/login")
+          return
         }
+
+        // Get user profile
+        const { data: profile } = await supabase.from("user_profiles").select("*").eq("id", authUser.id).single()
+
+        if (profile) {
+          setUser(profile)
+        }
+
+        // Get locations
+        const { data: locationsData } = await supabase.from("locations").select("*").eq("is_active", true).order("name")
+
+        if (locationsData) {
+          setLocations(locationsData)
+          // Set first location as default if none selected
+          if (locationsData.length > 0 && !currentLocation) {
+            setCurrentLocation(locationsData[0])
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching user data:", error)
+      } finally {
+        setIsLoading(false)
       }
-    } catch (error) {
-      console.error("Error fetching locations:", error)
     }
-  }
+
+    fetchUserAndLocations()
+  }, [router, currentLocation])
 
   const handleSignOut = async () => {
     const supabase = createClient()
@@ -200,231 +173,156 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     router.push("/login")
   }
 
-  const handleLocationChange = (locationId: string) => {
-    setCurrentLocationId(locationId)
+  const handleLocationChange = (location: Location) => {
+    setCurrentLocation(location)
     // You might want to store this in localStorage or context
-    localStorage.setItem("currentLocationId", locationId)
+    localStorage.setItem("currentLocationId", location.id)
   }
 
-  const filteredNavigation = navigationItems.filter((item) => (user ? item.roles.includes(user.role) : false))
-
-  const currentRoleConfig = user?.role ? roleConfig[user.role as keyof typeof roleConfig] : null
-
-  if (loading) {
+  if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      <div className="flex h-screen items-center justify-center">
+        <div className="text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
       </div>
     )
   }
 
-  if (!user) {
-    return null
-  }
-
-  const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => (
-    <div className="flex flex-col h-full">
-      {/* Logo/Brand */}
-      <div
-        className={cn(
-          "flex items-center px-4 py-6 border-b",
-          sidebarCollapsed && !isMobile ? "justify-center px-2" : "",
-        )}
-      >
-        {sidebarCollapsed && !isMobile ? (
-          <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-            <span className="text-primary-foreground font-bold text-sm">J</span>
-          </div>
-        ) : (
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-              <span className="text-primary-foreground font-bold text-sm">J</span>
-            </div>
-            <span className="font-semibold text-lg">JSO Spa</span>
-          </div>
-        )}
-      </div>
-
-      {/* Location Switcher */}
-      {!sidebarCollapsed && !isMobile && user.role !== "admin" && locations.length > 0 && (
-        <div className="px-4 py-4 border-b">
-          <LocationSwitcher
-            locations={locations}
-            currentLocationId={currentLocationId}
-            onLocationChange={handleLocationChange}
-          />
-        </div>
-      )}
-
-      {/* Navigation */}
-      <nav className="flex-1 px-2 py-4 space-y-1">
-        {filteredNavigation.map((item) => {
-          const Icon = item.icon
-          const isActive = pathname === item.href
-
-          const navItem = (
-            <Button
-              key={item.href}
-              variant={isActive ? "secondary" : "ghost"}
-              className={cn(
-                "w-full justify-start",
-                sidebarCollapsed && !isMobile ? "px-2" : "px-3",
-                isActive ? "bg-secondary" : "",
-              )}
-              onClick={() => {
-                router.push(item.href)
-                if (isMobile) setMobileMenuOpen(false)
-              }}
-            >
-              <Icon className={cn("h-4 w-4", sidebarCollapsed && !isMobile ? "" : "mr-2")} />
-              {(!sidebarCollapsed || isMobile) && <span className="truncate">{item.title}</span>}
-            </Button>
-          )
-
-          // Wrap with tooltip for collapsed sidebar
-          if (sidebarCollapsed && !isMobile) {
-            return (
-              <Tooltip key={item.href}>
-                <TooltipTrigger asChild>{navItem}</TooltipTrigger>
-                <TooltipContent side="right">
-                  <p>{item.title}</p>
-                </TooltipContent>
-              </Tooltip>
-            )
-          }
-
-          return navItem
-        })}
-      </nav>
-
-      {/* User Profile */}
-      <div className="border-t p-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              className={cn("w-full", sidebarCollapsed && !isMobile ? "px-2" : "justify-start px-3")}
-            >
-              <div className="flex items-center space-x-2">
-                <Avatar className="h-6 w-6">
-                  <AvatarImage src="/placeholder.svg" />
-                  <AvatarFallback className="text-xs">
-                    {user.full_name
-                      .split(" ")
-                      .map((n) => n[0])
-                      .join("")
-                      .toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                {(!sidebarCollapsed || isMobile) && (
-                  <div className="flex-1 text-left">
-                    <p className="text-sm font-medium truncate">{user.full_name}</p>
-                    {currentRoleConfig && (
-                      <Badge variant="outline" className="text-xs">
-                        {currentRoleConfig.label}
-                      </Badge>
-                    )}
-                  </div>
-                )}
-              </div>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>
-              <div>
-                <p className="font-medium">{user.full_name}</p>
-                <p className="text-xs text-muted-foreground">{user.email}</p>
-              </div>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => router.push("/settings")}>
-              <Settings className="mr-2 h-4 w-4" />
-              Settings
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={handleSignOut}>
-              <LogOut className="mr-2 h-4 w-4" />
-              Sign out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
-  )
-
   return (
-    <TooltipProvider>
-      <div className="flex h-screen bg-background">
-        {/* Desktop Sidebar */}
-        <div
-          className={cn(
-            "hidden md:flex flex-col border-r bg-card transition-all duration-300",
-            sidebarCollapsed ? "w-16" : "w-64",
-          )}
-        >
-          <SidebarContent />
-
-          {/* Collapse Toggle */}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="absolute -right-3 top-6 z-10 h-6 w-6 rounded-full border bg-background shadow-md"
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          >
-            {sidebarCollapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
-          </Button>
-        </div>
-
-        {/* Mobile Sidebar */}
-        <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <SheetContent side="left" className="p-0 w-64">
-            <SidebarContent isMobile />
-          </SheetContent>
-        </Sheet>
-
-        {/* Main Content */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Header */}
-          <header className="border-b bg-card px-4 py-3 md:px-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-4">
-                {/* Mobile Menu Button */}
-                <Sheet>
-                  <SheetTrigger asChild>
-                    <Button variant="ghost" size="sm" className="md:hidden">
-                      <Menu className="h-5 w-5" />
-                    </Button>
-                  </SheetTrigger>
-                  <SheetContent side="left" className="p-0 w-64">
-                    <SidebarContent isMobile />
-                  </SheetContent>
-                </Sheet>
-
-                {/* Page Title */}
-                <div>
-                  <h1 className="text-xl font-semibold">
-                    {filteredNavigation.find((item) => item.href === pathname)?.title || "Dashboard"}
-                  </h1>
-                </div>
-              </div>
-
-              {/* Mobile Location Switcher */}
-              {user.role !== "admin" && locations.length > 0 && (
-                <div className="md:hidden">
-                  <LocationSwitcher
-                    locations={locations}
-                    currentLocationId={currentLocationId}
-                    onLocationChange={handleLocationChange}
-                  />
-                </div>
-              )}
+    <SidebarProvider>
+      <Sidebar>
+        <SidebarHeader>
+          <div className="flex items-center gap-2 px-4 py-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Building2 className="h-4 w-4" />
             </div>
-          </header>
+            <div className="flex flex-col">
+              <span className="text-sm font-semibold">JSO Spa</span>
+              <span className="text-xs text-muted-foreground">Management</span>
+            </div>
+          </div>
+          <Separator />
+          {/* Location Selector */}
+          {locations.length > 0 && (
+            <div className="px-4 py-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" className="w-full justify-between bg-transparent">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4" />
+                      <span className="truncate">{currentLocation?.name || "Select Location"}</span>
+                    </div>
+                    <ChevronDown className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-[--radix-popper-anchor-width]">
+                  <DropdownMenuLabel>Switch Location</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {locations.map((location) => (
+                    <DropdownMenuItem
+                      key={location.id}
+                      onClick={() => handleLocationChange(location)}
+                      className="flex items-center justify-between"
+                    >
+                      <span>{location.name}</span>
+                      {currentLocation?.id === location.id && (
+                        <Badge variant="secondary" className="ml-2">
+                          Current
+                        </Badge>
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+        </SidebarHeader>
 
-          {/* Page Content */}
-          <main className="flex-1 overflow-auto p-4 md:p-6">{children}</main>
-        </div>
-      </div>
-    </TooltipProvider>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Navigation</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {navigationItems.map((item) => (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild isActive={pathname === item.url}>
+                      <Link href={item.url}>
+                        <item.icon className="h-4 w-4" />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+
+        <SidebarFooter>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <SidebarMenuButton className="w-full">
+                    <Avatar className="h-6 w-6">
+                      <AvatarImage src={user?.avatar_url || "/placeholder.svg"} />
+                      <AvatarFallback>{user?.full_name?.charAt(0) || user?.email?.charAt(0) || "U"}</AvatarFallback>
+                    </Avatar>
+                    <div className="flex flex-col items-start">
+                      <span className="text-sm font-medium truncate">{user?.full_name || user?.email || "User"}</span>
+                      <span className="text-xs text-muted-foreground capitalize">{user?.role || "user"}</span>
+                    </div>
+                    <ChevronDown className="ml-auto h-4 w-4" />
+                  </SidebarMenuButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" className="w-[--radix-popper-anchor-width]">
+                  <DropdownMenuLabel>My Account</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link href="/my-account">
+                      <User className="mr-2 h-4 w-4" />
+                      Profile
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/settings">
+                      <Settings className="mr-2 h-4 w-4" />
+                      Settings
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={handleSignOut}>
+                    <LogOut className="mr-2 h-4 w-4" />
+                    Sign out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+
+        <SidebarRail />
+      </Sidebar>
+
+      <SidebarInset>
+        <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mr-2 h-4" />
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold">
+              {navigationItems.find((item) => item.url === pathname)?.title || "Dashboard"}
+            </h1>
+            {currentLocation && (
+              <Badge variant="outline" className="ml-2">
+                {currentLocation.name}
+              </Badge>
+            )}
+          </div>
+        </header>
+        <main className="flex-1 overflow-auto p-4">{children}</main>
+      </SidebarInset>
+    </SidebarProvider>
   )
 }
