@@ -37,6 +37,9 @@ interface Location {
   name: string
   slug: string
   address: string
+  city: string
+  state: string
+  zip_code: string
   phone: string
   email: string
   is_active: boolean
@@ -77,30 +80,44 @@ export default function LocationsPage() {
 
       const supabase = createClient()
 
-      // Get locations with staff count
-      const { data: locationsData, error: locationsError } = await supabase
-        .from("locations")
-        .select(`
-          *,
-          user_location_assignments!inner(
-            user_profiles(id)
-          )
-        `)
-        .order("name")
+      // Get locations first
+      const { data: locationsData, error: locationsError } = await supabase.from("locations").select("*").order("name")
 
       if (locationsError) {
         console.error("Error fetching locations:", locationsError)
-        throw new Error("Failed to load locations")
+        throw new Error("Failed to load locations: " + locationsError.message)
       }
 
-      // Process locations and count staff
-      const processedLocations =
-        locationsData?.map((location) => ({
-          ...location,
-          staff_count: location.user_location_assignments?.length || 0,
-        })) || []
+      if (!locationsData) {
+        setLocations([])
+        return
+      }
 
-      setLocations(processedLocations)
+      // Get staff counts for each location
+      const locationsWithCounts = await Promise.all(
+        locationsData.map(async (location) => {
+          try {
+            const { data: staffData } = await supabase
+              .from("user_location_assignments")
+              .select("id")
+              .eq("location_id", location.id)
+              .eq("is_active", true)
+
+            return {
+              ...location,
+              staff_count: staffData?.length || 0,
+            }
+          } catch (err) {
+            console.error(`Error getting staff count for location ${location.id}:`, err)
+            return {
+              ...location,
+              staff_count: 0,
+            }
+          }
+        }),
+      )
+
+      setLocations(locationsWithCounts)
     } catch (err) {
       console.error("Error loading locations:", err)
       setError(err instanceof Error ? err.message : "Failed to load locations")
@@ -117,7 +134,8 @@ export default function LocationsPage() {
       const { data: staffData } = await supabase
         .from("user_location_assignments")
         .select(`
-          user_profiles(id, is_active)
+          id,
+          user_profiles!inner(id, is_active)
         `)
         .eq("location_id", locationId)
         .eq("is_active", true)
@@ -128,27 +146,24 @@ export default function LocationsPage() {
         .select("id, is_active")
         .eq("location_id", locationId)
 
-      // Get recent appointments (last 30 days)
-      const thirtyDaysAgo = new Date()
-      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
-
-      const { data: appointmentsData } = await supabase
-        .from("appointments")
-        .select("id")
-        .eq("location_id", locationId)
-        .gte("appointment_date", thirtyDaysAgo.toISOString())
-
       const stats: LocationStats = {
         total_staff: staffData?.length || 0,
         active_staff: staffData?.filter((s) => s.user_profiles?.is_active)?.length || 0,
         total_treatments: treatmentsData?.length || 0,
         active_treatments: treatmentsData?.filter((t) => t.is_active)?.length || 0,
-        recent_appointments: appointmentsData?.length || 0,
+        recent_appointments: 0, // TODO: Add when appointments table is ready
       }
 
       setLocationStats(stats)
     } catch (err) {
       console.error("Error loading location stats:", err)
+      setLocationStats({
+        total_staff: 0,
+        active_staff: 0,
+        total_treatments: 0,
+        active_treatments: 0,
+        recent_appointments: 0,
+      })
     }
   }
 
@@ -172,7 +187,7 @@ export default function LocationsPage() {
     try {
       const supabase = createClient()
 
-      const { error } = await supabase.from("locations").delete().eq("id", location.id)
+      const { error } = await supabase.from("locations").update({ is_active: false }).eq("id", location.id)
 
       if (error) {
         throw new Error(error.message)
@@ -180,7 +195,7 @@ export default function LocationsPage() {
 
       toast({
         title: "Location Deleted",
-        description: `${location.name} has been deleted successfully.`,
+        description: `${location.name} has been deactivated successfully.`,
       })
       await loadLocations()
     } catch (err) {
@@ -359,15 +374,15 @@ export default function LocationsPage() {
                 <div className="space-y-2 text-sm">
                   <div className="flex items-center gap-2">
                     <MapPin className="h-4 w-4 text-muted-foreground" />
-                    <span className="truncate">{location.address}</span>
+                    <span className="truncate">{location.address || "No address"}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Phone className="h-4 w-4 text-muted-foreground" />
-                    <span>{location.phone}</span>
+                    <span>{location.phone || "No phone"}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Mail className="h-4 w-4 text-muted-foreground" />
-                    <span className="truncate">{location.email}</span>
+                    <span className="truncate">{location.email || "No email"}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Users className="h-4 w-4 text-muted-foreground" />
@@ -472,15 +487,15 @@ export default function LocationsPage() {
                         </div>
                         <div>
                           <label className="text-sm font-medium text-muted-foreground">Address</label>
-                          <p className="text-sm">{selectedLocation.address}</p>
+                          <p className="text-sm">{selectedLocation.address || "No address provided"}</p>
                         </div>
                         <div>
                           <label className="text-sm font-medium text-muted-foreground">Phone</label>
-                          <p className="text-sm">{selectedLocation.phone}</p>
+                          <p className="text-sm">{selectedLocation.phone || "No phone provided"}</p>
                         </div>
                         <div>
                           <label className="text-sm font-medium text-muted-foreground">Email</label>
-                          <p className="text-sm">{selectedLocation.email}</p>
+                          <p className="text-sm">{selectedLocation.email || "No email provided"}</p>
                         </div>
                         <div>
                           <label className="text-sm font-medium text-muted-foreground">Status</label>

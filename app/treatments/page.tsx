@@ -3,26 +3,38 @@
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Separator } from "@/components/ui/separator"
 import { toast } from "@/hooks/use-toast"
-import { Plus, Search, DollarSign, AlertCircle, CheckCircle, FileText, Tag } from "lucide-react"
+import {
+  Search,
+  Plus,
+  Edit,
+  Trash2,
+  Package,
+  DollarSign,
+  Clock,
+  Tag,
+  MapPin,
+  AlertCircle,
+  CheckCircle,
+  XCircle,
+  Settings,
+  Building,
+} from "lucide-react"
 import { DashboardLayout } from "@/components/dashboard-layout"
-import { TreatmentsTable } from "@/components/treatments-table"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
-import { PackageManagement } from "@/components/package-management"
 import { CategoryManagement } from "@/components/category-management"
 import { LocationManagementDialog } from "@/components/location-management-dialog"
 import { TreatmentSystemTester } from "@/components/treatment-system-tester"
 import { LocationSystemTester } from "@/components/location-system-tester"
+import { PackageManagement } from "@/components/package-management"
+import { InventoryDashboard } from "@/components/products/inventory-dashboard"
 import { ProductListManagement } from "@/components/products/product-list-management"
 import { ProductCategoriesManagement } from "@/components/products/product-categories-management"
-import { InventoryDashboard } from "@/components/products/inventory-dashboard"
 import { ProductCreationForm } from "@/components/products/product-creation-form"
 import { createClient } from "@/lib/supabase"
 
@@ -32,8 +44,10 @@ interface Treatment {
   description: string
   duration: number
   price: number
-  is_active: boolean
   category_id: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
   category?: {
     id: string
     name: string
@@ -41,7 +55,7 @@ interface Treatment {
   }
 }
 
-interface Category {
+interface TreatmentCategory {
   id: string
   name: string
   description: string
@@ -49,149 +63,81 @@ interface Category {
   is_active: boolean
 }
 
-interface Location {
-  id: string
-  name: string
-  slug: string
-  is_active: boolean
-}
-
 export default function TreatmentsPage() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
-  const [locations, setLocations] = useState<Location[]>([])
-  const [currentLocation, setCurrentLocation] = useState<Location | null>(null)
+  const [categories, setCategories] = useState<TreatmentCategory[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
+  const [showCreateDialog, setShowCreateDialog] = useState(false)
+  const [showEditDialog, setShowEditDialog] = useState(false)
+  const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
+  const [showLocationDialog, setShowLocationDialog] = useState(false)
   const [activeTab, setActiveTab] = useState("treatments")
 
-  // Form states
-  const [showCreateDialog, setShowCreateDialog] = useState(false)
-  const [editingTreatment, setEditingTreatment] = useState<Treatment | null>(null)
-  const [formData, setFormData] = useState({
-    name: "",
-    description: "",
-    duration: 60,
-    price: 0,
-    category_id: "",
-    is_active: true,
-  })
-
   useEffect(() => {
-    loadData()
+    loadTreatments()
+    loadCategories()
   }, [])
 
-  const loadData = async () => {
+  const loadTreatments = async () => {
     try {
       setLoading(true)
       setError(null)
 
       const supabase = createClient()
 
-      // Load locations
-      const { data: locationsData } = await supabase.from("locations").select("*").eq("is_active", true).order("name")
-
-      if (locationsData) {
-        setLocations(locationsData)
-        if (locationsData.length > 0 && !currentLocation) {
-          setCurrentLocation(locationsData[0])
-        }
-      }
-
-      // Load categories
-      const { data: categoriesData } = await supabase
-        .from("treatment_categories")
-        .select("*")
-        .eq("is_active", true)
-        .order("name")
-
-      if (categoriesData) {
-        setCategories(categoriesData)
-      }
-
-      // Load treatments
-      const { data: treatmentsData } = await supabase
+      const { data, error: treatmentsError } = await supabase
         .from("treatments")
         .select(`
           *,
-          treatment_categories (
-            id,
-            name,
-            color
-          )
+          treatment_categories(id, name, color)
         `)
         .order("name")
 
-      if (treatmentsData) {
-        setTreatments(
-          treatmentsData.map((t) => ({
-            ...t,
-            category: t.treatment_categories,
-          })),
-        )
+      if (treatmentsError) {
+        throw new Error("Failed to load treatments: " + treatmentsError.message)
       }
+
+      setTreatments(data || [])
     } catch (err) {
-      console.error("Error loading data:", err)
-      setError(err instanceof Error ? err.message : "Failed to load data")
+      console.error("Error loading treatments:", err)
+      setError(err instanceof Error ? err.message : "Failed to load treatments")
     } finally {
       setLoading(false)
     }
   }
 
-  const handleCreateTreatment = async () => {
+  const loadCategories = async () => {
     try {
       const supabase = createClient()
 
-      const { data, error } = await supabase.from("treatments").insert([formData]).select().single()
+      const { data, error } = await supabase
+        .from("treatment_categories")
+        .select("*")
+        .eq("is_active", true)
+        .order("name")
 
-      if (error) throw error
+      if (error) {
+        console.error("Error loading categories:", error)
+        return
+      }
 
-      toast({
-        title: "Treatment Created",
-        description: `${formData.name} has been created successfully.`,
-      })
-
-      setShowCreateDialog(false)
-      resetForm()
-      await loadData()
+      setCategories(data || [])
     } catch (err) {
-      console.error("Error creating treatment:", err)
-      toast({
-        title: "Creation Failed",
-        description: err instanceof Error ? err.message : "Failed to create treatment",
-        variant: "destructive",
-      })
+      console.error("Error loading categories:", err)
     }
   }
 
-  const handleUpdateTreatment = async () => {
-    if (!editingTreatment) return
+  const handleCreateTreatment = () => {
+    setSelectedTreatment(null)
+    setShowCreateDialog(true)
+  }
 
-    try {
-      const supabase = createClient()
-
-      const { error } = await supabase.from("treatments").update(formData).eq("id", editingTreatment.id)
-
-      if (error) throw error
-
-      toast({
-        title: "Treatment Updated",
-        description: `${formData.name} has been updated successfully.`,
-      })
-
-      setEditingTreatment(null)
-      resetForm()
-      await loadData()
-    } catch (err) {
-      console.error("Error updating treatment:", err)
-      toast({
-        title: "Update Failed",
-        description: err instanceof Error ? err.message : "Failed to update treatment",
-        variant: "destructive",
-      })
-    }
+  const handleEditTreatment = (treatment: Treatment) => {
+    setSelectedTreatment(treatment)
+    setShowEditDialog(true)
   }
 
   const handleDeleteTreatment = async (treatment: Treatment) => {
@@ -202,16 +148,17 @@ export default function TreatmentsPage() {
     try {
       const supabase = createClient()
 
-      const { error } = await supabase.from("treatments").delete().eq("id", treatment.id)
+      const { error } = await supabase.from("treatments").update({ is_active: false }).eq("id", treatment.id)
 
-      if (error) throw error
+      if (error) {
+        throw new Error(error.message)
+      }
 
       toast({
         title: "Treatment Deleted",
-        description: `${treatment.name} has been deleted successfully.`,
+        description: `${treatment.name} has been deactivated successfully.`,
       })
-
-      await loadData()
+      await loadTreatments()
     } catch (err) {
       console.error("Error deleting treatment:", err)
       toast({
@@ -222,33 +169,38 @@ export default function TreatmentsPage() {
     }
   }
 
-  const handleEditTreatment = (treatment: Treatment) => {
-    setEditingTreatment(treatment)
-    setFormData({
-      name: treatment.name,
-      description: treatment.description,
-      duration: treatment.duration,
-      price: treatment.price,
-      category_id: treatment.category_id,
-      is_active: treatment.is_active,
-    })
-  }
+  const handleToggleStatus = async (treatment: Treatment) => {
+    try {
+      const supabase = createClient()
 
-  const resetForm = () => {
-    setFormData({
-      name: "",
-      description: "",
-      duration: 60,
-      price: 0,
-      category_id: "",
-      is_active: true,
-    })
+      const { error } = await supabase
+        .from("treatments")
+        .update({ is_active: !treatment.is_active })
+        .eq("id", treatment.id)
+
+      if (error) {
+        throw new Error(error.message)
+      }
+
+      toast({
+        title: "Status Updated",
+        description: `${treatment.name} has been ${treatment.is_active ? "deactivated" : "activated"}.`,
+      })
+      await loadTreatments()
+    } catch (err) {
+      console.error("Error updating status:", err)
+      toast({
+        title: "Update Failed",
+        description: err instanceof Error ? err.message : "Failed to update status",
+        variant: "destructive",
+      })
+    }
   }
 
   const filteredTreatments = treatments.filter((treatment) => {
     const matchesSearch =
       treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      treatment.description.toLowerCase().includes(searchTerm.toLowerCase())
+      treatment.description?.toLowerCase().includes(searchTerm.toLowerCase())
     const matchesCategory = selectedCategory === "all" || treatment.category_id === selectedCategory
     return matchesSearch && matchesCategory
   })
@@ -263,7 +215,7 @@ export default function TreatmentsPage() {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold">Products & Services</h1>
-              <p className="text-muted-foreground">Manage treatments, products, and services</p>
+              <p className="text-muted-foreground">Manage treatments, products, and packages</p>
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -294,92 +246,6 @@ export default function TreatmentsPage() {
             <h1 className="text-3xl font-bold">Products & Services</h1>
             <p className="text-muted-foreground">Manage treatments, products, packages, and categories</p>
           </div>
-          <div className="flex gap-2">
-            <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
-              <DialogTrigger asChild>
-                <Button>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Treatment
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-2xl">
-                <DialogHeader>
-                  <DialogTitle>Create New Treatment</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="name">Name</Label>
-                      <Input
-                        id="name"
-                        value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                        placeholder="Treatment name"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="category">Category</Label>
-                      <Select
-                        value={formData.category_id}
-                        onValueChange={(value) => setFormData({ ...formData, category_id: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {categories.map((category) => (
-                            <SelectItem key={category.id} value={category.id}>
-                              {category.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  <div>
-                    <Label htmlFor="description">Description</Label>
-                    <Textarea
-                      id="description"
-                      value={formData.description}
-                      onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                      placeholder="Treatment description"
-                      rows={3}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="duration">Duration (minutes)</Label>
-                      <Input
-                        id="duration"
-                        type="number"
-                        value={formData.duration}
-                        onChange={(e) => setFormData({ ...formData, duration: Number.parseInt(e.target.value) })}
-                        min="15"
-                        step="15"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="price">Price ($)</Label>
-                      <Input
-                        id="price"
-                        type="number"
-                        value={formData.price}
-                        onChange={(e) => setFormData({ ...formData, price: Number.parseFloat(e.target.value) })}
-                        min="0"
-                        step="0.01"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <Button variant="outline" onClick={() => setShowCreateDialog(false)}>
-                      Cancel
-                    </Button>
-                    <Button onClick={handleCreateTreatment}>Create Treatment</Button>
-                  </div>
-                </div>
-              </DialogContent>
-            </Dialog>
-          </div>
         </div>
 
         {/* Error Alert */}
@@ -390,76 +256,72 @@ export default function TreatmentsPage() {
           </Alert>
         )}
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Total Treatments</p>
-                  <p className="text-2xl font-bold">{treatments.length}</p>
-                </div>
-                <FileText className="h-8 w-8 text-blue-600" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Active Treatments</p>
-                  <p className="text-2xl font-bold">{activeTreatments.length}</p>
-                </div>
-                <CheckCircle className="h-8 w-8 text-green-600" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Categories</p>
-                  <p className="text-2xl font-bold">{categories.length}</p>
-                </div>
-                <Tag className="h-8 w-8 text-purple-600" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Avg. Price</p>
-                  <p className="text-2xl font-bold">
-                    $
-                    {treatments.length > 0
-                      ? (treatments.reduce((sum, t) => sum + t.price, 0) / treatments.length).toFixed(0)
-                      : "0"}
-                  </p>
-                </div>
-                <DollarSign className="h-8 w-8 text-orange-600" />
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Main Content Tabs */}
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
+        {/* Main Tabs */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="grid w-full grid-cols-8">
             <TabsTrigger value="treatments">Treatments</TabsTrigger>
             <TabsTrigger value="addons">Add-ons</TabsTrigger>
             <TabsTrigger value="packages">Packages</TabsTrigger>
             <TabsTrigger value="products">Products</TabsTrigger>
             <TabsTrigger value="categories">Categories</TabsTrigger>
-            <TabsTrigger value="locations">Location Mgmt</TabsTrigger>
+            <TabsTrigger value="location-mgmt">Location Mgmt</TabsTrigger>
             <TabsTrigger value="test-treatments">Test Treatments</TabsTrigger>
             <TabsTrigger value="test-locations">Test Locations</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="treatments" className="space-y-4">
+          {/* Treatments Tab */}
+          <TabsContent value="treatments" className="space-y-6">
+            {/* Stats Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <Card>
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Total Treatments</p>
+                      <p className="text-2xl font-bold">{treatments.length}</p>
+                    </div>
+                    <Package className="h-8 w-8 text-blue-600" />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Active Treatments</p>
+                      <p className="text-2xl font-bold">{activeTreatments.length}</p>
+                    </div>
+                    <CheckCircle className="h-8 w-8 text-green-600" />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Inactive Treatments</p>
+                      <p className="text-2xl font-bold">{inactiveTreatments.length}</p>
+                    </div>
+                    <XCircle className="h-8 w-8 text-red-600" />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium text-muted-foreground">Categories</p>
+                      <p className="text-2xl font-bold">{categories.length}</p>
+                    </div>
+                    <Tag className="h-8 w-8 text-purple-600" />
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
             {/* Search and Filter */}
             <div className="flex flex-col sm:flex-row gap-4">
               <div className="relative flex-1">
@@ -471,37 +333,149 @@ export default function TreatmentsPage() {
                   className="pl-10"
                 />
               </div>
-              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                <SelectTrigger className="w-full sm:w-[200px]">
-                  <SelectValue placeholder="Filter by category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Categories</SelectItem>
+              <div className="flex gap-2">
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="px-3 py-2 border border-input bg-background rounded-md text-sm"
+                >
+                  <option value="all">All Categories</option>
                   {categories.map((category) => (
-                    <SelectItem key={category.id} value={category.id}>
+                    <option key={category.id} value={category.id}>
                       {category.name}
-                    </SelectItem>
+                    </option>
                   ))}
-                </SelectContent>
-              </Select>
+                </select>
+                <Button onClick={handleCreateTreatment}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Add Treatment
+                </Button>
+              </div>
             </div>
 
-            <TreatmentsTable
-              treatments={filteredTreatments}
-              onEdit={handleEditTreatment}
-              onDelete={handleDeleteTreatment}
-            />
+            {/* Treatments Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredTreatments.map((treatment) => (
+                <Card key={treatment.id} className={`${!treatment.is_active ? "opacity-60" : ""}`}>
+                  <CardHeader className="pb-3">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <CardTitle className="flex items-center gap-2">
+                          <Package className="h-5 w-5" />
+                          {treatment.name}
+                        </CardTitle>
+                        <div className="flex gap-2 mt-2">
+                          <Badge variant={treatment.is_active ? "default" : "secondary"}>
+                            {treatment.is_active ? "Active" : "Inactive"}
+                          </Badge>
+                          {treatment.category && (
+                            <Badge
+                              variant="outline"
+                              style={{
+                                borderColor: treatment.category.color,
+                                color: treatment.category.color,
+                              }}
+                            >
+                              {treatment.category.name}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <p className="text-sm text-muted-foreground line-clamp-2">
+                      {treatment.description || "No description provided"}
+                    </p>
+
+                    <div className="flex items-center justify-between text-sm">
+                      <div className="flex items-center gap-2">
+                        <Clock className="h-4 w-4 text-muted-foreground" />
+                        <span>{treatment.duration} min</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <DollarSign className="h-4 w-4 text-muted-foreground" />
+                        <span>${treatment.price}</span>
+                      </div>
+                    </div>
+
+                    <Separator />
+
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleEditTreatment(treatment)}
+                        className="flex-1"
+                      >
+                        <Edit className="h-4 w-4 mr-1" />
+                        Edit
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleDeleteTreatment(treatment)}
+                        className="text-red-600 hover:text-red-700"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+
+                    <Button
+                      variant={treatment.is_active ? "secondary" : "default"}
+                      size="sm"
+                      onClick={() => handleToggleStatus(treatment)}
+                      className="w-full"
+                    >
+                      {treatment.is_active ? (
+                        <>
+                          <XCircle className="h-4 w-4 mr-2" />
+                          Deactivate
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle className="h-4 w-4 mr-2" />
+                          Activate
+                        </>
+                      )}
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            {/* Empty State */}
+            {filteredTreatments.length === 0 && (
+              <Card>
+                <CardContent className="p-12 text-center">
+                  <Package className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
+                  <h3 className="text-lg font-semibold mb-2">No Treatments Found</h3>
+                  <p className="text-muted-foreground mb-4">
+                    {searchTerm || selectedCategory !== "all"
+                      ? "Try adjusting your search or filter criteria"
+                      : "Get started by adding your first treatment"}
+                  </p>
+                  <Button onClick={handleCreateTreatment}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add Treatment
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
 
-          <TabsContent value="addons" className="space-y-4">
+          {/* Add-ons Tab */}
+          <TabsContent value="addons">
             <TreatmentAddonManager />
           </TabsContent>
 
-          <TabsContent value="packages" className="space-y-4">
+          {/* Packages Tab */}
+          <TabsContent value="packages">
             <PackageManagement />
           </TabsContent>
 
-          <TabsContent value="products" className="space-y-4">
+          {/* Products Tab */}
+          <TabsContent value="products" className="space-y-6">
             <Tabs defaultValue="inventory" className="space-y-4">
               <TabsList>
                 <TabsTrigger value="inventory">Inventory Dashboard</TabsTrigger>
@@ -511,7 +485,7 @@ export default function TreatmentsPage() {
               </TabsList>
 
               <TabsContent value="inventory">
-                <InventoryDashboard locationId={currentLocation?.id} />
+                <InventoryDashboard />
               </TabsContent>
 
               <TabsContent value="products">
@@ -523,114 +497,54 @@ export default function TreatmentsPage() {
               </TabsContent>
 
               <TabsContent value="create">
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Create New Product</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ProductCreationForm />
-                  </CardContent>
-                </Card>
+                <ProductCreationForm />
               </TabsContent>
             </Tabs>
           </TabsContent>
 
-          <TabsContent value="categories" className="space-y-4">
+          {/* Categories Tab */}
+          <TabsContent value="categories">
             <CategoryManagement />
           </TabsContent>
 
-          <TabsContent value="locations" className="space-y-4">
-            <LocationManagementDialog />
+          {/* Location Management Tab */}
+          <TabsContent value="location-mgmt">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <MapPin className="h-5 w-5" />
+                  Location Management
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-center py-8">
+                  <Building className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
+                  <h3 className="text-lg font-semibold mb-2">Location-Specific Management</h3>
+                  <p className="text-muted-foreground mb-4">
+                    Manage treatments, staff, and settings for specific locations
+                  </p>
+                  <Button onClick={() => setShowLocationDialog(true)}>
+                    <Settings className="h-4 w-4 mr-2" />
+                    Open Location Manager
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
 
-          <TabsContent value="test-treatments" className="space-y-4">
+          {/* Test Treatments Tab */}
+          <TabsContent value="test-treatments">
             <TreatmentSystemTester />
           </TabsContent>
 
-          <TabsContent value="test-locations" className="space-y-4">
+          {/* Test Locations Tab */}
+          <TabsContent value="test-locations">
             <LocationSystemTester />
           </TabsContent>
         </Tabs>
 
-        {/* Edit Treatment Dialog */}
-        <Dialog open={!!editingTreatment} onOpenChange={() => setEditingTreatment(null)}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Edit Treatment</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="edit-name">Name</Label>
-                  <Input
-                    id="edit-name"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Treatment name"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="edit-category">Category</Label>
-                  <Select
-                    value={formData.category_id}
-                    onValueChange={(value) => setFormData({ ...formData, category_id: value })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categories.map((category) => (
-                        <SelectItem key={category.id} value={category.id}>
-                          {category.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div>
-                <Label htmlFor="edit-description">Description</Label>
-                <Textarea
-                  id="edit-description"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Treatment description"
-                  rows={3}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="edit-duration">Duration (minutes)</Label>
-                  <Input
-                    id="edit-duration"
-                    type="number"
-                    value={formData.duration}
-                    onChange={(e) => setFormData({ ...formData, duration: Number.parseInt(e.target.value) })}
-                    min="15"
-                    step="15"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="edit-price">Price ($)</Label>
-                  <Input
-                    id="edit-price"
-                    type="number"
-                    value={formData.price}
-                    onChange={(e) => setFormData({ ...formData, price: Number.parseFloat(e.target.value) })}
-                    min="0"
-                    step="0.01"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setEditingTreatment(null)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleUpdateTreatment}>Update Treatment</Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
+        {/* Location Management Dialog */}
+        <LocationManagementDialog open={showLocationDialog} onOpenChange={setShowLocationDialog} />
       </div>
     </DashboardLayout>
   )
