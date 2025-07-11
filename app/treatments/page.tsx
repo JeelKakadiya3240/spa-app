@@ -33,9 +33,9 @@ interface Treatment {
   name: string
   description: string
   base_price: number
-  duration_minutes: number
+  duration: number
   is_active: boolean
-  category_id: string
+  treatment_categories: string
   category?: {
     name: string
     color: string
@@ -104,9 +104,9 @@ export default function TreatmentsPage() {
           name,
           description,
           base_price,
-          duration_minutes,
+          duration,
           is_active,
-          category_id,
+          treatment_categories,
           treatment_categories!inner(
             name,
             color
@@ -128,9 +128,9 @@ export default function TreatmentsPage() {
         name: treatment.name,
         description: treatment.description,
         base_price: treatment.base_price,
-        duration_minutes: treatment.duration_minutes,
+        duration: treatment.duration,
         is_active: treatment.is_active,
-        category_id: treatment.category_id,
+        treatment_categories: treatment.treatment_categories,
         category: treatment.treatment_categories
           ? {
               name: treatment.treatment_categories.name,
@@ -151,9 +151,7 @@ export default function TreatmentsPage() {
           ? transformedTreatments.reduce((sum, t) => sum + (t.base_price || 0), 0) / totalTreatments
           : 0
       const averageDuration =
-        totalTreatments > 0
-          ? transformedTreatments.reduce((sum, t) => sum + (t.duration_minutes || 0), 0) / totalTreatments
-          : 0
+        totalTreatments > 0 ? transformedTreatments.reduce((sum, t) => sum + (t.duration || 0), 0) / totalTreatments : 0
 
       setStats({
         total: totalTreatments,
@@ -191,7 +189,7 @@ export default function TreatmentsPage() {
     const matchesSearch =
       treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       treatment.description?.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesCategory = selectedCategory === "all" || treatment.category_id === selectedCategory
+    const matchesCategory = selectedCategory === "all" || treatment.treatment_categories === selectedCategory
     return matchesSearch && matchesCategory
   })
 
@@ -232,7 +230,7 @@ export default function TreatmentsPage() {
             <div className="text-sm">
               <span className="font-semibold">${treatment.base_price}</span>
             </div>
-            <div className="text-sm text-muted-foreground">{treatment.duration_minutes} min</div>
+            <div className="text-sm text-muted-foreground">{treatment.duration} min</div>
             {treatment.category && (
               <Badge
                 variant="secondary"
