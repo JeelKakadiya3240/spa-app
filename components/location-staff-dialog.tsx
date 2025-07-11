@@ -5,103 +5,67 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Separator } from "@/components/ui/separator"
+import { Users, Plus, Minus, UserPlus, Phone, Calendar, AlertCircle } from "lucide-react"
 import { createClient } from "@/lib/supabase"
 import { toast } from "sonner"
-import {
-  Search,
-  UserPlus,
-  UserMinus,
-  Shield,
-  Users,
-  Stethoscope,
-  MessageSquare,
-  Eye,
-  EyeOff,
-  AlertCircle,
-} from "lucide-react"
 
 interface Location {
   id: string
   name: string
+  slug: string
+  address?: string
   city: string
   state: string
+  is_active: boolean
 }
 
-interface User {
+interface UserProfile {
   id: string
   email: string
   full_name: string
   role: string
+  phone?: string
   is_active: boolean
   created_at: string
-}
-
-interface StaffMember extends User {
-  assigned_at: string
-  is_assignment_active: boolean
+  assigned_at?: string
+  assignment_is_active?: boolean
 }
 
 interface LocationStaffDialogProps {
   location: Location
+  isOpen: boolean
   onClose: () => void
 }
 
-const roleConfig = {
-  admin: {
-    label: "Administrator",
-    icon: Shield,
-    color: "text-red-600",
-    bgColor: "bg-red-50",
-  },
-  office: {
-    label: "Office Staff",
-    icon: Users,
-    color: "text-blue-600",
-    bgColor: "bg-blue-50",
-  },
-  aesthetician: {
-    label: "Aesthetician",
-    icon: Stethoscope,
-    color: "text-green-600",
-    bgColor: "bg-green-50",
-  },
-  consultant: {
-    label: "Consultant",
-    icon: MessageSquare,
-    color: "text-purple-600",
-    bgColor: "bg-purple-50",
-  },
-}
-
-export function LocationStaffDialog({ location, onClose }: LocationStaffDialogProps) {
-  const [currentStaff, setCurrentStaff] = useState<StaffMember[]>([])
-  const [availableUsers, setAvailableUsers] = useState<User[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchTerm, setSearchTerm] = useState("")
+export function LocationStaffDialog({ location, isOpen, onClose }: LocationStaffDialogProps) {
+  const [currentStaff, setCurrentStaff] = useState<UserProfile[]>([])
+  const [availableUsers, setAvailableUsers] = useState<UserProfile[]>([])
+  const [loading, setLoading] = useState(false)
   const [activeTab, setActiveTab] = useState("current")
 
-  // New user creation state
-  const [newUserEmail, setNewUserEmail] = useState("")
-  const [newUserFullName, setNewUserFullName] = useState("")
-  const [newUserRole, setNewUserRole] = useState("")
-  const [newUserPassword, setNewUserPassword] = useState("")
-  const [showPassword, setShowPassword] = useState(false)
-  const [creatingUser, setCreatingUser] = useState(false)
+  // New user form state
+  const [newUserForm, setNewUserForm] = useState({
+    email: "",
+    full_name: "",
+    role: "staff",
+    phone: "",
+  })
 
   useEffect(() => {
-    loadStaffData()
-  }, [location.id])
+    if (isOpen) {
+      loadStaffData()
+    }
+  }, [isOpen, location.id])
 
   const loadStaffData = async () => {
+    setLoading(true)
     try {
-      setLoading(true)
       await Promise.all([loadCurrentStaff(), loadAvailableUsers()])
     } catch (error) {
       console.error("Error loading staff data:", error)
@@ -115,43 +79,45 @@ export function LocationStaffDialog({ location, onClose }: LocationStaffDialogPr
     try {
       const supabase = createClient()
 
-      // First get the assignments
+      // Get user assignments for this location
       const { data: assignments, error: assignmentsError } = await supabase
         .from("user_location_assignments")
         .select("user_id, assigned_at, is_active")
         .eq("location_id", location.id)
-        .eq("is_active", true)
 
-      if (assignmentsError) throw assignmentsError
+      if (assignmentsError) {
+        throw assignmentsError
+      }
 
       if (!assignments || assignments.length === 0) {
         setCurrentStaff([])
         return
       }
 
-      // Then get the user profiles separately
+      // Get user profiles for assigned users
       const userIds = assignments.map((a) => a.user_id)
       const { data: profiles, error: profilesError } = await supabase
         .from("user_profiles")
-        .select("id, email, full_name, role, is_active, created_at")
+        .select("id, email, full_name, role, phone, is_active, created_at")
         .in("id", userIds)
-        .eq("is_active", true)
 
-      if (profilesError) throw profilesError
+      if (profilesError) {
+        throw profilesError
+      }
 
-      // Combine the data
+      // Combine assignment and profile data
       const staff = assignments
         .map((assignment) => {
           const profile = profiles?.find((p) => p.id === assignment.user_id)
-          if (!profile) return null
-
-          return {
-            ...profile,
-            assigned_at: assignment.assigned_at,
-            is_assignment_active: assignment.is_active,
-          }
+          return profile
+            ? {
+                ...profile,
+                assigned_at: assignment.assigned_at,
+                assignment_is_active: assignment.is_active,
+              }
+            : null
         })
-        .filter(Boolean) as StaffMember[]
+        .filter(Boolean) as UserProfile[]
 
       setCurrentStaff(staff)
     } catch (error) {
@@ -164,28 +130,29 @@ export function LocationStaffDialog({ location, onClose }: LocationStaffDialogPr
     try {
       const supabase = createClient()
 
-      // Get all active users
+      // Get all active user profiles
       const { data: allUsers, error: usersError } = await supabase
         .from("user_profiles")
-        .select("*")
+        .select("id, email, full_name, role, phone, is_active, created_at")
         .eq("is_active", true)
-        .order("full_name")
 
-      if (usersError) throw usersError
+      if (usersError) {
+        throw usersError
+      }
 
       // Get users already assigned to this location
-      const { data: assignedUsers, error: assignedError } = await supabase
+      const { data: assignments, error: assignmentsError } = await supabase
         .from("user_location_assignments")
         .select("user_id")
         .eq("location_id", location.id)
         .eq("is_active", true)
 
-      if (assignedError) throw assignedError
+      if (assignmentsError) {
+        throw assignmentsError
+      }
 
-      const assignedUserIds = new Set((assignedUsers || []).map((a: any) => a.user_id))
-
-      // Filter out already assigned users
-      const available = (allUsers || []).filter((user) => !assignedUserIds.has(user.id))
+      const assignedUserIds = assignments?.map((a) => a.user_id) || []
+      const available = allUsers?.filter((user) => !assignedUserIds.includes(user.id)) || []
 
       setAvailableUsers(available)
     } catch (error) {
@@ -194,411 +161,395 @@ export function LocationStaffDialog({ location, onClose }: LocationStaffDialogPr
     }
   }
 
-  const assignUserToLocation = async (userId: string) => {
+  const handleAssignUser = async (userId: string) => {
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("user_location_assignments").insert({
-        user_id: userId,
-        location_id: location.id,
-        is_active: true,
-        assigned_at: new Date().toISOString(),
-      })
 
-      if (error) throw error
+      // Check if there's already an assignment (active or inactive)
+      const { data: existingAssignment, error: checkError } = await supabase
+        .from("user_location_assignments")
+        .select("id, is_active")
+        .eq("user_id", userId)
+        .eq("location_id", location.id)
+        .maybeSingle()
 
-      toast.success("User assigned to location successfully")
+      if (checkError) {
+        throw checkError
+      }
+
+      if (existingAssignment) {
+        if (existingAssignment.is_active) {
+          toast.error("User is already assigned to this location")
+          return
+        } else {
+          // Reactivate existing assignment
+          const { error: updateError } = await supabase
+            .from("user_location_assignments")
+            .update({
+              is_active: true,
+              assigned_at: new Date().toISOString(),
+            })
+            .eq("id", existingAssignment.id)
+
+          if (updateError) {
+            throw updateError
+          }
+        }
+      } else {
+        // Create new assignment
+        const { error: insertError } = await supabase.from("user_location_assignments").insert({
+          user_id: userId,
+          location_id: location.id,
+          is_active: true,
+          assigned_at: new Date().toISOString(),
+        })
+
+        if (insertError) {
+          throw insertError
+        }
+      }
+
+      toast.success("User assigned successfully")
       await loadStaffData()
     } catch (error) {
       console.error("Error assigning user:", error)
-      toast.error("Failed to assign user to location")
+      toast.error("Failed to assign user")
     }
   }
 
-  const removeUserFromLocation = async (userId: string) => {
-    if (!confirm("Are you sure you want to remove this user from the location?")) {
-      return
-    }
-
+  const handleRemoveUser = async (userId: string) => {
     try {
       const supabase = createClient()
+
       const { error } = await supabase
         .from("user_location_assignments")
-        .update({
-          is_active: false,
-          assigned_until: new Date().toISOString(),
-        })
+        .update({ is_active: false })
         .eq("user_id", userId)
         .eq("location_id", location.id)
 
-      if (error) throw error
+      if (error) {
+        throw error
+      }
 
-      toast.success("User removed from location successfully")
+      toast.success("User removed successfully")
       await loadStaffData()
     } catch (error) {
       console.error("Error removing user:", error)
-      toast.error("Failed to remove user from location")
+      toast.error("Failed to remove user")
     }
   }
 
-  const createNewUser = async () => {
-    if (!newUserEmail || !newUserFullName || !newUserRole || !newUserPassword) {
-      toast.error("Please fill in all required fields")
-      return
-    }
-
+  const handleCreateUser = async () => {
     try {
-      setCreatingUser(true)
+      if (!newUserForm.email || !newUserForm.full_name) {
+        toast.error("Email and full name are required")
+        return
+      }
 
-      // Use the API route to create the user
       const response = await fetch("/api/users", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          email: newUserEmail,
-          full_name: newUserFullName,
-          first_name: newUserFullName.split(" ")[0] || "",
-          last_name: newUserFullName.split(" ").slice(1).join(" ") || "",
-          role: newUserRole,
-          password: newUserPassword,
-          is_active: true,
+          ...newUserForm,
+          assign_to_location: location.id,
         }),
       })
 
-      const data = await response.json()
-
       if (!response.ok) {
-        throw new Error(data.error || "Failed to create user")
+        const errorData = await response.json()
+        throw new Error(errorData.error || "Failed to create user")
       }
 
-      // Assign to location
-      const supabase = createClient()
-      const { error: assignmentError } = await supabase.from("user_location_assignments").insert({
-        user_id: data.user.id,
-        location_id: location.id,
-        is_active: true,
-        assigned_at: new Date().toISOString(),
+      toast.success("User created and assigned successfully")
+      setNewUserForm({
+        email: "",
+        full_name: "",
+        role: "staff",
+        phone: "",
       })
-
-      if (assignmentError) throw assignmentError
-
-      toast.success("User created and assigned to location successfully")
-
-      // Reset form
-      setNewUserEmail("")
-      setNewUserFullName("")
-      setNewUserRole("")
-      setNewUserPassword("")
-      setShowPassword(false)
-
-      // Reload data
       await loadStaffData()
-      setActiveTab("current")
     } catch (error) {
       console.error("Error creating user:", error)
       toast.error(error instanceof Error ? error.message : "Failed to create user")
-    } finally {
-      setCreatingUser(false)
     }
   }
 
-  const getRoleConfig = (role: string) => {
-    return roleConfig[role as keyof typeof roleConfig] || roleConfig.office
-  }
-
-  const getUserInitials = (name: string) => {
-    return name
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .toUpperCase()
-      .slice(0, 2)
-  }
-
-  const filteredAvailableUsers = availableUsers.filter(
-    (user) =>
-      user.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.role.toLowerCase().includes(searchTerm.toLowerCase()),
-  )
-
-  const filteredCurrentStaff = currentStaff.filter(
-    (staff) =>
-      staff.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      staff.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      staff.role.toLowerCase().includes(searchTerm.toLowerCase()),
-  )
-
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <div className="flex items-center space-x-2">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-4 w-32" />
-        </div>
-        <Skeleton className="h-10 w-full" />
-        <div className="space-y-2">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="flex items-center space-x-3 p-3 border rounded-lg">
-              <Skeleton className="h-10 w-10 rounded-full" />
-              <div className="flex-1 space-y-1">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-3 w-24" />
-              </div>
-              <Skeleton className="h-8 w-20" />
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
+  const activeStaff = currentStaff.filter((s) => s.assignment_is_active)
+  const inactiveStaff = currentStaff.filter((s) => !s.assignment_is_active)
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold">Staff Management</h3>
-          <p className="text-sm text-muted-foreground">
-            {location.name} • {location.city}, {location.state}
-          </p>
-        </div>
-        <Badge variant="outline">{currentStaff.length} staff members</Badge>
-      </div>
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent className="max-w-4xl max-h-[90vh]">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Users className="h-5 w-5" />
+            Staff Management - {location.name}
+          </DialogTitle>
+          <DialogDescription>
+            Manage staff assignments for {location.city}, {location.state}
+          </DialogDescription>
+        </DialogHeader>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="current">Current Staff ({currentStaff.length})</TabsTrigger>
-          <TabsTrigger value="available">Available Users ({availableUsers.length})</TabsTrigger>
-          <TabsTrigger value="create">Create New User</TabsTrigger>
-        </TabsList>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="current">Current Staff ({activeStaff.length})</TabsTrigger>
+            <TabsTrigger value="available">Available Users ({availableUsers.length})</TabsTrigger>
+            <TabsTrigger value="create">Create New User</TabsTrigger>
+          </TabsList>
 
-        <TabsContent value="current" className="space-y-4">
-          <div className="flex items-center space-x-2">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search current staff..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-          </div>
-
-          <ScrollArea className="h-[400px]">
-            <div className="space-y-2">
-              {filteredCurrentStaff.length === 0 ? (
-                <Card>
-                  <CardContent className="flex flex-col items-center justify-center py-8">
-                    <Users className="h-8 w-8 text-muted-foreground mb-2" />
-                    <p className="text-muted-foreground">
-                      {searchTerm ? "No staff members match your search." : "No staff assigned to this location."}
-                    </p>
-                  </CardContent>
-                </Card>
-              ) : (
-                filteredCurrentStaff.map((staff) => {
-                  const config = getRoleConfig(staff.role)
-                  const RoleIcon = config.icon
-
-                  return (
-                    <div key={staff.id} className="flex items-center space-x-3 p-3 border rounded-lg">
-                      <Avatar>
-                        <AvatarFallback className="text-sm">{getUserInitials(staff.full_name)}</AvatarFallback>
-                      </Avatar>
-                      <div className="flex-1">
-                        <div className="flex items-center space-x-2">
-                          <span className="font-medium">{staff.full_name}</span>
-                          <Badge variant="outline" className={`${config.color}`}>
-                            <RoleIcon className="mr-1 h-3 w-3" />
-                            {config.label}
-                          </Badge>
+          <ScrollArea className="h-[500px] mt-4">
+            <TabsContent value="current" className="mt-0">
+              <div className="space-y-4">
+                {/* Active Staff */}
+                {activeStaff.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-lg">Active Staff ({activeStaff.length})</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {activeStaff.map((staff) => (
+                        <div key={staff.id} className="flex items-center justify-between p-3 border rounded-lg">
+                          <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
+                              <Users className="h-5 w-5 text-primary" />
+                            </div>
+                            <div>
+                              <p className="font-medium">{staff.full_name}</p>
+                              <p className="text-sm text-muted-foreground">{staff.email}</p>
+                              <div className="flex items-center gap-2 mt-1">
+                                <Badge variant="secondary">{staff.role}</Badge>
+                                {staff.phone && (
+                                  <span className="text-xs text-muted-foreground flex items-center gap-1">
+                                    <Phone className="h-3 w-3" />
+                                    {staff.phone}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="text-right text-sm text-muted-foreground">
+                              <div className="flex items-center gap-1">
+                                <Calendar className="h-3 w-3" />
+                                Assigned {new Date(staff.assigned_at || staff.created_at).toLocaleDateString()}
+                              </div>
+                            </div>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleRemoveUser(staff.id)}
+                              disabled={loading}
+                            >
+                              <Minus className="h-4 w-4 mr-1" />
+                              Remove
+                            </Button>
+                          </div>
                         </div>
-                        <div className="text-sm text-muted-foreground">{staff.email}</div>
-                        <div className="text-xs text-muted-foreground">
-                          Assigned {new Date(staff.assigned_at).toLocaleDateString()}
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Inactive Staff */}
+                {inactiveStaff.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-lg flex items-center gap-2">
+                        <AlertCircle className="h-5 w-5 text-muted-foreground" />
+                        Previously Assigned ({inactiveStaff.length})
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {inactiveStaff.map((staff) => (
+                        <div
+                          key={staff.id}
+                          className="flex items-center justify-between p-3 border rounded-lg opacity-60"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
+                              <Users className="h-5 w-5 text-muted-foreground" />
+                            </div>
+                            <div>
+                              <p className="font-medium">{staff.full_name}</p>
+                              <p className="text-sm text-muted-foreground">{staff.email}</p>
+                              <div className="flex items-center gap-2 mt-1">
+                                <Badge variant="outline">{staff.role}</Badge>
+                                <Badge variant="secondary">Inactive</Badge>
+                              </div>
+                            </div>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleAssignUser(staff.id)}
+                            disabled={loading}
+                          >
+                            <Plus className="h-4 w-4 mr-1" />
+                            Reassign
+                          </Button>
                         </div>
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => removeUserFromLocation(staff.id)}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <UserMinus className="mr-1 h-3 w-3" />
-                        Remove
-                      </Button>
-                    </div>
-                  )
-                })
-              )}
-            </div>
-          </ScrollArea>
-        </TabsContent>
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
 
-        <TabsContent value="available" className="space-y-4">
-          <div className="flex items-center space-x-2">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search available users..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-          </div>
-
-          <ScrollArea className="h-[400px]">
-            <div className="space-y-2">
-              {filteredAvailableUsers.length === 0 ? (
-                <Card>
-                  <CardContent className="flex flex-col items-center justify-center py-8">
-                    <Users className="h-8 w-8 text-muted-foreground mb-2" />
-                    <p className="text-muted-foreground">
-                      {searchTerm ? "No available users match your search." : "No users available for assignment."}
-                    </p>
-                  </CardContent>
-                </Card>
-              ) : (
-                filteredAvailableUsers.map((user) => {
-                  const config = getRoleConfig(user.role)
-                  const RoleIcon = config.icon
-
-                  return (
-                    <div key={user.id} className="flex items-center space-x-3 p-3 border rounded-lg">
-                      <Avatar>
-                        <AvatarFallback className="text-sm">{getUserInitials(user.full_name)}</AvatarFallback>
-                      </Avatar>
-                      <div className="flex-1">
-                        <div className="flex items-center space-x-2">
-                          <span className="font-medium">{user.full_name}</span>
-                          <Badge variant="outline" className={`${config.color}`}>
-                            <RoleIcon className="mr-1 h-3 w-3" />
-                            {config.label}
-                          </Badge>
-                        </div>
-                        <div className="text-sm text-muted-foreground">{user.email}</div>
-                        <div className="text-xs text-muted-foreground">
-                          Created {new Date(user.created_at).toLocaleDateString()}
-                        </div>
-                      </div>
-                      <Button variant="outline" size="sm" onClick={() => assignUserToLocation(user.id)}>
-                        <UserPlus className="mr-1 h-3 w-3" />
-                        Assign
-                      </Button>
-                    </div>
-                  )
-                })
-              )}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent value="create" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Create New User</CardTitle>
-              <CardDescription>Create a new user and automatically assign them to this location.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email *</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    value={newUserEmail}
-                    onChange={(e) => setNewUserEmail(e.target.value)}
-                    placeholder="user@example.com"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="fullName">Full Name *</Label>
-                  <Input
-                    id="fullName"
-                    value={newUserFullName}
-                    onChange={(e) => setNewUserFullName(e.target.value)}
-                    placeholder="John Doe"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="role">Role *</Label>
-                  <Select value={newUserRole} onValueChange={setNewUserRole}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select role" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="office">Office Staff</SelectItem>
-                      <SelectItem value="aesthetician">Aesthetician</SelectItem>
-                      <SelectItem value="consultant">Consultant</SelectItem>
-                      <SelectItem value="admin">Administrator</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password">Password *</Label>
-                  <div className="relative">
-                    <Input
-                      id="password"
-                      type={showPassword ? "text" : "password"}
-                      value={newUserPassword}
-                      onChange={(e) => setNewUserPassword(e.target.value)}
-                      placeholder="Enter password"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {currentStaff.length === 0 && (
+                  <div className="text-center py-8">
+                    <Users className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <h3 className="text-lg font-medium mb-2">No Staff Assigned</h3>
+                    <p className="text-muted-foreground mb-4">This location doesn't have any staff assigned yet.</p>
+                    <Button onClick={() => setActiveTab("available")}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Assign Staff
                     </Button>
                   </div>
-                </div>
+                )}
               </div>
+            </TabsContent>
 
-              <Alert>
-                <AlertCircle className="h-4 w-4" />
-                <AlertDescription>
-                  The new user will be automatically assigned to <strong>{location.name}</strong> and will receive login
-                  credentials via email.
-                </AlertDescription>
-              </Alert>
-
-              <div className="flex justify-end space-x-2">
-                <Button variant="outline" onClick={() => setActiveTab("current")}>
-                  Cancel
-                </Button>
-                <Button onClick={createNewUser} disabled={creatingUser}>
-                  {creatingUser ? (
-                    <>
-                      <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                      Creating...
-                    </>
+            <TabsContent value="available" className="mt-0">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Available Users</CardTitle>
+                  <CardDescription>Users who are not currently assigned to this location</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {availableUsers.length === 0 ? (
+                    <div className="text-center py-8">
+                      <UserPlus className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                      <h3 className="text-lg font-medium mb-2">No Available Users</h3>
+                      <p className="text-muted-foreground mb-4">
+                        All active users are already assigned to this location.
+                      </p>
+                      <Button onClick={() => setActiveTab("create")}>
+                        <Plus className="mr-2 h-4 w-4" />
+                        Create New User
+                      </Button>
+                    </div>
                   ) : (
-                    <>
-                      <UserPlus className="mr-2 h-4 w-4" />
-                      Create User
-                    </>
+                    <div className="space-y-3">
+                      {availableUsers.map((user) => (
+                        <div key={user.id} className="flex items-center justify-between p-3 border rounded-lg">
+                          <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
+                              <Users className="h-5 w-5 text-primary" />
+                            </div>
+                            <div>
+                              <p className="font-medium">{user.full_name}</p>
+                              <p className="text-sm text-muted-foreground">{user.email}</p>
+                              <div className="flex items-center gap-2 mt-1">
+                                <Badge variant="secondary">{user.role}</Badge>
+                                {user.phone && (
+                                  <span className="text-xs text-muted-foreground flex items-center gap-1">
+                                    <Phone className="h-3 w-3" />
+                                    {user.phone}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleAssignUser(user.id)}
+                            disabled={loading}
+                          >
+                            <Plus className="h-4 w-4 mr-1" />
+                            Assign
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
                   )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+                </CardContent>
+              </Card>
+            </TabsContent>
 
-      <div className="flex justify-end">
-        <Button variant="outline" onClick={onClose}>
-          Close
-        </Button>
-      </div>
-    </div>
+            <TabsContent value="create" className="mt-0">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Create New User</CardTitle>
+                  <CardDescription>Create a new user and automatically assign them to this location</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="email">Email *</Label>
+                      <Input
+                        id="email"
+                        type="email"
+                        value={newUserForm.email}
+                        onChange={(e) => setNewUserForm((prev) => ({ ...prev, email: e.target.value }))}
+                        placeholder="user@example.com"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="full_name">Full Name *</Label>
+                      <Input
+                        id="full_name"
+                        value={newUserForm.full_name}
+                        onChange={(e) => setNewUserForm((prev) => ({ ...prev, full_name: e.target.value }))}
+                        placeholder="John Doe"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="role">Role</Label>
+                      <Select
+                        value={newUserForm.role}
+                        onValueChange={(value) => setNewUserForm((prev) => ({ ...prev, role: value }))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="staff">Staff</SelectItem>
+                          <SelectItem value="aesthetician">Aesthetician</SelectItem>
+                          <SelectItem value="manager">Manager</SelectItem>
+                          <SelectItem value="admin">Admin</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="phone">Phone</Label>
+                      <Input
+                        id="phone"
+                        type="tel"
+                        value={newUserForm.phone}
+                        onChange={(e) => setNewUserForm((prev) => ({ ...prev, phone: e.target.value }))}
+                        placeholder="(555) 123-4567"
+                      />
+                    </div>
+                  </div>
+
+                  <Separator />
+
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        setNewUserForm({
+                          email: "",
+                          full_name: "",
+                          role: "staff",
+                          phone: "",
+                        })
+                      }
+                    >
+                      Clear
+                    </Button>
+                    <Button onClick={handleCreateUser} disabled={loading}>
+                      <UserPlus className="mr-2 h-4 w-4" />
+                      Create & Assign User
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </ScrollArea>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
   )
 }
