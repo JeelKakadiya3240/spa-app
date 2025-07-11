@@ -215,20 +215,21 @@ export default function TreatmentsPage() {
                     </span>
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 bg-background border-border">
-                  <DropdownMenuLabel className="text-foreground">Filter by Category</DropdownMenuLabel>
-                  <DropdownMenuSeparator className="bg-border" />
-                  <DropdownMenuItem
-                    onClick={() => setSelectedCategory("all")}
-                    className="text-foreground hover:bg-accent hover:text-accent-foreground"
-                  >
+                <DropdownMenuContent
+                  align="end"
+                  className="w-56 bg-popover border text-popover-foreground shadow-md"
+                  sideOffset={4}
+                >
+                  <DropdownMenuLabel>Filter by Category</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setSelectedCategory("all")} className="cursor-pointer">
                     All Categories
                   </DropdownMenuItem>
                   {categories.map((category) => (
                     <DropdownMenuItem
                       key={category.id}
                       onClick={() => setSelectedCategory(category.id)}
-                      className="text-foreground hover:bg-accent hover:text-accent-foreground"
+                      className="cursor-pointer"
                     >
                       <div className="flex items-center gap-2">
                         <div className="h-3 w-3 rounded-full" style={{ backgroundColor: category.color }} />
@@ -308,18 +309,22 @@ export default function TreatmentsPage() {
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="bg-background border-border">
-                            <DropdownMenuLabel className="text-foreground">Actions</DropdownMenuLabel>
-                            <DropdownMenuItem className="text-foreground hover:bg-accent hover:text-accent-foreground">
+                          <DropdownMenuContent
+                            align="end"
+                            className="bg-popover border text-popover-foreground shadow-md"
+                            sideOffset={4}
+                          >
+                            <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                            <DropdownMenuItem className="cursor-pointer">
                               <Eye className="mr-2 h-4 w-4" />
                               View details
                             </DropdownMenuItem>
-                            <DropdownMenuItem className="text-foreground hover:bg-accent hover:text-accent-foreground">
+                            <DropdownMenuItem className="cursor-pointer">
                               <Edit className="mr-2 h-4 w-4" />
                               Edit treatment
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator className="bg-border" />
-                            <DropdownMenuItem className="text-destructive hover:bg-destructive hover:text-destructive-foreground">
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="text-destructive cursor-pointer">
                               <Trash2 className="mr-2 h-4 w-4" />
                               Delete treatment
                             </DropdownMenuItem>
