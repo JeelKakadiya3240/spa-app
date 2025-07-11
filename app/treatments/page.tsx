@@ -24,9 +24,11 @@ import {
   ShoppingCart,
   Tag,
   TestTube,
-  TrendingUp,
   AlertCircle,
+  Activity,
+  CheckCircle,
 } from "lucide-react"
+import { DashboardLayout } from "@/components/dashboard-layout"
 import { TreatmentSystemTester } from "@/components/treatment-system-tester"
 import { LocationSystemTester } from "@/components/location-system-tester"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
@@ -34,16 +36,16 @@ import { PackageManagement } from "@/components/package-management"
 import { ProductListManagement } from "@/components/products/product-list-management"
 import { ProductCategoriesManagement } from "@/components/products/product-categories-management"
 import { CategoryManagement } from "@/components/category-management"
-import { LocationTreatmentManager } from "@/components/location-treatment-manager"
 import { createClient } from "@/lib/supabase"
+import { toast } from "@/hooks/use-toast"
 
 interface Treatment {
   id: string
   name: string
   description?: string
-  duration?: number
-  price?: number
-  category_id?: string
+  duration: number
+  base_price: number
+  treatment_categories?: string
   is_active: boolean
   created_at: string
   updated_at: string
@@ -65,6 +67,8 @@ interface Location {
   id: string
   name: string
   slug: string
+  city: string
+  state: string
   is_active: boolean
 }
 
@@ -77,7 +81,7 @@ interface TreatmentStats {
   totalRevenue: number
 }
 
-export default function TreatmentsPage() {
+function TreatmentsPageContent() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [locations, setLocations] = useState<Location[]>([])
@@ -93,7 +97,6 @@ export default function TreatmentsPage() {
   const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
-  const [selectedLocation, setSelectedLocation] = useState<string>("all")
 
   const supabase = createClient()
 
@@ -103,12 +106,22 @@ export default function TreatmentsPage() {
       setLoading(true)
       setError(null)
 
-      // Fetch treatments with categories
+      console.log("🔄 Fetching treatments data...")
+
+      // Fetch treatments with categories - using correct column names
       const { data: treatmentsData, error: treatmentsError } = await supabase
         .from("treatments")
         .select(`
-          *,
-          treatment_categories (
+          id,
+          name,
+          description,
+          duration,
+          base_price,
+          treatment_categories,
+          is_active,
+          created_at,
+          updated_at,
+          treatment_categories!treatment_categories (
             id,
             name,
             color
@@ -117,50 +130,61 @@ export default function TreatmentsPage() {
         .order("name")
 
       if (treatmentsError) {
+        console.error("❌ Error fetching treatments:", treatmentsError)
         throw new Error(`Failed to fetch treatments: ${treatmentsError.message}`)
       }
+
+      console.log("✅ Treatments fetched:", treatmentsData?.length || 0)
 
       // Fetch categories
       const { data: categoriesData, error: categoriesError } = await supabase
         .from("treatment_categories")
-        .select("*")
+        .select("id, name, color, is_active")
         .eq("is_active", true)
         .order("name")
 
       if (categoriesError) {
+        console.error("❌ Error fetching categories:", categoriesError)
         throw new Error(`Failed to fetch categories: ${categoriesError.message}`)
       }
+
+      console.log("✅ Categories fetched:", categoriesData?.length || 0)
 
       // Fetch locations
       const { data: locationsData, error: locationsError } = await supabase
         .from("locations")
-        .select("id, name, slug, is_active")
+        .select("id, name, slug, city, state, is_active")
         .eq("is_active", true)
         .order("name")
 
       if (locationsError) {
+        console.error("❌ Error fetching locations:", locationsError)
         throw new Error(`Failed to fetch locations: ${locationsError.message}`)
       }
 
-      // Process treatments data
+      console.log("✅ Locations fetched:", locationsData?.length || 0)
+
+      // Process treatments data - handle the joined category data
       const processedTreatments =
         treatmentsData?.map((treatment) => ({
           ...treatment,
-          category: treatment.treatment_categories,
+          category: Array.isArray(treatment.treatment_categories)
+            ? treatment.treatment_categories[0]
+            : treatment.treatment_categories,
         })) || []
 
       setTreatments(processedTreatments)
       setCategories(categoriesData || [])
       setLocations(locationsData || [])
 
-      // Calculate stats
+      // Calculate stats using base_price
       const totalTreatments = processedTreatments.length
       const activeTreatments = processedTreatments.filter((t) => t.is_active).length
       const inactiveTreatments = totalTreatments - activeTreatments
 
-      const prices = processedTreatments.filter((t) => t.price && t.price > 0).map((t) => t.price!)
+      const prices = processedTreatments.filter((t) => t.base_price && t.base_price > 0).map((t) => t.base_price)
 
-      const durations = processedTreatments.filter((t) => t.duration && t.duration > 0).map((t) => t.duration!)
+      const durations = processedTreatments.filter((t) => t.duration && t.duration > 0).map((t) => t.duration)
 
       const averagePrice = prices.length > 0 ? prices.reduce((sum, price) => sum + price, 0) / prices.length : 0
 
@@ -177,9 +201,21 @@ export default function TreatmentsPage() {
         averageDuration,
         totalRevenue,
       })
+
+      console.log("📊 Stats calculated:", {
+        total: totalTreatments,
+        active: activeTreatments,
+        averagePrice: averagePrice.toFixed(2),
+        averageDuration: averageDuration.toFixed(1),
+      })
     } catch (err) {
-      console.error("Error fetching data:", err)
+      console.error("❌ Error fetching data:", err)
       setError(err instanceof Error ? err.message : "Failed to fetch data")
+      toast({
+        title: "Error Loading Data",
+        description: err instanceof Error ? err.message : "Failed to fetch data",
+        variant: "destructive",
+      })
     } finally {
       setLoading(false)
     }
@@ -195,7 +231,7 @@ export default function TreatmentsPage() {
       treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       treatment.description?.toLowerCase().includes(searchTerm.toLowerCase())
 
-    const matchesCategory = selectedCategory === "all" || treatment.category_id === selectedCategory
+    const matchesCategory = selectedCategory === "all" || treatment.treatment_categories === selectedCategory
 
     return matchesSearch && matchesCategory
   })
@@ -283,18 +319,14 @@ export default function TreatmentsPage() {
         )}
         <div className="flex items-center justify-between text-sm">
           <div className="flex items-center gap-4">
-            {treatment.duration && (
-              <div className="flex items-center gap-1 text-muted-foreground">
-                <Clock className="h-4 w-4" />
-                <span>{treatment.duration} min</span>
-              </div>
-            )}
-            {treatment.price && (
-              <div className="flex items-center gap-1 text-muted-foreground">
-                <DollarSign className="h-4 w-4" />
-                <span>${treatment.price}</span>
-              </div>
-            )}
+            <div className="flex items-center gap-1 text-muted-foreground">
+              <Clock className="h-4 w-4" />
+              <span>{treatment.duration} min</span>
+            </div>
+            <div className="flex items-center gap-1 text-muted-foreground">
+              <DollarSign className="h-4 w-4" />
+              <span>${treatment.base_price}</span>
+            </div>
           </div>
         </div>
       </CardContent>
@@ -374,7 +406,7 @@ export default function TreatmentsPage() {
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">Total Treatments</CardTitle>
-                    <Stethoscope className="h-4 w-4 text-muted-foreground" />
+                    <Activity className="h-4 w-4 text-blue-500" />
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">{stats.total}</div>
@@ -386,8 +418,19 @@ export default function TreatmentsPage() {
 
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium">Active Treatments</CardTitle>
+                    <CheckCircle className="h-4 w-4 text-green-500" />
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold">{stats.active}</div>
+                    <p className="text-xs text-muted-foreground">Currently available</p>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">Average Price</CardTitle>
-                    <DollarSign className="h-4 w-4 text-muted-foreground" />
+                    <DollarSign className="h-4 w-4 text-green-500" />
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">${stats.averagePrice.toFixed(0)}</div>
@@ -398,22 +441,11 @@ export default function TreatmentsPage() {
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">Average Duration</CardTitle>
-                    <Clock className="h-4 w-4 text-muted-foreground" />
+                    <Clock className="h-4 w-4 text-purple-500" />
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">{Math.round(stats.averageDuration)} min</div>
                     <p className="text-xs text-muted-foreground">Per treatment session</p>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Total Value</CardTitle>
-                    <TrendingUp className="h-4 w-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">${stats.totalRevenue.toLocaleString()}</div>
-                    <p className="text-xs text-muted-foreground">Combined treatment value</p>
                   </CardContent>
                 </Card>
               </div>
@@ -477,32 +509,123 @@ export default function TreatmentsPage() {
 
         {/* Add-ons Tab */}
         <TabsContent value="addons">
-          <TreatmentAddonManager />
+          <Card>
+            <CardHeader>
+              <CardTitle>Treatment Add-ons</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <TreatmentAddonManager />
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Packages Tab */}
         <TabsContent value="packages">
-          <PackageManagement />
+          <Card>
+            <CardHeader>
+              <CardTitle>Treatment Packages</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PackageManagement />
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Products Tab */}
         <TabsContent value="products">
-          <ProductListManagement />
+          <Card>
+            <CardHeader>
+              <CardTitle>Product Management</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ProductListManagement />
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Categories Tab */}
         <TabsContent value="categories">
-          <CategoryManagement />
+          <Card>
+            <CardHeader>
+              <CardTitle>Treatment Categories</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <CategoryManagement />
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Product Categories Tab */}
         <TabsContent value="product-categories">
-          <ProductCategoriesManagement />
+          <Card>
+            <CardHeader>
+              <CardTitle>Product Categories</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ProductCategoriesManagement />
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Location Management Tab */}
         <TabsContent value="locations">
-          <LocationTreatmentManager />
+          <Card>
+            <CardHeader>
+              <CardTitle>Location Treatment Management</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Configure treatments for specific locations with custom pricing and settings
+              </p>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <Alert>
+                  <MapPin className="h-4 w-4" />
+                  <AlertDescription>
+                    <strong>Location Management:</strong> Click on any location below to configure its treatments, set
+                    custom pricing, and manage availability.
+                  </AlertDescription>
+                </Alert>
+
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {locations.map((location) => (
+                    <Card key={location.id} className="hover:shadow-md transition-shadow">
+                      <CardContent className="p-4">
+                        <div className="space-y-3">
+                          <div>
+                            <h3 className="font-semibold text-lg">{location.name}</h3>
+                            <p className="text-sm text-muted-foreground">
+                              {location.city}, {location.state}
+                            </p>
+                            <p className="text-xs text-blue-600 font-mono">/{location.slug}/treatments</p>
+                          </div>
+                          <Button variant="outline" size="sm" asChild className="w-full bg-transparent">
+                            <a href={`/locations/${location.slug}/treatments`}>
+                              <MapPin className="h-4 w-4 mr-2" />
+                              Configure Treatments
+                            </a>
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+
+                {locations.length === 0 && (
+                  <div className="text-center py-12 text-muted-foreground">
+                    <MapPin className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                    <h3 className="text-lg font-medium mb-2">No locations found</h3>
+                    <p className="text-sm mb-4">Create locations first to manage their treatments.</p>
+                    <Button variant="outline" asChild>
+                      <a href="/locations">
+                        <Plus className="h-4 w-4 mr-2" />
+                        Go to Locations
+                      </a>
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Test Treatments Tab */}
@@ -516,5 +639,13 @@ export default function TreatmentsPage() {
         </TabsContent>
       </Tabs>
     </div>
+  )
+}
+
+export default function TreatmentsPage() {
+  return (
+    <DashboardLayout>
+      <TreatmentsPageContent />
+    </DashboardLayout>
   )
 }
