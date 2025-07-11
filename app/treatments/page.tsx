@@ -208,17 +208,28 @@ export default function TreatmentsPage() {
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline">
-                    Category:{" "}
-                    {selectedCategory === "all" ? "All" : categories.find((c) => c.id === selectedCategory)?.name}
+                  <Button variant="outline" className="w-full sm:w-auto justify-between bg-transparent">
+                    <span>
+                      Category:{" "}
+                      {selectedCategory === "all" ? "All" : categories.find((c) => c.id === selectedCategory)?.name}
+                    </span>
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuLabel>Filter by Category</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setSelectedCategory("all")}>All Categories</DropdownMenuItem>
+                <DropdownMenuContent align="end" className="w-56 bg-background border-border">
+                  <DropdownMenuLabel className="text-foreground">Filter by Category</DropdownMenuLabel>
+                  <DropdownMenuSeparator className="bg-border" />
+                  <DropdownMenuItem
+                    onClick={() => setSelectedCategory("all")}
+                    className="text-foreground hover:bg-accent hover:text-accent-foreground"
+                  >
+                    All Categories
+                  </DropdownMenuItem>
                   {categories.map((category) => (
-                    <DropdownMenuItem key={category.id} onClick={() => setSelectedCategory(category.id)}>
+                    <DropdownMenuItem
+                      key={category.id}
+                      onClick={() => setSelectedCategory(category.id)}
+                      className="text-foreground hover:bg-accent hover:text-accent-foreground"
+                    >
                       <div className="flex items-center gap-2">
                         <div className="h-3 w-3 rounded-full" style={{ backgroundColor: category.color }} />
                         {category.name}
@@ -297,18 +308,18 @@ export default function TreatmentsPage() {
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                            <DropdownMenuItem>
+                          <DropdownMenuContent align="end" className="bg-background border-border">
+                            <DropdownMenuLabel className="text-foreground">Actions</DropdownMenuLabel>
+                            <DropdownMenuItem className="text-foreground hover:bg-accent hover:text-accent-foreground">
                               <Eye className="mr-2 h-4 w-4" />
                               View details
                             </DropdownMenuItem>
-                            <DropdownMenuItem>
+                            <DropdownMenuItem className="text-foreground hover:bg-accent hover:text-accent-foreground">
                               <Edit className="mr-2 h-4 w-4" />
                               Edit treatment
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-destructive">
+                            <DropdownMenuSeparator className="bg-border" />
+                            <DropdownMenuItem className="text-destructive hover:bg-destructive hover:text-destructive-foreground">
                               <Trash2 className="mr-2 h-4 w-4" />
                               Delete treatment
                             </DropdownMenuItem>
