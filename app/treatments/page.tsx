@@ -1,101 +1,168 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { DashboardLayout } from "@/components/dashboard-layout"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
   Plus,
   Search,
   MoreHorizontal,
   Edit,
   Trash2,
-  Eye,
+  Copy,
+  Activity,
+  CheckCircle,
+  DollarSign,
+  Clock,
   Package,
   ShoppingCart,
   FolderOpen,
-  Sparkles,
+  MapPin,
+  TestTube,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase"
+import { DashboardLayout } from "@/components/dashboard-layout"
 
 interface Treatment {
   id: string
   name: string
-  description: string | null
-  duration: number
+  description: string
   base_price: number
-  category_id: string | null
+  duration: number
   is_active: boolean
-  created_at: string
-  updated_at: string
-  treatment_categories?: {
+  category_id: string
+  category?: {
     name: string
     color: string
   }
 }
 
-interface TreatmentCategory {
+interface Category {
   id: string
   name: string
   color: string
-  is_active: boolean
 }
 
-const navigationOptions = [
-  { value: "treatments", label: "Treatments", icon: Package },
-  { value: "add-ons", label: "Add-ons", icon: Sparkles },
-  { value: "packages", label: "Packages", icon: Package },
-  { value: "products", label: "Products", icon: ShoppingCart },
-  { value: "categories", label: "Treatment Categories", icon: FolderOpen },
-  { value: "product-categories", label: "Product Categories", icon: FolderOpen },
+interface TreatmentStats {
+  total: number
+  active: number
+  inactive: number
+  averagePrice: number
+  averageDuration: number
+}
+
+const tabOptions = [
+  { id: "treatments", label: "Treatments", icon: Package },
+  { id: "add-ons", label: "Add-ons", icon: Plus },
+  { id: "packages", label: "Packages", icon: Package },
+  { id: "products", label: "Products", icon: ShoppingCart },
+  { id: "categories", label: "Categories", icon: FolderOpen },
+  { id: "product-categories", label: "Product Categories", icon: FolderOpen },
+  { id: "location-management", label: "Location Management", icon: MapPin },
+  { id: "test-treatments", label: "Test Treatments", icon: TestTube },
+  { id: "test-locations", label: "Test Locations", icon: TestTube },
 ]
 
 export default function TreatmentsPage() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
-  const [categories, setCategories] = useState<TreatmentCategory[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [stats, setStats] = useState<TreatmentStats>({
+    total: 0,
+    active: 0,
+    inactive: 0,
+    averagePrice: 0,
+    averageDuration: 0,
+  })
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
-  const [activeSection, setActiveSection] = useState("treatments")
+  const [activeTab, setActiveTab] = useState("treatments")
   const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (activeSection === "treatments") {
-      fetchTreatments()
-      fetchCategories()
-    }
-  }, [activeSection])
+    fetchTreatments()
+    fetchCategories()
+  }, [])
 
   const fetchTreatments = async () => {
     try {
+      setIsLoading(true)
+      setError(null)
       const supabase = createClient()
+
+      console.log("Fetching treatments...")
+
       const { data, error } = await supabase
         .from("treatments")
         .select(`
-          *,
-          treatment_categories (
+          id,
+          name,
+          description,
+          base_price,
+          duration,
+          is_active,
+          category_id,
+          treatment_categories!inner(
             name,
             color
           )
         `)
-        .eq("is_active", true)
         .order("name")
 
-      if (error) throw error
-      setTreatments(data || [])
-    } catch (error) {
-      console.error("Failed to fetch treatments:", error)
+      if (error) {
+        console.error("Error fetching treatments:", error)
+        setError(`Failed to fetch treatments: ${error.message}`)
+        return
+      }
+
+      console.log("Raw treatments data:", data)
+
+      // Transform the data to match our interface
+      const transformedTreatments: Treatment[] = (data || []).map((treatment) => ({
+        id: treatment.id,
+        name: treatment.name,
+        description: treatment.description,
+        base_price: treatment.base_price,
+        duration: treatment.duration,
+        is_active: treatment.is_active,
+        category_id: treatment.category_id,
+        category: treatment.treatment_categories
+          ? {
+              name: treatment.treatment_categories.name,
+              color: treatment.treatment_categories.color,
+            }
+          : undefined,
+      }))
+
+      console.log("Transformed treatments:", transformedTreatments)
+      setTreatments(transformedTreatments)
+
+      // Calculate stats
+      const totalTreatments = transformedTreatments.length
+      const activeTreatments = transformedTreatments.filter((t) => t.is_active).length
+      const inactiveTreatments = totalTreatments - activeTreatments
+      const averagePrice =
+        totalTreatments > 0
+          ? transformedTreatments.reduce((sum, t) => sum + (t.base_price || 0), 0) / totalTreatments
+          : 0
+      const averageDuration =
+        totalTreatments > 0 ? transformedTreatments.reduce((sum, t) => sum + (t.duration || 0), 0) / totalTreatments : 0
+
+      setStats({
+        total: totalTreatments,
+        active: activeTreatments,
+        inactive: inactiveTreatments,
+        averagePrice,
+        averageDuration,
+      })
+    } catch (err) {
+      console.error("Unexpected error:", err)
+      setError("An unexpected error occurred while fetching treatments")
     } finally {
       setIsLoading(false)
     }
@@ -104,16 +171,17 @@ export default function TreatmentsPage() {
   const fetchCategories = async () => {
     try {
       const supabase = createClient()
-      const { data, error } = await supabase
-        .from("treatment_categories")
-        .select("*")
-        .eq("is_active", true)
-        .order("name")
 
-      if (error) throw error
+      const { data, error } = await supabase.from("treatment_categories").select("*").order("name")
+
+      if (error) {
+        console.error("Error fetching categories:", error)
+        return
+      }
+
       setCategories(data || [])
-    } catch (error) {
-      console.error("Failed to fetch categories:", error)
+    } catch (err) {
+      console.error("Error fetching categories:", err)
     }
   }
 
@@ -125,347 +193,243 @@ export default function TreatmentsPage() {
     return matchesSearch && matchesCategory
   })
 
-  const formatPrice = (price: number) => {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(price)
-  }
-
-  const formatDuration = (minutes: number) => {
-    const hours = Math.floor(minutes / 60)
-    const mins = minutes % 60
-    if (hours > 0) {
-      return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
-    }
-    return `${mins}m`
-  }
-
-  const renderSectionContent = () => {
-    switch (activeSection) {
-      case "treatments":
-        return renderTreatmentsContent()
-      case "add-ons":
-        return (
-          <Card>
-            <CardContent className="p-8 text-center">
-              <Sparkles className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-              <h3 className="text-lg font-semibold mb-2">Add-ons Coming Soon</h3>
-              <p className="text-muted-foreground">Manage treatment add-ons and enhancements</p>
-            </CardContent>
-          </Card>
-        )
-      case "packages":
-        return (
-          <Card>
-            <CardContent className="p-8 text-center">
-              <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-              <h3 className="text-lg font-semibold mb-2">Packages Coming Soon</h3>
-              <p className="text-muted-foreground">Create and manage treatment packages</p>
-            </CardContent>
-          </Card>
-        )
-      case "products":
-        return (
-          <Card>
-            <CardContent className="p-8 text-center">
-              <ShoppingCart className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-              <h3 className="text-lg font-semibold mb-2">Products Coming Soon</h3>
-              <p className="text-muted-foreground">Manage retail products and inventory</p>
-            </CardContent>
-          </Card>
-        )
-      case "categories":
-        return (
-          <Card>
-            <CardContent className="p-8 text-center">
-              <FolderOpen className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-              <h3 className="text-lg font-semibold mb-2">Treatment Categories Coming Soon</h3>
-              <p className="text-muted-foreground">Organize treatments into categories</p>
-            </CardContent>
-          </Card>
-        )
-      case "product-categories":
-        return (
-          <Card>
-            <CardContent className="p-8 text-center">
-              <FolderOpen className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-              <h3 className="text-lg font-semibold mb-2">Product Categories Coming Soon</h3>
-              <p className="text-muted-foreground">Organize products into categories</p>
-            </CardContent>
-          </Card>
-        )
-      default:
-        return renderTreatmentsContent()
-    }
-  }
-
-  const renderTreatmentsContent = () => {
-    if (isLoading) {
-      return (
-        <div className="flex items-center justify-center h-64">
-          <div className="text-center">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
-            <p className="text-muted-foreground">Loading treatments...</p>
+  const renderTreatmentCard = (treatment: Treatment) => (
+    <Card key={treatment.id} className="hover:shadow-md transition-shadow">
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between">
+          <div className="space-y-1">
+            <CardTitle className="text-lg">{treatment.name}</CardTitle>
+            <CardDescription className="text-sm">{treatment.description || "No description available"}</CardDescription>
           </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="bg-popover border text-popover-foreground shadow-md">
+              <DropdownMenuItem className="cursor-pointer">
+                <Edit className="mr-2 h-4 w-4" />
+                Edit
+              </DropdownMenuItem>
+              <DropdownMenuItem className="cursor-pointer">
+                <Copy className="mr-2 h-4 w-4" />
+                Duplicate
+              </DropdownMenuItem>
+              <DropdownMenuItem className="text-destructive cursor-pointer">
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      )
-    }
-
-    return (
-      <div className="space-y-6">
-        {/* Stats Cards */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Treatments</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{treatments.length}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Categories</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{categories.length}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Avg. Duration</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {treatments.length > 0
-                  ? formatDuration(Math.round(treatments.reduce((sum, t) => sum + t.duration, 0) / treatments.length))
-                  : "0m"}
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Avg. Price</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {treatments.length > 0
-                  ? formatPrice(treatments.reduce((sum, t) => sum + t.base_price, 0) / treatments.length)
-                  : "$0"}
-              </div>
-            </CardContent>
-          </Card>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-4">
+            <div className="text-sm">
+              <span className="font-semibold">${treatment.base_price}</span>
+            </div>
+            <div className="text-sm text-muted-foreground">{treatment.duration} min</div>
+            {treatment.category && (
+              <Badge
+                variant="secondary"
+                className="text-xs"
+                style={{
+                  backgroundColor: `${treatment.category.color}20`,
+                  color: treatment.category.color,
+                  borderColor: `${treatment.category.color}40`,
+                }}
+              >
+                {treatment.category.name}
+              </Badge>
+            )}
+          </div>
+          <Badge variant={treatment.is_active ? "default" : "secondary"}>
+            {treatment.is_active ? "Active" : "Inactive"}
+          </Badge>
         </div>
+      </CardContent>
+    </Card>
+  )
 
-        {/* Filters */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Treatments</CardTitle>
-            <CardDescription>A list of all treatments and services offered</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+  const renderTabContent = () => {
+    switch (activeTab) {
+      case "treatments":
+        return (
+          <div className="space-y-6">
+            {/* Search and Filters */}
+            <div className="flex flex-col sm:flex-row gap-4">
               <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
                 <Input
-                  placeholder="Search treatments..."
+                  placeholder="Search treatments and add-ons..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-10"
                 />
               </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="w-full sm:w-auto justify-between bg-transparent">
-                    <span>
-                      Category:{" "}
-                      {selectedCategory === "all" ? "All" : categories.find((c) => c.id === selectedCategory)?.name}
-                    </span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="w-56 bg-popover border text-popover-foreground shadow-md"
-                  sideOffset={4}
-                >
-                  <DropdownMenuLabel>Filter by Category</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setSelectedCategory("all")} className="cursor-pointer">
-                    All Categories
-                  </DropdownMenuItem>
+              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                <SelectTrigger className="w-full sm:w-[200px]">
+                  <SelectValue placeholder="All Categories" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Categories</SelectItem>
                   {categories.map((category) => (
-                    <DropdownMenuItem
-                      key={category.id}
-                      onClick={() => setSelectedCategory(category.id)}
-                      className="cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className="h-3 w-3 rounded-full" style={{ backgroundColor: category.color }} />
-                        {category.name}
-                      </div>
-                    </DropdownMenuItem>
+                    <SelectItem key={category.id} value={category.id}>
+                      {category.name}
+                    </SelectItem>
                   ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                </SelectContent>
+              </Select>
             </div>
-          </CardContent>
-        </Card>
 
-        {/* Treatments Table */}
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Duration</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredTreatments.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8">
-                      <div className="text-muted-foreground">
-                        {searchTerm || selectedCategory !== "all"
-                          ? "No treatments found matching your filters"
-                          : "No treatments found"}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredTreatments.map((treatment) => (
-                    <TableRow key={treatment.id}>
-                      <TableCell>
-                        <div>
-                          <div className="font-medium">{treatment.name}</div>
-                          {treatment.description && (
-                            <div className="text-sm text-muted-foreground line-clamp-1">{treatment.description}</div>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {treatment.treatment_categories && (
-                          <Badge
-                            variant="secondary"
-                            className="text-xs"
-                            style={{
-                              backgroundColor: `${treatment.treatment_categories.color}20`,
-                              color: treatment.treatment_categories.color,
-                              borderColor: `${treatment.treatment_categories.color}40`,
-                            }}
-                          >
-                            {treatment.treatment_categories.name}
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>{formatDuration(treatment.duration)}</TableCell>
-                      <TableCell>{formatPrice(treatment.base_price)}</TableCell>
-                      <TableCell>
-                        <Badge variant={treatment.is_active ? "default" : "secondary"}>
-                          {treatment.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                              <span className="sr-only">Open menu</span>
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            className="bg-popover border text-popover-foreground shadow-md"
-                            sideOffset={4}
-                          >
-                            <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                            <DropdownMenuItem className="cursor-pointer">
-                              <Eye className="mr-2 h-4 w-4" />
-                              View details
-                            </DropdownMenuItem>
-                            <DropdownMenuItem className="cursor-pointer">
-                              <Edit className="mr-2 h-4 w-4" />
-                              Edit treatment
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-destructive cursor-pointer">
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete treatment
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-    )
+            {/* Treatment Cards */}
+            {isLoading ? (
+              <div className="text-center py-8">
+                <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-current border-r-transparent"></div>
+                <p className="mt-2 text-muted-foreground">Loading treatments...</p>
+              </div>
+            ) : error ? (
+              <div className="text-center py-8">
+                <p className="text-destructive">{error}</p>
+                <Button onClick={fetchTreatments} className="mt-4">
+                  Try Again
+                </Button>
+              </div>
+            ) : filteredTreatments.length === 0 ? (
+              <div className="text-center py-8">
+                <p className="text-muted-foreground">No treatments found matching your criteria.</p>
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {filteredTreatments.map(renderTreatmentCard)}
+              </div>
+            )}
+          </div>
+        )
+      default:
+        return (
+          <div className="text-center py-8">
+            <p className="text-muted-foreground">Content for {activeTab} coming soon...</p>
+          </div>
+        )
+    }
   }
-
-  const currentSection = navigationOptions.find((option) => option.value === activeSection)
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Products & Services</h1>
-            <p className="text-muted-foreground">Manage your treatments, services, products, and categories</p>
+            <h1 className="text-3xl font-bold tracking-tight">Treatments & Services</h1>
+            <p className="text-muted-foreground">Manage your spa treatments, services, and packages</p>
           </div>
-          <Button>
+          <Button className="w-full sm:w-auto">
             <Plus className="mr-2 h-4 w-4" />
-            Add {currentSection?.label.slice(0, -1) || "Item"}
+            Add Treatment
           </Button>
         </div>
 
-        {/* Navigation Selector */}
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-4">
-              <span className="text-sm font-medium text-muted-foreground">View:</span>
-              <Select value={activeSection} onValueChange={setActiveSection}>
-                <SelectTrigger className="w-full sm:w-[250px]">
-                  <SelectValue>
+        {/* Mobile Tab Selector */}
+        <div className="block lg:hidden">
+          <Select value={activeTab} onValueChange={setActiveTab}>
+            <SelectTrigger className="w-full">
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const currentTab = tabOptions.find((tab) => tab.id === activeTab)
+                  const Icon = currentTab?.icon || Package
+                  return (
+                    <>
+                      <Icon className="h-4 w-4" />
+                      <span>{currentTab?.label || "Select Tab"}</span>
+                    </>
+                  )
+                })()}
+              </div>
+            </SelectTrigger>
+            <SelectContent position="popper" sideOffset={4}>
+              {tabOptions.map((tab) => {
+                const Icon = tab.icon
+                return (
+                  <SelectItem key={tab.id} value={tab.id}>
                     <div className="flex items-center gap-2">
-                      {currentSection && (
-                        <>
-                          <currentSection.icon className="h-4 w-4" />
-                          <span>{currentSection.label}</span>
-                        </>
-                      )}
+                      <Icon className="h-4 w-4" />
+                      <span>{tab.label}</span>
                     </div>
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {navigationOptions.map((option) => {
-                    const Icon = option.icon
-                    return (
-                      <SelectItem key={option.value} value={option.value}>
-                        <div className="flex items-center gap-2">
-                          <Icon className="h-4 w-4" />
-                          <span>{option.label}</span>
-                        </div>
-                      </SelectItem>
-                    )
-                  })}
-                </SelectContent>
-              </Select>
-            </div>
-          </CardContent>
-        </Card>
+                  </SelectItem>
+                )
+              })}
+            </SelectContent>
+          </Select>
+        </div>
 
-        {/* Section Content */}
-        {renderSectionContent()}
+        {/* Desktop Tabs */}
+        <div className="hidden lg:block">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            <TabsList className="grid w-full grid-cols-9">
+              {tabOptions.map((tab) => {
+                const Icon = tab.icon
+                return (
+                  <TabsTrigger key={tab.id} value={tab.id} className="flex items-center gap-2 text-xs xl:text-sm">
+                    <Icon className="h-4 w-4" />
+                    <span className="hidden xl:inline">{tab.label}</span>
+                  </TabsTrigger>
+                )
+              })}
+            </TabsList>
+          </Tabs>
+        </div>
+
+        {/* Stats Cards */}
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Total Treatments</CardTitle>
+              <Activity className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{stats.total}</div>
+              <p className="text-xs text-muted-foreground">
+                {stats.active} active, {stats.inactive} inactive
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Active Treatments</CardTitle>
+              <CheckCircle className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{stats.active}</div>
+              <p className="text-xs text-muted-foreground">Currently available</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Average Price</CardTitle>
+              <DollarSign className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">${Math.round(stats.averagePrice)}</div>
+              <p className="text-xs text-muted-foreground">Per treatment session</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Average Duration</CardTitle>
+              <Clock className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{Math.round(stats.averageDuration)} min</div>
+              <p className="text-xs text-muted-foreground">Per treatment session</p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Tab Content */}
+        {renderTabContent()}
       </div>
     </DashboardLayout>
   )
