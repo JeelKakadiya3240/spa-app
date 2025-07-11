@@ -29,6 +29,8 @@ import { CreateLocationForm } from "@/components/create-location-form"
 import { EditLocationForm } from "@/components/edit-location-form"
 import { LocationStaffDialog } from "@/components/location-staff-dialog"
 import { InventoryDashboard } from "@/components/products/inventory-dashboard"
+import { DashboardLayout } from "@/components/dashboard-layout"
+import { createClient } from "@/lib/supabase"
 
 interface Location {
   id: string
@@ -73,13 +75,32 @@ export default function LocationsPage() {
       setLoading(true)
       setError(null)
 
-      const response = await fetch("/api/locations")
-      if (!response.ok) {
+      const supabase = createClient()
+
+      // Get locations with staff count
+      const { data: locationsData, error: locationsError } = await supabase
+        .from("locations")
+        .select(`
+          *,
+          user_location_assignments!inner(
+            user_profiles(id)
+          )
+        `)
+        .order("name")
+
+      if (locationsError) {
+        console.error("Error fetching locations:", locationsError)
         throw new Error("Failed to load locations")
       }
 
-      const data = await response.json()
-      setLocations(data.locations || [])
+      // Process locations and count staff
+      const processedLocations =
+        locationsData?.map((location) => ({
+          ...location,
+          staff_count: location.user_location_assignments?.length || 0,
+        })) || []
+
+      setLocations(processedLocations)
     } catch (err) {
       console.error("Error loading locations:", err)
       setError(err instanceof Error ? err.message : "Failed to load locations")
@@ -90,11 +111,42 @@ export default function LocationsPage() {
 
   const loadLocationStats = async (locationId: string) => {
     try {
-      const response = await fetch(`/api/locations/${locationId}/stats`)
-      if (response.ok) {
-        const data = await response.json()
-        setLocationStats(data.stats)
+      const supabase = createClient()
+
+      // Get staff count
+      const { data: staffData } = await supabase
+        .from("user_location_assignments")
+        .select(`
+          user_profiles(id, is_active)
+        `)
+        .eq("location_id", locationId)
+        .eq("is_active", true)
+
+      // Get treatments count
+      const { data: treatmentsData } = await supabase
+        .from("location_treatments")
+        .select("id, is_active")
+        .eq("location_id", locationId)
+
+      // Get recent appointments (last 30 days)
+      const thirtyDaysAgo = new Date()
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
+
+      const { data: appointmentsData } = await supabase
+        .from("appointments")
+        .select("id")
+        .eq("location_id", locationId)
+        .gte("appointment_date", thirtyDaysAgo.toISOString())
+
+      const stats: LocationStats = {
+        total_staff: staffData?.length || 0,
+        active_staff: staffData?.filter((s) => s.user_profiles?.is_active)?.length || 0,
+        total_treatments: treatmentsData?.length || 0,
+        active_treatments: treatmentsData?.filter((t) => t.is_active)?.length || 0,
+        recent_appointments: appointmentsData?.length || 0,
       }
+
+      setLocationStats(stats)
     } catch (err) {
       console.error("Error loading location stats:", err)
     }
@@ -118,20 +170,19 @@ export default function LocationsPage() {
     }
 
     try {
-      const response = await fetch(`/api/locations/${location.id}`, {
-        method: "DELETE",
-      })
+      const supabase = createClient()
 
-      if (response.ok) {
-        toast({
-          title: "Location Deleted",
-          description: `${location.name} has been deleted successfully.`,
-        })
-        await loadLocations()
-      } else {
-        const errorData = await response.json()
-        throw new Error(errorData.error || "Failed to delete location")
+      const { error } = await supabase.from("locations").delete().eq("id", location.id)
+
+      if (error) {
+        throw new Error(error.message)
       }
+
+      toast({
+        title: "Location Deleted",
+        description: `${location.name} has been deleted successfully.`,
+      })
+      await loadLocations()
     } catch (err) {
       console.error("Error deleting location:", err)
       toast({
@@ -144,22 +195,22 @@ export default function LocationsPage() {
 
   const handleToggleStatus = async (location: Location) => {
     try {
-      const response = await fetch(`/api/locations/${location.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_active: !location.is_active }),
-      })
+      const supabase = createClient()
 
-      if (response.ok) {
-        toast({
-          title: "Status Updated",
-          description: `${location.name} has been ${location.is_active ? "deactivated" : "activated"}.`,
-        })
-        await loadLocations()
-      } else {
-        const errorData = await response.json()
-        throw new Error(errorData.error || "Failed to update status")
+      const { error } = await supabase
+        .from("locations")
+        .update({ is_active: !location.is_active })
+        .eq("id", location.id)
+
+      if (error) {
+        throw new Error(error.message)
       }
+
+      toast({
+        title: "Status Updated",
+        description: `${location.name} has been ${location.is_active ? "deactivated" : "activated"}.`,
+      })
+      await loadLocations()
     } catch (err) {
       console.error("Error updating status:", err)
       toast({
@@ -184,378 +235,384 @@ export default function LocationsPage() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold">Locations</h1>
-            <p className="text-muted-foreground">Manage your spa locations</p>
+      <DashboardLayout>
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-3xl font-bold">Locations</h1>
+              <p className="text-muted-foreground">Manage your spa locations</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3].map((i) => (
+              <Card key={i} className="animate-pulse">
+                <CardContent className="p-6">
+                  <div className="h-4 bg-muted rounded w-3/4 mb-2"></div>
+                  <div className="h-3 bg-muted rounded w-1/2 mb-4"></div>
+                  <div className="space-y-2">
+                    <div className="h-3 bg-muted rounded"></div>
+                    <div className="h-3 bg-muted rounded w-2/3"></div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
           </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <Card key={i} className="animate-pulse">
-              <CardContent className="p-6">
-                <div className="h-4 bg-muted rounded w-3/4 mb-2"></div>
-                <div className="h-3 bg-muted rounded w-1/2 mb-4"></div>
-                <div className="space-y-2">
-                  <div className="h-3 bg-muted rounded"></div>
-                  <div className="h-3 bg-muted rounded w-2/3"></div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </div>
+      </DashboardLayout>
     )
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">Locations</h1>
-          <p className="text-muted-foreground">Manage your spa locations and staff</p>
+    <DashboardLayout>
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold">Locations</h1>
+            <p className="text-muted-foreground">Manage your spa locations and staff</p>
+          </div>
+          <Button onClick={() => setShowCreateForm(true)}>
+            <Plus className="h-4 w-4 mr-2" />
+            Add Location
+          </Button>
         </div>
-        <Button onClick={() => setShowCreateForm(true)}>
-          <Plus className="h-4 w-4 mr-2" />
-          Add Location
-        </Button>
-      </div>
 
-      {/* Error Alert */}
-      {error && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+        {/* Error Alert */}
+        {error && (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">Total Locations</p>
-                <p className="text-2xl font-bold">{locations.length}</p>
-              </div>
-              <Building className="h-8 w-8 text-blue-600" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">Active Locations</p>
-                <p className="text-2xl font-bold">{activeLocations.length}</p>
-              </div>
-              <CheckCircle className="h-8 w-8 text-green-600" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">Inactive Locations</p>
-                <p className="text-2xl font-bold">{inactiveLocations.length}</p>
-              </div>
-              <XCircle className="h-8 w-8 text-red-600" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">Total Staff</p>
-                <p className="text-2xl font-bold">{locations.reduce((sum, loc) => sum + (loc.staff_count || 0), 0)}</p>
-              </div>
-              <Users className="h-8 w-8 text-purple-600" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Locations Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {locations.map((location) => (
-          <Card key={location.id} className={`${!location.is_active ? "opacity-60" : ""}`}>
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between">
+        {/* Stats Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <MapPin className="h-5 w-5" />
-                    {location.name}
-                  </CardTitle>
-                  <Badge variant={location.is_active ? "default" : "secondary"} className="mt-2">
-                    {location.is_active ? "Active" : "Inactive"}
-                  </Badge>
+                  <p className="text-sm font-medium text-muted-foreground">Total Locations</p>
+                  <p className="text-2xl font-bold">{locations.length}</p>
                 </div>
+                <Building className="h-8 w-8 text-blue-600" />
               </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-muted-foreground" />
-                  <span className="truncate">{location.address}</span>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">Active Locations</p>
+                  <p className="text-2xl font-bold">{activeLocations.length}</p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Phone className="h-4 w-4 text-muted-foreground" />
-                  <span>{location.phone}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-muted-foreground" />
-                  <span className="truncate">{location.email}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                  <span>{location.staff_count || 0} staff members</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Calendar className="h-4 w-4 text-muted-foreground" />
-                  <span>Created {formatDate(location.created_at)}</span>
-                </div>
+                <CheckCircle className="h-8 w-8 text-green-600" />
               </div>
+            </CardContent>
+          </Card>
 
-              <Separator />
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">Inactive Locations</p>
+                  <p className="text-2xl font-bold">{inactiveLocations.length}</p>
+                </div>
+                <XCircle className="h-8 w-8 text-red-600" />
+              </div>
+            </CardContent>
+          </Card>
 
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => handleViewDetails(location)} className="flex-1">
-                  <Eye className="h-4 w-4 mr-1" />
-                  View
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => handleEditLocation(location)}>
-                  <Edit className="h-4 w-4" />
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => handleManageStaff(location)}>
-                  <Users className="h-4 w-4" />
-                </Button>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">Total Staff</p>
+                  <p className="text-2xl font-bold">
+                    {locations.reduce((sum, loc) => sum + (loc.staff_count || 0), 0)}
+                  </p>
+                </div>
+                <Users className="h-8 w-8 text-purple-600" />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Locations Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {locations.map((location) => (
+            <Card key={location.id} className={`${!location.is_active ? "opacity-60" : ""}`}>
+              <CardHeader className="pb-3">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <CardTitle className="flex items-center gap-2">
+                      <MapPin className="h-5 w-5" />
+                      {location.name}
+                    </CardTitle>
+                    <Badge variant={location.is_active ? "default" : "secondary"} className="mt-2">
+                      {location.is_active ? "Active" : "Inactive"}
+                    </Badge>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2 text-sm">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="h-4 w-4 text-muted-foreground" />
+                    <span className="truncate">{location.address}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Phone className="h-4 w-4 text-muted-foreground" />
+                    <span>{location.phone}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Mail className="h-4 w-4 text-muted-foreground" />
+                    <span className="truncate">{location.email}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-muted-foreground" />
+                    <span>{location.staff_count || 0} staff members</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                    <span>Created {formatDate(location.created_at)}</span>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" onClick={() => handleViewDetails(location)} className="flex-1">
+                    <Eye className="h-4 w-4 mr-1" />
+                    View
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => handleEditLocation(location)}>
+                    <Edit className="h-4 w-4" />
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => handleManageStaff(location)}>
+                    <Users className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleDeleteLocation(location)}
+                    className="text-red-600 hover:text-red-700"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+
                 <Button
-                  variant="outline"
+                  variant={location.is_active ? "secondary" : "default"}
                   size="sm"
-                  onClick={() => handleDeleteLocation(location)}
-                  className="text-red-600 hover:text-red-700"
+                  onClick={() => handleToggleStatus(location)}
+                  className="w-full"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  {location.is_active ? (
+                    <>
+                      <XCircle className="h-4 w-4 mr-2" />
+                      Deactivate
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="h-4 w-4 mr-2" />
+                      Activate
+                    </>
+                  )}
                 </Button>
-              </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
 
-              <Button
-                variant={location.is_active ? "secondary" : "default"}
-                size="sm"
-                onClick={() => handleToggleStatus(location)}
-                className="w-full"
-              >
-                {location.is_active ? (
-                  <>
-                    <XCircle className="h-4 w-4 mr-2" />
-                    Deactivate
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle className="h-4 w-4 mr-2" />
-                    Activate
-                  </>
-                )}
+        {/* Empty State */}
+        {locations.length === 0 && !loading && (
+          <Card>
+            <CardContent className="p-12 text-center">
+              <Building className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
+              <h3 className="text-lg font-semibold mb-2">No Locations Found</h3>
+              <p className="text-muted-foreground mb-4">Get started by adding your first spa location</p>
+              <Button onClick={() => setShowCreateForm(true)}>
+                <Plus className="h-4 w-4 mr-2" />
+                Add Your First Location
               </Button>
             </CardContent>
           </Card>
-        ))}
-      </div>
+        )}
 
-      {/* Empty State */}
-      {locations.length === 0 && !loading && (
-        <Card>
-          <CardContent className="p-12 text-center">
-            <Building className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No Locations Found</h3>
-            <p className="text-muted-foreground mb-4">Get started by adding your first spa location</p>
-            <Button onClick={() => setShowCreateForm(true)}>
-              <Plus className="h-4 w-4 mr-2" />
-              Add Your First Location
-            </Button>
-          </CardContent>
-        </Card>
-      )}
+        {/* Location Details Dialog */}
+        <Dialog open={showDetailsDialog} onOpenChange={setShowDetailsDialog}>
+          <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <MapPin className="h-5 w-5" />
+                {selectedLocation?.name} - Details
+              </DialogTitle>
+            </DialogHeader>
 
-      {/* Location Details Dialog */}
-      <Dialog open={showDetailsDialog} onOpenChange={setShowDetailsDialog}>
-        <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <MapPin className="h-5 w-5" />
-              {selectedLocation?.name} - Details
-            </DialogTitle>
-          </DialogHeader>
+            {selectedLocation && (
+              <Tabs value={activeTab} onValueChange={setActiveTab}>
+                <TabsList className="grid w-full grid-cols-4">
+                  <TabsTrigger value="overview">Overview</TabsTrigger>
+                  <TabsTrigger value="staff">Staff</TabsTrigger>
+                  <TabsTrigger value="treatments">Treatments</TabsTrigger>
+                  <TabsTrigger value="inventory">Inventory</TabsTrigger>
+                </TabsList>
 
-          {selectedLocation && (
-            <Tabs value={activeTab} onValueChange={setActiveTab}>
-              <TabsList className="grid w-full grid-cols-4">
-                <TabsTrigger value="overview">Overview</TabsTrigger>
-                <TabsTrigger value="staff">Staff</TabsTrigger>
-                <TabsTrigger value="treatments">Treatments</TabsTrigger>
-                <TabsTrigger value="inventory">Inventory</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="overview" className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Location Information</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div>
-                        <label className="text-sm font-medium text-muted-foreground">Name</label>
-                        <p className="text-sm">{selectedLocation.name}</p>
-                      </div>
-                      <div>
-                        <label className="text-sm font-medium text-muted-foreground">Address</label>
-                        <p className="text-sm">{selectedLocation.address}</p>
-                      </div>
-                      <div>
-                        <label className="text-sm font-medium text-muted-foreground">Phone</label>
-                        <p className="text-sm">{selectedLocation.phone}</p>
-                      </div>
-                      <div>
-                        <label className="text-sm font-medium text-muted-foreground">Email</label>
-                        <p className="text-sm">{selectedLocation.email}</p>
-                      </div>
-                      <div>
-                        <label className="text-sm font-medium text-muted-foreground">Status</label>
-                        <div className="mt-1">
-                          <Badge variant={selectedLocation.is_active ? "default" : "secondary"}>
-                            {selectedLocation.is_active ? "Active" : "Inactive"}
-                          </Badge>
+                <TabsContent value="overview" className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>Location Information</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        <div>
+                          <label className="text-sm font-medium text-muted-foreground">Name</label>
+                          <p className="text-sm">{selectedLocation.name}</p>
                         </div>
-                      </div>
-                    </CardContent>
-                  </Card>
+                        <div>
+                          <label className="text-sm font-medium text-muted-foreground">Address</label>
+                          <p className="text-sm">{selectedLocation.address}</p>
+                        </div>
+                        <div>
+                          <label className="text-sm font-medium text-muted-foreground">Phone</label>
+                          <p className="text-sm">{selectedLocation.phone}</p>
+                        </div>
+                        <div>
+                          <label className="text-sm font-medium text-muted-foreground">Email</label>
+                          <p className="text-sm">{selectedLocation.email}</p>
+                        </div>
+                        <div>
+                          <label className="text-sm font-medium text-muted-foreground">Status</label>
+                          <div className="mt-1">
+                            <Badge variant={selectedLocation.is_active ? "default" : "secondary"}>
+                              {selectedLocation.is_active ? "Active" : "Inactive"}
+                            </Badge>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
 
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>Statistics</CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        {locationStats ? (
+                          <div className="grid grid-cols-2 gap-4">
+                            <div className="text-center">
+                              <p className="text-2xl font-bold text-blue-600">{locationStats.total_staff}</p>
+                              <p className="text-sm text-muted-foreground">Total Staff</p>
+                            </div>
+                            <div className="text-center">
+                              <p className="text-2xl font-bold text-green-600">{locationStats.active_staff}</p>
+                              <p className="text-sm text-muted-foreground">Active Staff</p>
+                            </div>
+                            <div className="text-center">
+                              <p className="text-2xl font-bold text-purple-600">{locationStats.total_treatments}</p>
+                              <p className="text-sm text-muted-foreground">Treatments</p>
+                            </div>
+                            <div className="text-center">
+                              <p className="text-2xl font-bold text-orange-600">{locationStats.recent_appointments}</p>
+                              <p className="text-sm text-muted-foreground">Recent Appointments</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-center py-4">
+                            <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto"></div>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+                </TabsContent>
+
+                <TabsContent value="staff" className="space-y-4">
                   <Card>
                     <CardHeader>
-                      <CardTitle>Statistics</CardTitle>
+                      <CardTitle className="flex items-center justify-between">
+                        <span>Staff Management</span>
+                        <Button size="sm" onClick={() => handleManageStaff(selectedLocation)}>
+                          <Users className="h-4 w-4 mr-2" />
+                          Manage Staff
+                        </Button>
+                      </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      {locationStats ? (
-                        <div className="grid grid-cols-2 gap-4">
-                          <div className="text-center">
-                            <p className="text-2xl font-bold text-blue-600">{locationStats.total_staff}</p>
-                            <p className="text-sm text-muted-foreground">Total Staff</p>
-                          </div>
-                          <div className="text-center">
-                            <p className="text-2xl font-bold text-green-600">{locationStats.active_staff}</p>
-                            <p className="text-sm text-muted-foreground">Active Staff</p>
-                          </div>
-                          <div className="text-center">
-                            <p className="text-2xl font-bold text-purple-600">{locationStats.total_treatments}</p>
-                            <p className="text-sm text-muted-foreground">Treatments</p>
-                          </div>
-                          <div className="text-center">
-                            <p className="text-2xl font-bold text-orange-600">{locationStats.recent_appointments}</p>
-                            <p className="text-sm text-muted-foreground">Recent Appointments</p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-center py-4">
-                          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto"></div>
-                        </div>
-                      )}
+                      <div className="text-center py-8">
+                        <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                        <p className="text-muted-foreground">
+                          Click "Manage Staff" to view and manage staff assignments for this location
+                        </p>
+                      </div>
                     </CardContent>
                   </Card>
-                </div>
-              </TabsContent>
+                </TabsContent>
 
-              <TabsContent value="staff" className="space-y-4">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center justify-between">
-                      <span>Staff Management</span>
-                      <Button size="sm" onClick={() => handleManageStaff(selectedLocation)}>
-                        <Users className="h-4 w-4 mr-2" />
-                        Manage Staff
-                      </Button>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-center py-8">
-                      <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                      <p className="text-muted-foreground">
-                        Click "Manage Staff" to view and manage staff assignments for this location
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
+                <TabsContent value="treatments" className="space-y-4">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Available Treatments</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="text-center py-8">
+                        <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                        <p className="text-muted-foreground">
+                          Treatment management for this location will be displayed here
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
 
-              <TabsContent value="treatments" className="space-y-4">
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Available Treatments</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-center py-8">
-                      <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                      <p className="text-muted-foreground">
-                        Treatment management for this location will be displayed here
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
+                <TabsContent value="inventory" className="space-y-4">
+                  <InventoryDashboard locationId={selectedLocation.id} />
+                </TabsContent>
+              </Tabs>
+            )}
+          </DialogContent>
+        </Dialog>
 
-              <TabsContent value="inventory" className="space-y-4">
-                <InventoryDashboard locationId={selectedLocation.id} />
-              </TabsContent>
-            </Tabs>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Create Location Dialog */}
-      <Dialog open={showCreateForm} onOpenChange={setShowCreateForm}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Add New Location</DialogTitle>
-          </DialogHeader>
-          <CreateLocationForm
-            onSuccess={() => {
-              setShowCreateForm(false)
-              loadLocations()
-            }}
-            onCancel={() => setShowCreateForm(false)}
-          />
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Location Dialog */}
-      <Dialog open={showEditForm} onOpenChange={setShowEditForm}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Edit Location</DialogTitle>
-          </DialogHeader>
-          {selectedLocation && (
-            <EditLocationForm
-              location={selectedLocation}
+        {/* Create Location Dialog */}
+        <Dialog open={showCreateForm} onOpenChange={setShowCreateForm}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Add New Location</DialogTitle>
+            </DialogHeader>
+            <CreateLocationForm
               onSuccess={() => {
-                setShowEditForm(false)
+                setShowCreateForm(false)
                 loadLocations()
               }}
-              onCancel={() => setShowEditForm(false)}
+              onCancel={() => setShowCreateForm(false)}
             />
-          )}
-        </DialogContent>
-      </Dialog>
+          </DialogContent>
+        </Dialog>
 
-      {/* Staff Management Dialog */}
-      {selectedLocation && (
-        <LocationStaffDialog open={showStaffDialog} onOpenChange={setShowStaffDialog} location={selectedLocation} />
-      )}
-    </div>
+        {/* Edit Location Dialog */}
+        <Dialog open={showEditForm} onOpenChange={setShowEditForm}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Edit Location</DialogTitle>
+            </DialogHeader>
+            {selectedLocation && (
+              <EditLocationForm
+                location={selectedLocation}
+                onSuccess={() => {
+                  setShowEditForm(false)
+                  loadLocations()
+                }}
+                onCancel={() => setShowEditForm(false)}
+              />
+            )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Staff Management Dialog */}
+        {selectedLocation && (
+          <LocationStaffDialog open={showStaffDialog} onOpenChange={setShowStaffDialog} location={selectedLocation} />
+        )}
+      </div>
+    </DashboardLayout>
   )
 }
