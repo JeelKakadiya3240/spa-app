@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -97,6 +97,7 @@ function TreatmentsPageContent() {
   const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
+  const [activeTab, setActiveTab] = useState("treatments")
 
   const supabase = createClient()
 
@@ -355,289 +356,358 @@ function TreatmentsPageContent() {
         </Alert>
       )}
 
-      <Tabs defaultValue="treatments" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-9">
-          <TabsTrigger value="treatments" className="flex items-center gap-2">
-            <Stethoscope className="h-4 w-4" />
-            Treatments
-          </TabsTrigger>
-          <TabsTrigger value="addons" className="flex items-center gap-2">
-            <Plus className="h-4 w-4" />
-            Add-ons
-          </TabsTrigger>
-          <TabsTrigger value="packages" className="flex items-center gap-2">
-            <Package className="h-4 w-4" />
-            Packages
-          </TabsTrigger>
-          <TabsTrigger value="products" className="flex items-center gap-2">
-            <ShoppingCart className="h-4 w-4" />
-            Products
-          </TabsTrigger>
-          <TabsTrigger value="categories" className="flex items-center gap-2">
-            <Tag className="h-4 w-4" />
-            Categories
-          </TabsTrigger>
-          <TabsTrigger value="product-categories" className="flex items-center gap-2">
-            <Tag className="h-4 w-4" />
-            Product Categories
-          </TabsTrigger>
-          <TabsTrigger value="locations" className="flex items-center gap-2">
-            <MapPin className="h-4 w-4" />
-            Location Management
-          </TabsTrigger>
-          <TabsTrigger value="test-treatments" className="flex items-center gap-2">
-            <TestTube className="h-4 w-4" />
-            Test Treatments
-          </TabsTrigger>
-          <TabsTrigger value="test-locations" className="flex items-center gap-2">
-            <TestTube className="h-4 w-4" />
-            Test Locations
-          </TabsTrigger>
-        </TabsList>
-
-        {/* Treatments Tab */}
-        <TabsContent value="treatments" className="space-y-6">
-          {loading ? (
-            <LoadingSkeleton />
-          ) : (
-            <>
-              {/* Stats Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Total Treatments</CardTitle>
-                    <Activity className="h-4 w-4 text-blue-500" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">{stats.total}</div>
-                    <p className="text-xs text-muted-foreground">
-                      {stats.active} active, {stats.inactive} inactive
-                    </p>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Active Treatments</CardTitle>
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">{stats.active}</div>
-                    <p className="text-xs text-muted-foreground">Currently available</p>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Average Price</CardTitle>
-                    <DollarSign className="h-4 w-4 text-green-500" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">${stats.averagePrice.toFixed(0)}</div>
-                    <p className="text-xs text-muted-foreground">Per treatment session</p>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Average Duration</CardTitle>
-                    <Clock className="h-4 w-4 text-purple-500" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">{Math.round(stats.averageDuration)} min</div>
-                    <p className="text-xs text-muted-foreground">Per treatment session</p>
-                  </CardContent>
-                </Card>
-              </div>
-
-              {/* Filters */}
-              <div className="flex flex-col sm:flex-row gap-4">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search treatments..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10"
-                  />
+      <div className="space-y-6">
+        {/* Mobile Tab Selector */}
+        <div className="block md:hidden">
+          <Select value={activeTab} onValueChange={setActiveTab}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Select section" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="treatments">
+                <div className="flex items-center gap-2">
+                  <Stethoscope className="h-4 w-4" />
+                  Treatments
                 </div>
-                <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                  <SelectTrigger className="w-full sm:w-48">
-                    <SelectValue placeholder="Filter by category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Categories</SelectItem>
-                    {categories.map((category) => (
-                      <SelectItem key={category.id} value={category.id}>
-                        <div className="flex items-center gap-2">
-                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                          {category.name}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Treatments Grid */}
-              {filteredTreatments.length === 0 ? (
-                <Card>
-                  <CardContent className="flex flex-col items-center justify-center py-12">
-                    <Stethoscope className="h-12 w-12 text-muted-foreground mb-4" />
-                    <h3 className="text-lg font-semibold mb-2">No treatments found</h3>
-                    <p className="text-muted-foreground text-center mb-4">
-                      {searchTerm || selectedCategory !== "all"
-                        ? "Try adjusting your search or filter criteria"
-                        : "Get started by adding your first treatment"}
-                    </p>
-                    <Button>
-                      <Plus className="h-4 w-4 mr-2" />
-                      Add Treatment
-                    </Button>
-                  </CardContent>
-                </Card>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredTreatments.map((treatment) => (
-                    <TreatmentCard key={treatment.id} treatment={treatment} />
-                  ))}
+              </SelectItem>
+              <SelectItem value="addons">
+                <div className="flex items-center gap-2">
+                  <Plus className="h-4 w-4" />
+                  Add-ons
                 </div>
-              )}
-            </>
-          )}
-        </TabsContent>
-
-        {/* Add-ons Tab */}
-        <TabsContent value="addons">
-          <Card>
-            <CardHeader>
-              <CardTitle>Treatment Add-ons</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <TreatmentAddonManager />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Packages Tab */}
-        <TabsContent value="packages">
-          <Card>
-            <CardHeader>
-              <CardTitle>Treatment Packages</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <PackageManagement />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Products Tab */}
-        <TabsContent value="products">
-          <Card>
-            <CardHeader>
-              <CardTitle>Product Management</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ProductListManagement />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Categories Tab */}
-        <TabsContent value="categories">
-          <Card>
-            <CardHeader>
-              <CardTitle>Treatment Categories</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <CategoryManagement />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Product Categories Tab */}
-        <TabsContent value="product-categories">
-          <Card>
-            <CardHeader>
-              <CardTitle>Product Categories</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ProductCategoriesManagement />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Location Management Tab */}
-        <TabsContent value="locations">
-          <Card>
-            <CardHeader>
-              <CardTitle>Location Treatment Management</CardTitle>
-              <p className="text-sm text-muted-foreground">
-                Configure treatments for specific locations with custom pricing and settings
-              </p>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <Alert>
+              </SelectItem>
+              <SelectItem value="packages">
+                <div className="flex items-center gap-2">
+                  <Package className="h-4 w-4" />
+                  Packages
+                </div>
+              </SelectItem>
+              <SelectItem value="products">
+                <div className="flex items-center gap-2">
+                  <ShoppingCart className="h-4 w-4" />
+                  Products
+                </div>
+              </SelectItem>
+              <SelectItem value="categories">
+                <div className="flex items-center gap-2">
+                  <Tag className="h-4 w-4" />
+                  Categories
+                </div>
+              </SelectItem>
+              <SelectItem value="product-categories">
+                <div className="flex items-center gap-2">
+                  <Tag className="h-4 w-4" />
+                  Product Categories
+                </div>
+              </SelectItem>
+              <SelectItem value="locations">
+                <div className="flex items-center gap-2">
                   <MapPin className="h-4 w-4" />
-                  <AlertDescription>
-                    <strong>Location Management:</strong> Click on any location below to configure its treatments, set
-                    custom pricing, and manage availability.
-                  </AlertDescription>
-                </Alert>
+                  Location Management
+                </div>
+              </SelectItem>
+              <SelectItem value="test-treatments">
+                <div className="flex items-center gap-2">
+                  <TestTube className="h-4 w-4" />
+                  Test Treatments
+                </div>
+              </SelectItem>
+              <SelectItem value="test-locations">
+                <div className="flex items-center gap-2">
+                  <TestTube className="h-4 w-4" />
+                  Test Locations
+                </div>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  {locations.map((location) => (
-                    <Card key={location.id} className="hover:shadow-md transition-shadow">
-                      <CardContent className="p-4">
-                        <div className="space-y-3">
-                          <div>
-                            <h3 className="font-semibold text-lg">{location.name}</h3>
-                            <p className="text-sm text-muted-foreground">
-                              {location.city}, {location.state}
-                            </p>
-                            <p className="text-xs text-blue-600 font-mono">/{location.slug}/treatments</p>
-                          </div>
-                          <Button variant="outline" size="sm" asChild className="w-full bg-transparent">
-                            <a href={`/locations/${location.slug}/treatments`}>
-                              <MapPin className="h-4 w-4 mr-2" />
-                              Configure Treatments
-                            </a>
-                          </Button>
-                        </div>
+        {/* Desktop Tabs */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="hidden md:block space-y-6">
+          <TabsList className="grid w-full grid-cols-9">
+            <TabsTrigger value="treatments" className="flex items-center gap-2">
+              <Stethoscope className="h-4 w-4" />
+              <span className="hidden lg:inline">Treatments</span>
+            </TabsTrigger>
+            <TabsTrigger value="addons" className="flex items-center gap-2">
+              <Plus className="h-4 w-4" />
+              <span className="hidden lg:inline">Add-ons</span>
+            </TabsTrigger>
+            <TabsTrigger value="packages" className="flex items-center gap-2">
+              <Package className="h-4 w-4" />
+              <span className="hidden lg:inline">Packages</span>
+            </TabsTrigger>
+            <TabsTrigger value="products" className="flex items-center gap-2">
+              <ShoppingCart className="h-4 w-4" />
+              <span className="hidden lg:inline">Products</span>
+            </TabsTrigger>
+            <TabsTrigger value="categories" className="flex items-center gap-2">
+              <Tag className="h-4 w-4" />
+              <span className="hidden lg:inline">Categories</span>
+            </TabsTrigger>
+            <TabsTrigger value="product-categories" className="flex items-center gap-2">
+              <Tag className="h-4 w-4" />
+              <span className="hidden lg:inline">Product Cat.</span>
+            </TabsTrigger>
+            <TabsTrigger value="locations" className="flex items-center gap-2">
+              <MapPin className="h-4 w-4" />
+              <span className="hidden lg:inline">Locations</span>
+            </TabsTrigger>
+            <TabsTrigger value="test-treatments" className="flex items-center gap-2">
+              <TestTube className="h-4 w-4" />
+              <span className="hidden lg:inline">Test Treat.</span>
+            </TabsTrigger>
+            <TabsTrigger value="test-locations" className="flex items-center gap-2">
+              <TestTube className="h-4 w-4" />
+              <span className="hidden lg:inline">Test Loc.</span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {/* Tab Content - Always Visible */}
+        <div className="space-y-6">
+          {/* Treatments Content */}
+          {activeTab === "treatments" && (
+            <div className="space-y-6">
+              {loading ? (
+                <LoadingSkeleton />
+              ) : (
+                <>
+                  {/* Stats Cards */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <Card>
+                      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Total Treatments</CardTitle>
+                        <Activity className="h-4 w-4 text-blue-500" />
+                      </CardHeader>
+                      <CardContent>
+                        <div className="text-2xl font-bold">{stats.total}</div>
+                        <p className="text-xs text-muted-foreground">
+                          {stats.active} active, {stats.inactive} inactive
+                        </p>
                       </CardContent>
                     </Card>
-                  ))}
-                </div>
 
-                {locations.length === 0 && (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <MapPin className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                    <h3 className="text-lg font-medium mb-2">No locations found</h3>
-                    <p className="text-sm mb-4">Create locations first to manage their treatments.</p>
-                    <Button variant="outline" asChild>
-                      <a href="/locations">
-                        <Plus className="h-4 w-4 mr-2" />
-                        Go to Locations
-                      </a>
-                    </Button>
+                    <Card>
+                      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Active Treatments</CardTitle>
+                        <CheckCircle className="h-4 w-4 text-green-500" />
+                      </CardHeader>
+                      <CardContent>
+                        <div className="text-2xl font-bold">{stats.active}</div>
+                        <p className="text-xs text-muted-foreground">Currently available</p>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Average Price</CardTitle>
+                        <DollarSign className="h-4 w-4 text-green-500" />
+                      </CardHeader>
+                      <CardContent>
+                        <div className="text-2xl font-bold">${stats.averagePrice.toFixed(0)}</div>
+                        <p className="text-xs text-muted-foreground">Per treatment session</p>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Average Duration</CardTitle>
+                        <Clock className="h-4 w-4 text-purple-500" />
+                      </CardHeader>
+                      <CardContent>
+                        <div className="text-2xl font-bold">{Math.round(stats.averageDuration)} min</div>
+                        <p className="text-xs text-muted-foreground">Per treatment session</p>
+                      </CardContent>
+                    </Card>
                   </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
 
-        {/* Test Treatments Tab */}
-        <TabsContent value="test-treatments">
-          <TreatmentSystemTester />
-        </TabsContent>
+                  {/* Filters */}
+                  <div className="flex flex-col sm:flex-row gap-4">
+                    <div className="relative flex-1">
+                      <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        placeholder="Search treatments..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="pl-10"
+                      />
+                    </div>
+                    <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                      <SelectTrigger className="w-full sm:w-48">
+                        <SelectValue placeholder="Filter by category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Categories</SelectItem>
+                        {categories.map((category) => (
+                          <SelectItem key={category.id} value={category.id}>
+                            <div className="flex items-center gap-2">
+                              <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                              {category.name}
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-        {/* Test Locations Tab */}
-        <TabsContent value="test-locations">
-          <LocationSystemTester />
-        </TabsContent>
-      </Tabs>
+                  {/* Treatments Grid */}
+                  {filteredTreatments.length === 0 ? (
+                    <Card>
+                      <CardContent className="flex flex-col items-center justify-center py-12">
+                        <Stethoscope className="h-12 w-12 text-muted-foreground mb-4" />
+                        <h3 className="text-lg font-semibold mb-2">No treatments found</h3>
+                        <p className="text-muted-foreground text-center mb-4">
+                          {searchTerm || selectedCategory !== "all"
+                            ? "Try adjusting your search or filter criteria"
+                            : "Get started by adding your first treatment"}
+                        </p>
+                        <Button>
+                          <Plus className="h-4 w-4 mr-2" />
+                          Add Treatment
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {filteredTreatments.map((treatment) => (
+                        <TreatmentCard key={treatment.id} treatment={treatment} />
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Add-ons Content */}
+          {activeTab === "addons" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Treatment Add-ons</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <TreatmentAddonManager />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Packages Content */}
+          {activeTab === "packages" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Treatment Packages</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <PackageManagement />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Products Content */}
+          {activeTab === "products" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Product Management</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ProductListManagement />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Categories Content */}
+          {activeTab === "categories" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Treatment Categories</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <CategoryManagement />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Product Categories Content */}
+          {activeTab === "product-categories" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Product Categories</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ProductCategoriesManagement />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Location Management Content */}
+          {activeTab === "locations" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Location Treatment Management</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Configure treatments for specific locations with custom pricing and settings
+                </p>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <Alert>
+                    <MapPin className="h-4 w-4" />
+                    <AlertDescription>
+                      <strong>Location Management:</strong> Click on any location below to configure its treatments, set
+                      custom pricing, and manage availability.
+                    </AlertDescription>
+                  </Alert>
+
+                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    {locations.map((location) => (
+                      <Card key={location.id} className="hover:shadow-md transition-shadow">
+                        <CardContent className="p-4">
+                          <div className="space-y-3">
+                            <div>
+                              <h3 className="font-semibold text-lg">{location.name}</h3>
+                              <p className="text-sm text-muted-foreground">
+                                {location.city}, {location.state}
+                              </p>
+                              <p className="text-xs text-blue-600 font-mono">/{location.slug}/treatments</p>
+                            </div>
+                            <Button variant="outline" size="sm" asChild className="w-full bg-transparent">
+                              <a href={`/locations/${location.slug}/treatments`}>
+                                <MapPin className="h-4 w-4 mr-2" />
+                                Configure Treatments
+                              </a>
+                            </Button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+
+                  {locations.length === 0 && (
+                    <div className="text-center py-12 text-muted-foreground">
+                      <MapPin className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                      <h3 className="text-lg font-medium mb-2">No locations found</h3>
+                      <p className="text-sm mb-4">Create locations first to manage their treatments.</p>
+                      <Button variant="outline" asChild>
+                        <a href="/locations">
+                          <Plus className="h-4 w-4 mr-2" />
+                          Go to Locations
+                        </a>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Test Treatments Content */}
+          {activeTab === "test-treatments" && <TreatmentSystemTester />}
+
+          {/* Test Locations Content */}
+          {activeTab === "test-locations" && <LocationSystemTester />}
+        </div>
+      </div>
     </div>
   )
 }
