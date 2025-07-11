@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +16,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Plus, Search, MoreHorizontal, Edit, Trash2, Eye } from "lucide-react"
+import {
+  Plus,
+  Search,
+  MoreHorizontal,
+  Edit,
+  Trash2,
+  Eye,
+  Package,
+  ShoppingCart,
+  FolderOpen,
+  Sparkles,
+} from "lucide-react"
 import { createClient } from "@/lib/supabase"
 
 interface Treatment {
@@ -41,17 +53,29 @@ interface TreatmentCategory {
   is_active: boolean
 }
 
+const navigationOptions = [
+  { value: "treatments", label: "Treatments", icon: Package },
+  { value: "add-ons", label: "Add-ons", icon: Sparkles },
+  { value: "packages", label: "Packages", icon: Package },
+  { value: "products", label: "Products", icon: ShoppingCart },
+  { value: "categories", label: "Treatment Categories", icon: FolderOpen },
+  { value: "product-categories", label: "Product Categories", icon: FolderOpen },
+]
+
 export default function TreatmentsPage() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [categories, setCategories] = useState<TreatmentCategory[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
+  const [activeSection, setActiveSection] = useState("treatments")
   const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    fetchTreatments()
-    fetchCategories()
-  }, [])
+    if (activeSection === "treatments") {
+      fetchTreatments()
+      fetchCategories()
+    }
+  }, [activeSection])
 
   const fetchTreatments = async () => {
     try {
@@ -117,34 +141,79 @@ export default function TreatmentsPage() {
     return `${mins}m`
   }
 
-  if (isLoading) {
-    return (
-      <DashboardLayout>
+  const renderSectionContent = () => {
+    switch (activeSection) {
+      case "treatments":
+        return renderTreatmentsContent()
+      case "add-ons":
+        return (
+          <Card>
+            <CardContent className="p-8 text-center">
+              <Sparkles className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+              <h3 className="text-lg font-semibold mb-2">Add-ons Coming Soon</h3>
+              <p className="text-muted-foreground">Manage treatment add-ons and enhancements</p>
+            </CardContent>
+          </Card>
+        )
+      case "packages":
+        return (
+          <Card>
+            <CardContent className="p-8 text-center">
+              <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+              <h3 className="text-lg font-semibold mb-2">Packages Coming Soon</h3>
+              <p className="text-muted-foreground">Create and manage treatment packages</p>
+            </CardContent>
+          </Card>
+        )
+      case "products":
+        return (
+          <Card>
+            <CardContent className="p-8 text-center">
+              <ShoppingCart className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+              <h3 className="text-lg font-semibold mb-2">Products Coming Soon</h3>
+              <p className="text-muted-foreground">Manage retail products and inventory</p>
+            </CardContent>
+          </Card>
+        )
+      case "categories":
+        return (
+          <Card>
+            <CardContent className="p-8 text-center">
+              <FolderOpen className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+              <h3 className="text-lg font-semibold mb-2">Treatment Categories Coming Soon</h3>
+              <p className="text-muted-foreground">Organize treatments into categories</p>
+            </CardContent>
+          </Card>
+        )
+      case "product-categories":
+        return (
+          <Card>
+            <CardContent className="p-8 text-center">
+              <FolderOpen className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+              <h3 className="text-lg font-semibold mb-2">Product Categories Coming Soon</h3>
+              <p className="text-muted-foreground">Organize products into categories</p>
+            </CardContent>
+          </Card>
+        )
+      default:
+        return renderTreatmentsContent()
+    }
+  }
+
+  const renderTreatmentsContent = () => {
+    if (isLoading) {
+      return (
         <div className="flex items-center justify-center h-64">
           <div className="text-center">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
             <p className="text-muted-foreground">Loading treatments...</p>
           </div>
         </div>
-      </DashboardLayout>
-    )
-  }
+      )
+    }
 
-  return (
-    <DashboardLayout>
+    return (
       <div className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">Products & Services</h1>
-            <p className="text-muted-foreground">Manage your treatments, services, and pricing</p>
-          </div>
-          <Button>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Treatment
-          </Button>
-        </div>
-
         {/* Stats Cards */}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <Card>
@@ -338,6 +407,65 @@ export default function TreatmentsPage() {
             </Table>
           </CardContent>
         </Card>
+      </div>
+    )
+  }
+
+  const currentSection = navigationOptions.find((option) => option.value === activeSection)
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Products & Services</h1>
+            <p className="text-muted-foreground">Manage your treatments, services, products, and categories</p>
+          </div>
+          <Button>
+            <Plus className="mr-2 h-4 w-4" />
+            Add {currentSection?.label.slice(0, -1) || "Item"}
+          </Button>
+        </div>
+
+        {/* Navigation Selector */}
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-4">
+              <span className="text-sm font-medium text-muted-foreground">View:</span>
+              <Select value={activeSection} onValueChange={setActiveSection}>
+                <SelectTrigger className="w-full sm:w-[250px]">
+                  <SelectValue>
+                    <div className="flex items-center gap-2">
+                      {currentSection && (
+                        <>
+                          <currentSection.icon className="h-4 w-4" />
+                          <span>{currentSection.label}</span>
+                        </>
+                      )}
+                    </div>
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {navigationOptions.map((option) => {
+                    const Icon = option.icon
+                    return (
+                      <SelectItem key={option.value} value={option.value}>
+                        <div className="flex items-center gap-2">
+                          <Icon className="h-4 w-4" />
+                          <span>{option.label}</span>
+                        </div>
+                      </SelectItem>
+                    )
+                  })}
+                </SelectContent>
+              </Select>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Section Content */}
+        {renderSectionContent()}
       </div>
     </DashboardLayout>
   )
