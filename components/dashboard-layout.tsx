@@ -40,7 +40,6 @@ import {
   MapPin,
   Settings,
   Package,
-  FileText,
   BarChart3,
   LogOut,
   User,
@@ -86,14 +85,9 @@ const navigationItems = [
     icon: Users,
   },
   {
-    title: "Products",
-    url: "/products",
-    icon: Package,
-  },
-  {
-    title: "Treatments",
+    title: "Products & Services",
     url: "/treatments",
-    icon: FileText,
+    icon: Package,
   },
   {
     title: "Locations",

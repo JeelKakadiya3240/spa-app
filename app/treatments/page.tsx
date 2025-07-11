@@ -5,13 +5,30 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
-import { Plus, Loader2, TestTube, MapPin, Activity, DollarSign, Settings, Building2, Package } from "lucide-react"
+import {
+  Plus,
+  Loader2,
+  TestTube,
+  MapPin,
+  Activity,
+  DollarSign,
+  Settings,
+  Building2,
+  Package,
+  BarChart3,
+  Tags,
+  List,
+} from "lucide-react"
 import { TreatmentsTable } from "@/components/treatments-table"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { CategoryManagement } from "@/components/category-management"
 import { TreatmentSystemTester } from "@/components/treatment-system-tester"
 import { LocationSystemTester } from "@/components/location-system-tester"
 import { PackageManagement } from "@/components/package-management"
+import { ProductCreationForm } from "@/components/products/product-creation-form"
+import { InventoryDashboard } from "@/components/products/inventory-dashboard"
+import { ProductCategoriesManagement } from "@/components/products/product-categories-management"
+import { ProductListManagement } from "@/components/products/product-list-management"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import {
   Dialog,
@@ -27,6 +44,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { toast } from "@/hooks/use-toast"
 import { supabase } from "@/lib/supabase"
 import { getTreatments, createTreatment, updateTreatment, deleteTreatment, getTreatmentAddons } from "@/lib/treatments"
@@ -93,11 +111,14 @@ function TreatmentsPageContent() {
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
   const [categories, setCategories] = useState<TreatmentCategory[]>([])
   const [locations, setLocations] = useState<Location[]>([])
+  const [currentLocation, setCurrentLocation] = useState<Location | null>(null)
   const [loading, setLoading] = useState(true)
   const [createTreatmentOpen, setCreateTreatmentOpen] = useState(false)
   const [editTreatmentOpen, setEditTreatmentOpen] = useState(false)
   const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
   const [creating, setCreating] = useState(false)
+  const [isCreateProductDialogOpen, setIsCreateProductDialogOpen] = useState(false)
+  const [refreshTrigger, setRefreshTrigger] = useState(0)
 
   // Treatment form state
   const [treatmentForm, setTreatmentForm] = useState({
@@ -121,7 +142,27 @@ function TreatmentsPageContent() {
 
   useEffect(() => {
     loadData()
+    loadCurrentLocation()
   }, [])
+
+  const loadCurrentLocation = () => {
+    // Get current location from localStorage
+    const locationId = localStorage.getItem("currentLocationId")
+    if (locationId) {
+      // Find the location from the loaded locations
+      const location = locations.find((l) => l.id === locationId)
+      if (location) {
+        setCurrentLocation(location)
+      } else {
+        // Set first location as default
+        if (locations.length > 0) {
+          setCurrentLocation(locations[0])
+        }
+      }
+    } else if (locations.length > 0) {
+      setCurrentLocation(locations[0])
+    }
+  }
 
   const loadData = async () => {
     try {
@@ -353,6 +394,39 @@ function TreatmentsPageContent() {
     }
   }
 
+  const handleProductCreated = () => {
+    setIsCreateProductDialogOpen(false)
+    setRefreshTrigger((prev) => prev + 1)
+  }
+
+  const handleStockAdjustment = async (inventoryId: string, adjustment: number, type: string, notes?: string) => {
+    try {
+      const response = await fetch("/api/products/inventory", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          inventory_id: inventoryId,
+          adjustment_type: type,
+          quantity: adjustment,
+          reason: type,
+          notes,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error("Failed to adjust stock")
+      }
+
+      // Trigger refresh
+      setRefreshTrigger((prev) => prev + 1)
+    } catch (error) {
+      console.error("Error adjusting stock:", error)
+      throw error
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -366,9 +440,9 @@ function TreatmentsPageContent() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold">Treatments</h1>
+          <h1 className="text-3xl font-bold">Products & Services</h1>
           <p className="text-muted-foreground">
-            Manage treatments, pricing, packages, and location-specific configurations
+            Manage treatments, products, pricing, packages, and location-specific configurations
           </p>
         </div>
       </div>
@@ -423,12 +497,16 @@ function TreatmentsPageContent() {
 
       {/* Main Content */}
       <Tabs defaultValue="treatments" className="space-y-4">
-        <TabsList>
+        <TabsList className="grid w-full grid-cols-8">
           <TabsTrigger value="treatments">Treatments</TabsTrigger>
           <TabsTrigger value="addons">Add-ons</TabsTrigger>
           <TabsTrigger value="packages">
             <Package className="h-4 w-4 mr-2" />
             Packages
+          </TabsTrigger>
+          <TabsTrigger value="products">
+            <Package className="h-4 w-4 mr-2" />
+            Products
           </TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
           <TabsTrigger value="locations">Location Management</TabsTrigger>
@@ -781,6 +859,107 @@ function TreatmentsPageContent() {
           </Card>
         </TabsContent>
 
+        <TabsContent value="products" className="space-y-4">
+          {currentLocation ? (
+            <div className="space-y-6">
+              {/* Products Header */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold">Product Management</h2>
+                  <p className="text-muted-foreground">
+                    Manage your products and inventory for <Badge variant="outline">{currentLocation.name}</Badge>
+                  </p>
+                </div>
+                <Dialog open={isCreateProductDialogOpen} onOpenChange={setIsCreateProductDialogOpen}>
+                  <DialogTrigger asChild>
+                    <Button>
+                      <Plus className="h-4 w-4 mr-2" />
+                      Add Product
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                      <DialogTitle>Create New Product</DialogTitle>
+                    </DialogHeader>
+                    <ProductCreationForm
+                      currentLocationId={currentLocation.id}
+                      onProductCreated={handleProductCreated}
+                    />
+                  </DialogContent>
+                </Dialog>
+              </div>
+
+              {/* Products Tabs */}
+              <Tabs defaultValue="inventory" className="space-y-6">
+                <TabsList className="grid w-full grid-cols-4">
+                  <TabsTrigger value="inventory" className="flex items-center gap-2">
+                    <BarChart3 className="h-4 w-4" />
+                    Inventory
+                  </TabsTrigger>
+                  <TabsTrigger value="product-list" className="flex items-center gap-2">
+                    <List className="h-4 w-4" />
+                    Products
+                  </TabsTrigger>
+                  <TabsTrigger value="product-categories" className="flex items-center gap-2">
+                    <Tags className="h-4 w-4" />
+                    Categories
+                  </TabsTrigger>
+                  <TabsTrigger value="create-product" className="flex items-center gap-2">
+                    <Plus className="h-4 w-4" />
+                    Add Product
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="inventory" className="space-y-6">
+                  <InventoryDashboard
+                    currentLocationId={currentLocation.id}
+                    locationName={currentLocation.name}
+                    onStockAdjustment={handleStockAdjustment}
+                    key={refreshTrigger}
+                  />
+                </TabsContent>
+
+                <TabsContent value="product-list" className="space-y-6">
+                  <ProductListManagement
+                    currentLocationId={currentLocation.id}
+                    locationName={currentLocation.name}
+                    key={refreshTrigger}
+                  />
+                </TabsContent>
+
+                <TabsContent value="product-categories" className="space-y-6">
+                  <ProductCategoriesManagement key={refreshTrigger} />
+                </TabsContent>
+
+                <TabsContent value="create-product" className="space-y-6">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Create New Product</CardTitle>
+                      <CardDescription>
+                        Add a new product to your inventory with location-specific pricing and stock levels.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <ProductCreationForm
+                        currentLocationId={currentLocation.id}
+                        onProductCreated={() => setRefreshTrigger((prev) => prev + 1)}
+                      />
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              </Tabs>
+            </div>
+          ) : (
+            <div className="flex h-[400px] items-center justify-center">
+              <div className="text-center">
+                <Package className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
+                <h3 className="text-lg font-semibold mb-2">No Location Selected</h3>
+                <p className="text-muted-foreground">Please select a location from the sidebar to manage products.</p>
+              </div>
+            </div>
+          )}
+        </TabsContent>
+
         <TabsContent value="categories" className="space-y-4">
           <Card>
             <CardHeader>
@@ -880,7 +1059,7 @@ function TreatmentsPageContent() {
 
 export default function TreatmentsPage() {
   return (
-    <DashboardLayout currentPath="/treatments">
+    <DashboardLayout>
       <TreatmentsPageContent />
     </DashboardLayout>
   )
