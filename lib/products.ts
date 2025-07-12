@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase"
+import { createClient } from "./supabase"
 
 export interface ProductCategory {
   id: string
@@ -8,6 +8,7 @@ export interface ProductCategory {
   is_active: boolean
   created_at: string
   updated_at: string
+  product_count?: number
 }
 
 export interface Product {
@@ -19,9 +20,8 @@ export interface Product {
   base_retail_price: number
   brand?: string
   size_volume?: string
-  unit?: string
+  unit: string
   is_taxable: boolean
-  requires_prescription: boolean
   is_active: boolean
   created_at: string
   updated_at: string
@@ -79,526 +79,831 @@ export interface CreateProductData {
   base_retail_price: number
   brand?: string
   size_volume?: string
+  unit: string
+  is_taxable?: boolean
+  is_active?: boolean
+  location_inventory?: Array<{
+    location_id: string
+    initial_stock: number
+    reorder_level: number
+    location_price: number
+  }>
+}
+
+export interface UpdateProductData {
+  name?: string
+  description?: string
+  sku?: string
+  category_id?: string
+  base_retail_price?: number
+  brand?: string
+  size_volume?: string
   unit?: string
   is_taxable?: boolean
-  requires_prescription?: boolean
-  location_inventory?: {
-    location_id: string
-    current_stock: number
-    reorder_level: number
-    unit_cost?: number
-    location_price?: number
-  }[]
+  is_active?: boolean
 }
 
-export interface InventoryAdjustment {
-  product_id: string
-  location_id: string
-  adjustment_type: "add" | "subtract" | "set"
-  quantity: number
-  reason?: string
-  notes?: string
-}
-
-// Product Categories
-export async function getProductCategories(): Promise<ProductCategory[]> {
-  const supabase = createClient()
-
-  const { data, error } = await supabase.from("product_categories").select("*").eq("is_active", true).order("name")
-
-  if (error) {
-    console.error("Error fetching product categories:", error)
-    throw new Error("Failed to fetch product categories")
-  }
-
-  return data || []
-}
-
-export async function createProductCategory(
-  category: Omit<ProductCategory, "id" | "created_at" | "updated_at" | "is_active">,
-): Promise<ProductCategory> {
-  const supabase = createClient()
-
-  const { data, error } = await supabase
-    .from("product_categories")
-    .insert({
-      ...category,
-      is_active: true,
-    })
-    .select()
-    .single()
-
-  if (error) {
-    console.error("Error creating product category:", error)
-    throw new Error("Failed to create product category")
-  }
-
-  return data
-}
-
-export async function updateProductCategory(
-  id: string,
-  updates: Partial<Omit<ProductCategory, "id" | "created_at" | "updated_at">>,
-): Promise<ProductCategory> {
-  const supabase = createClient()
-
-  const { data, error } = await supabase
-    .from("product_categories")
-    .update({
-      ...updates,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .select()
-    .single()
-
-  if (error) {
-    console.error("Error updating product category:", error)
-    throw new Error("Failed to update product category")
-  }
-
-  return data
-}
-
-export async function deleteProductCategory(id: string): Promise<void> {
-  const supabase = createClient()
-
-  const { error } = await supabase
-    .from("product_categories")
-    .update({
-      is_active: false,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-
-  if (error) {
-    console.error("Error deleting product category:", error)
-    throw new Error("Failed to delete product category")
-  }
-}
-
-// Products
-export async function getProducts(filters?: {
-  locationId?: string
-  categoryId?: string
+export interface ProductFilters {
   search?: string
-}): Promise<Product[]> {
-  const supabase = createClient()
-
-  let query = supabase.from("products").select("*").eq("is_active", true)
-
-  if (filters?.categoryId) {
-    query = query.eq("category_id", filters.categoryId)
-  }
-
-  if (filters?.search) {
-    query = query.or(
-      `name.ilike.%${filters.search}%,description.ilike.%${filters.search}%,sku.ilike.%${filters.search}%`,
-    )
-  }
-
-  const { data: products, error } = await query.order("name")
-
-  if (error) {
-    console.error("Error fetching products:", error)
-    throw new Error("Failed to fetch products")
-  }
-
-  if (!products) return []
-
-  // Get categories separately
-  const { data: categories } = await supabase.from("product_categories").select("*").eq("is_active", true)
-
-  // Get inventory separately if location filter is specified
-  let inventoryData: ProductInventory[] = []
-  if (filters?.locationId) {
-    const { data: inventory } = await supabase
-      .from("product_inventory")
-      .select("*")
-      .eq("location_id", filters.locationId)
-
-    inventoryData = inventory || []
-  } else {
-    const { data: inventory } = await supabase.from("product_inventory").select("*")
-
-    inventoryData = inventory || []
-  }
-
-  // Combine the data
-  const enrichedProducts = products.map((product) => ({
-    ...product,
-    product_categories: categories?.find((cat) => cat.id === product.category_id),
-    product_inventory: inventoryData.filter((inv) => inv.product_id === product.id),
-  }))
-
-  // Filter by location if specified
-  if (filters?.locationId) {
-    return enrichedProducts.filter((product) => product.product_inventory && product.product_inventory.length > 0)
-  }
-
-  return enrichedProducts
+  category_id?: string
+  brand?: string
+  is_active?: boolean
+  price_min?: number
+  price_max?: number
+  in_stock_only?: boolean
+  page?: number
+  limit?: number
 }
 
-export async function getProduct(id: string): Promise<Product | null> {
-  const supabase = createClient()
+// Validation functions
+export const validateProductData = (data: CreateProductData | UpdateProductData) => {
+  const errors: Record<string, string> = {}
 
-  const { data: product, error } = await supabase
-    .from("products")
-    .select("*")
-    .eq("id", id)
-    .eq("is_active", true)
-    .single()
-
-  if (error) {
-    console.error("Error fetching product:", error)
-    return null
+  if ("name" in data && (!data.name || data.name.trim().length === 0)) {
+    errors.name = "Product name is required"
   }
 
-  // Get category
-  if (product.category_id) {
-    const { data: category } = await supabase
-      .from("product_categories")
-      .select("*")
-      .eq("id", product.category_id)
+  if ("name" in data && data.name && data.name.trim().length > 255) {
+    errors.name = "Product name must be less than 255 characters"
+  }
+
+  if ("sku" in data && (!data.sku || data.sku.trim().length === 0)) {
+    errors.sku = "SKU is required"
+  }
+
+  if ("sku" in data && data.sku && data.sku.trim().length > 100) {
+    errors.sku = "SKU must be less than 100 characters"
+  }
+
+  if ("base_retail_price" in data && (data.base_retail_price === undefined || data.base_retail_price < 0)) {
+    errors.base_retail_price = "Valid price is required (must be 0 or greater)"
+  }
+
+  if ("base_retail_price" in data && data.base_retail_price && data.base_retail_price > 999999.99) {
+    errors.base_retail_price = "Price cannot exceed $999,999.99"
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+  }
+}
+
+// Sanitize input data
+export const sanitizeProductData = (data: CreateProductData | UpdateProductData) => {
+  const sanitized = { ...data }
+
+  if ("name" in sanitized && sanitized.name) {
+    sanitized.name = sanitized.name.trim()
+  }
+
+  if ("description" in sanitized && sanitized.description) {
+    sanitized.description = sanitized.description.trim() || undefined
+  }
+
+  if ("sku" in sanitized && sanitized.sku) {
+    sanitized.sku = sanitized.sku.trim().toUpperCase()
+  }
+
+  if ("brand" in sanitized && sanitized.brand) {
+    sanitized.brand = sanitized.brand.trim() || undefined
+  }
+
+  if ("size_volume" in sanitized && sanitized.size_volume) {
+    sanitized.size_volume = sanitized.size_volume.trim() || undefined
+  }
+
+  return sanitized
+}
+
+// Create a new product
+export async function createProduct(productData: CreateProductData) {
+  try {
+    const supabase = createClient()
+
+    // Validate input data
+    const validation = validateProductData(productData)
+    if (!validation.isValid) {
+      throw new Error(`Validation failed: ${Object.values(validation.errors).join(", ")}`)
+    }
+
+    // Sanitize input
+    const sanitizedData = sanitizeProductData(productData)
+
+    // Check if SKU already exists
+    const { data: existingSku, error: skuError } = await supabase
+      .from("products")
+      .select("id")
+      .eq("sku", sanitizedData.sku)
       .single()
 
-    if (category) {
-      product.product_categories = category
+    if (skuError && skuError.code !== "PGRST116") {
+      throw new Error("Failed to check SKU uniqueness")
     }
-  }
 
-  // Get inventory
-  const { data: inventory } = await supabase.from("product_inventory").select("*").eq("product_id", product.id)
-
-  if (inventory) {
-    product.product_inventory = inventory
-  }
-
-  return product
-}
-
-export async function createProduct(productData: CreateProductData): Promise<Product> {
-  const supabase = createClient()
-
-  // Create the product
-  const { data: product, error: productError } = await supabase
-    .from("products")
-    .insert({
-      name: productData.name,
-      description: productData.description,
-      sku: productData.sku,
-      category_id: productData.category_id,
-      base_retail_price: productData.base_retail_price,
-      brand: productData.brand,
-      size_volume: productData.size_volume,
-      unit: productData.unit || "each",
-      is_taxable: productData.is_taxable ?? true,
-      requires_prescription: productData.requires_prescription ?? false,
-      is_active: true,
-    })
-    .select()
-    .single()
-
-  if (productError) {
-    console.error("Error creating product:", productError)
-    throw new Error("Failed to create product")
-  }
-
-  // Create inventory records
-  if (productData.location_inventory && productData.location_inventory.length > 0) {
-    const inventoryRecords = productData.location_inventory.map((inv) => ({
-      product_id: product.id,
-      location_id: inv.location_id,
-      current_stock: inv.current_stock,
-      reorder_level: inv.reorder_level,
-      unit_cost: inv.unit_cost || 0,
-      location_price: inv.location_price || product.base_retail_price,
-    }))
-
-    const { error: inventoryError } = await supabase.from("product_inventory").insert(inventoryRecords)
-
-    if (inventoryError) {
-      console.error("Error creating inventory records:", inventoryError)
-      // Don't throw here, product was created successfully
+    if (existingSku) {
+      throw new Error("A product with this SKU already exists")
     }
-  }
 
-  return product
+    // Prepare product data for insertion
+    const { location_inventory, ...productInsertData } = sanitizedData
+
+    // Set defaults
+    productInsertData.is_taxable = productInsertData.is_taxable ?? true
+    productInsertData.is_active = productInsertData.is_active ?? true
+    productInsertData.unit = productInsertData.unit || "each"
+
+    // Insert product
+    const { data: product, error: productError } = await supabase
+      .from("products")
+      .insert(productInsertData)
+      .select()
+      .single()
+
+    if (productError) {
+      throw new Error(`Failed to create product: ${productError.message}`)
+    }
+
+    // Insert inventory records if provided
+    if (location_inventory && location_inventory.length > 0) {
+      const inventoryData = location_inventory.map((inv) => ({
+        product_id: product.id,
+        location_id: inv.location_id,
+        current_stock: inv.initial_stock,
+        reorder_level: inv.reorder_level,
+        location_price: inv.location_price,
+        unit_cost: 0, // Default value
+      }))
+
+      const { error: inventoryError } = await supabase.from("product_inventory").insert(inventoryData)
+
+      if (inventoryError) {
+        // Rollback product creation
+        await supabase.from("products").delete().eq("id", product.id)
+        throw new Error(`Failed to create inventory records: ${inventoryError.message}`)
+      }
+    }
+
+    return product
+  } catch (error) {
+    console.error("Error creating product:", error)
+    throw error
+  }
 }
 
-export async function updateProduct(
-  id: string,
-  updates: Partial<Omit<Product, "id" | "created_at" | "updated_at">>,
-): Promise<Product> {
-  const supabase = createClient()
+// Get a single product by ID
+export async function getProduct(id: string) {
+  try {
+    const supabase = createClient()
 
-  const { data, error } = await supabase
-    .from("products")
-    .update({
-      ...updates,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .select()
-    .single()
+    // Validate UUID format
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    if (!uuidRegex.test(id)) {
+      throw new Error("Invalid product ID format")
+    }
 
-  if (error) {
-    console.error("Error updating product:", error)
-    throw new Error("Failed to update product")
+    const { data, error } = await supabase
+      .from("products")
+      .select(`
+        *,
+        product_categories (
+          id,
+          name,
+          color
+        ),
+        product_inventory (
+          id,
+          location_id,
+          current_stock,
+          reorder_level,
+          unit_cost,
+          location_price,
+          locations (
+            id,
+            name,
+            slug
+          )
+        )
+      `)
+      .eq("id", id)
+      .single()
+
+    if (error) {
+      if (error.code === "PGRST116") {
+        throw new Error("Product not found")
+      }
+      throw new Error(`Failed to fetch product: ${error.message}`)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error fetching product:", error)
+    throw error
   }
-
-  return data
 }
 
-export async function deleteProduct(id: string): Promise<void> {
-  const supabase = createClient()
+// Get products with filtering and pagination
+export async function getProducts(filters: ProductFilters = {}) {
+  try {
+    const supabase = createClient()
 
-  const { error } = await supabase
-    .from("products")
-    .update({
-      is_active: false,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
+    let query = supabase.from("products").select(
+      `
+        *,
+        product_categories (
+          id,
+          name,
+          color
+        ),
+        product_inventory (
+          id,
+          location_id,
+          current_stock,
+          reorder_level,
+          unit_cost,
+          location_price,
+          locations (
+            id,
+            name,
+            slug
+          )
+        )
+      `,
+      { count: "exact" },
+    )
 
-  if (error) {
-    console.error("Error deleting product:", error)
-    throw new Error("Failed to delete product")
-  }
-}
+    // Apply filters
+    if (filters.search) {
+      query = query.or(
+        `name.ilike.%${filters.search}%,description.ilike.%${filters.search}%,sku.ilike.%${filters.search}%,brand.ilike.%${filters.search}%`,
+      )
+    }
 
-// Inventory Management - This is the missing function
-export async function getLocationInventory(locationId: string): Promise<ProductInventory[]> {
-  const supabase = createClient()
+    if (filters.category_id) {
+      query = query.eq("category_id", filters.category_id)
+    }
 
-  const { data: inventory, error } = await supabase
-    .from("product_inventory")
-    .select("*")
-    .eq("location_id", locationId)
-    .order("created_at", { ascending: false })
+    if (filters.brand) {
+      query = query.ilike("brand", `%${filters.brand}%`)
+    }
 
-  if (error) {
-    console.error("Error fetching location inventory:", error)
-    throw new Error("Failed to fetch location inventory")
-  }
+    if (filters.is_active !== undefined) {
+      query = query.eq("is_active", filters.is_active)
+    }
 
-  if (!inventory) return []
+    if (filters.price_min !== undefined) {
+      query = query.gte("base_retail_price", filters.price_min)
+    }
 
-  // Get products separately
-  const productIds = inventory.map((inv) => inv.product_id)
-  const { data: products } = await supabase.from("products").select("*").in("id", productIds).eq("is_active", true)
+    if (filters.price_max !== undefined) {
+      query = query.lte("base_retail_price", filters.price_max)
+    }
 
-  // Get categories separately
-  const categoryIds = products?.map((p) => p.category_id).filter(Boolean) || []
-  const { data: categories } = await supabase.from("product_categories").select("*").in("id", categoryIds)
+    // Pagination
+    const page = filters.page || 1
+    const limit = Math.min(filters.limit || 25, 100) // Max 100 items per page
+    const offset = (page - 1) * limit
 
-  // Get location info
-  const { data: location } = await supabase.from("locations").select("id, name, slug").eq("id", locationId).single()
+    query = query.range(offset, offset + limit - 1)
 
-  // Combine the data
-  return inventory.map((inv) => {
-    const product = products?.find((p) => p.id === inv.product_id)
-    const category = categories?.find((c) => c.id === product?.category_id)
+    // Order by name
+    query = query.order("name")
+
+    const { data, error, count } = await query
+
+    if (error) {
+      throw new Error(`Failed to fetch products: ${error.message}`)
+    }
+
+    // Filter by stock if requested
+    let filteredData = data || []
+    if (filters.in_stock_only) {
+      filteredData = filteredData.filter((product) => {
+        const totalStock = product.product_inventory?.reduce((sum: number, inv: any) => sum + inv.current_stock, 0) || 0
+        return totalStock > 0
+      })
+    }
 
     return {
-      ...inv,
-      products: product
-        ? {
-            ...product,
-            product_categories: category,
-          }
-        : undefined,
-      locations: location,
+      products: filteredData,
+      total: count || 0,
+      page,
+      limit,
+      totalPages: Math.ceil((count || 0) / limit),
     }
-  })
+  } catch (error) {
+    console.error("Error fetching products:", error)
+    throw error
+  }
 }
 
+// Update a product
+export async function updateProduct(id: string, updateData: UpdateProductData) {
+  try {
+    const supabase = createClient()
+
+    // Validate UUID format
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    if (!uuidRegex.test(id)) {
+      throw new Error("Invalid product ID format")
+    }
+
+    // Validate input data
+    const validation = validateProductData(updateData)
+    if (!validation.isValid) {
+      throw new Error(`Validation failed: ${Object.values(validation.errors).join(", ")}`)
+    }
+
+    // Sanitize input
+    const sanitizedData = sanitizeProductData(updateData)
+
+    // Check if product exists
+    const { data: existingProduct, error: fetchError } = await supabase
+      .from("products")
+      .select("id, sku")
+      .eq("id", id)
+      .single()
+
+    if (fetchError) {
+      if (fetchError.code === "PGRST116") {
+        throw new Error("Product not found")
+      }
+      throw new Error(`Failed to fetch product: ${fetchError.message}`)
+    }
+
+    // Check SKU uniqueness if SKU is being updated
+    if (sanitizedData.sku && sanitizedData.sku !== existingProduct.sku) {
+      const { data: existingSku, error: skuError } = await supabase
+        .from("products")
+        .select("id")
+        .eq("sku", sanitizedData.sku)
+        .neq("id", id)
+        .single()
+
+      if (skuError && skuError.code !== "PGRST116") {
+        throw new Error("Failed to check SKU uniqueness")
+      }
+
+      if (existingSku) {
+        throw new Error("A product with this SKU already exists")
+      }
+    }
+
+    // Update product
+    const { data, error } = await supabase
+      .from("products")
+      .update({
+        ...sanitizedData,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .select(`
+        *,
+        product_categories (
+          id,
+          name,
+          color
+        ),
+        product_inventory (
+          id,
+          location_id,
+          current_stock,
+          reorder_level,
+          unit_cost,
+          location_price,
+          locations (
+            id,
+            name,
+            slug
+          )
+        )
+      `)
+      .single()
+
+    if (error) {
+      throw new Error(`Failed to update product: ${error.message}`)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error updating product:", error)
+    throw error
+  }
+}
+
+// Soft delete a product (set is_active to false)
+export async function deleteProduct(id: string) {
+  try {
+    const supabase = createClient()
+
+    // Validate UUID format
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    if (!uuidRegex.test(id)) {
+      throw new Error("Invalid product ID format")
+    }
+
+    // Check if product exists
+    const { data: existingProduct, error: fetchError } = await supabase
+      .from("products")
+      .select("id, name")
+      .eq("id", id)
+      .single()
+
+    if (fetchError) {
+      if (fetchError.code === "PGRST116") {
+        throw new Error("Product not found")
+      }
+      throw new Error(`Failed to fetch product: ${fetchError.message}`)
+    }
+
+    // Soft delete by setting is_active to false
+    const { data, error } = await supabase
+      .from("products")
+      .update({
+        is_active: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .select()
+      .single()
+
+    if (error) {
+      throw new Error(`Failed to delete product: ${error.message}`)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error deleting product:", error)
+    throw error
+  }
+}
+
+// Hard delete a product (permanently remove from database)
+export async function hardDeleteProduct(id: string) {
+  try {
+    const supabase = createClient()
+
+    // Validate UUID format
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    if (!uuidRegex.test(id)) {
+      throw new Error("Invalid product ID format")
+    }
+
+    // Check if product exists
+    const { data: existingProduct, error: fetchError } = await supabase
+      .from("products")
+      .select("id, name")
+      .eq("id", id)
+      .single()
+
+    if (fetchError) {
+      if (fetchError.code === "PGRST116") {
+        throw new Error("Product not found")
+      }
+      throw new Error(`Failed to fetch product: ${fetchError.message}`)
+    }
+
+    // Delete inventory records first (foreign key constraint)
+    const { error: inventoryError } = await supabase.from("product_inventory").delete().eq("product_id", id)
+
+    if (inventoryError) {
+      throw new Error(`Failed to delete inventory records: ${inventoryError.message}`)
+    }
+
+    // Delete the product
+    const { data, error } = await supabase.from("products").delete().eq("id", id).select().single()
+
+    if (error) {
+      throw new Error(`Failed to permanently delete product: ${error.message}`)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error permanently deleting product:", error)
+    throw error
+  }
+}
+
+// Bulk operations
+export async function bulkUpdateProducts(ids: string[], updateData: UpdateProductData) {
+  try {
+    const supabase = createClient()
+
+    // Validate all IDs
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    for (const id of ids) {
+      if (!uuidRegex.test(id)) {
+        throw new Error(`Invalid product ID format: ${id}`)
+      }
+    }
+
+    // Validate input data
+    const validation = validateProductData(updateData)
+    if (!validation.isValid) {
+      throw new Error(`Validation failed: ${Object.values(validation.errors).join(", ")}`)
+    }
+
+    // Sanitize input
+    const sanitizedData = sanitizeProductData(updateData)
+
+    const { data, error } = await supabase
+      .from("products")
+      .update({
+        ...sanitizedData,
+        updated_at: new Date().toISOString(),
+      })
+      .in("id", ids)
+      .select()
+
+    if (error) {
+      throw new Error(`Failed to bulk update products: ${error.message}`)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error bulk updating products:", error)
+    throw error
+  }
+}
+
+export async function bulkDeleteProducts(ids: string[]) {
+  try {
+    const supabase = createClient()
+
+    // Validate all IDs
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    for (const id of ids) {
+      if (!uuidRegex.test(id)) {
+        throw new Error(`Invalid product ID format: ${id}`)
+      }
+    }
+
+    // Soft delete by setting is_active to false
+    const { data, error } = await supabase
+      .from("products")
+      .update({
+        is_active: false,
+        updated_at: new Date().toISOString(),
+      })
+      .in("id", ids)
+      .select()
+
+    if (error) {
+      throw new Error(`Failed to bulk delete products: ${error.message}`)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error bulk deleting products:", error)
+    throw error
+  }
+}
+
+// Get product categories
+export async function getProductCategories() {
+  try {
+    const supabase = createClient()
+
+    const { data, error } = await supabase.from("product_categories").select("*").eq("is_active", true).order("name")
+
+    if (error) {
+      throw new Error(`Failed to fetch product categories: ${error.message}`)
+    }
+
+    return data || []
+  } catch (error) {
+    console.error("Error fetching product categories:", error)
+    throw error
+  }
+}
+
+// Get locations for inventory setup
+export async function getLocations() {
+  try {
+    const supabase = createClient()
+
+    const { data, error } = await supabase
+      .from("locations")
+      .select("id, name, slug")
+      .eq("is_active", true)
+      .order("name")
+
+    if (error) {
+      throw new Error(`Failed to fetch locations: ${error.message}`)
+    }
+
+    return data || []
+  } catch (error) {
+    console.error("Error fetching locations:", error)
+    throw error
+  }
+}
+
+// Get inventory for a specific location
+export async function getLocationInventory(locationId: string) {
+  try {
+    const supabase = createClient()
+
+    // Validate UUID format
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    if (!uuidRegex.test(locationId)) {
+      throw new Error("Invalid location ID format")
+    }
+
+    const { data, error } = await supabase
+      .from("product_inventory")
+      .select(`
+        *,
+        products (
+          id,
+          name,
+          sku,
+          base_retail_price,
+          brand,
+          size_volume,
+          unit,
+          is_active,
+          product_categories (
+            id,
+            name,
+            color
+          )
+        )
+      `)
+      .eq("location_id", locationId)
+      .order("products(name)")
+
+    if (error) {
+      throw new Error(`Failed to fetch location inventory: ${error.message}`)
+    }
+
+    return data || []
+  } catch (error) {
+    console.error("Error fetching location inventory:", error)
+    throw error
+  }
+}
+
+// Adjust inventory for a product at a location
 export async function adjustInventory(
-  inventoryId: string,
-  adjustment: number,
-  type: string,
-  notes?: string,
-): Promise<void> {
-  const supabase = createClient()
+  productId: string,
+  locationId: string,
+  adjustment: {
+    type: "add" | "subtract" | "set"
+    quantity: number
+    reason?: string
+    notes?: string
+  },
+) {
+  try {
+    const supabase = createClient()
 
-  // Get current inventory record
-  const { data: currentInventory, error: fetchError } = await supabase
-    .from("product_inventory")
-    .select("current_stock, product_id, location_id")
-    .eq("id", inventoryId)
-    .single()
+    // Validate UUID formats
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    if (!uuidRegex.test(productId) || !uuidRegex.test(locationId)) {
+      throw new Error("Invalid product or location ID format")
+    }
 
-  if (fetchError) {
-    console.error("Error fetching current inventory:", fetchError)
-    throw new Error("Failed to fetch current inventory")
-  }
+    // Get current inventory
+    const { data: currentInventory, error: fetchError } = await supabase
+      .from("product_inventory")
+      .select("id, current_stock")
+      .eq("product_id", productId)
+      .eq("location_id", locationId)
+      .single()
 
-  // Calculate new quantity
-  const newQuantity = Math.max(0, currentInventory.current_stock + adjustment)
+    if (fetchError) {
+      if (fetchError.code === "PGRST116") {
+        throw new Error("Product inventory not found for this location")
+      }
+      throw new Error(`Failed to fetch current inventory: ${fetchError.message}`)
+    }
 
-  // Update inventory
-  const { error: updateError } = await supabase
-    .from("product_inventory")
-    .update({
-      current_stock: newQuantity,
-      last_restocked: adjustment > 0 ? new Date().toISOString() : undefined,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", inventoryId)
+    // Calculate new stock level
+    let newStock: number
+    switch (adjustment.type) {
+      case "add":
+        newStock = currentInventory.current_stock + adjustment.quantity
+        break
+      case "subtract":
+        newStock = currentInventory.current_stock - adjustment.quantity
+        break
+      case "set":
+        newStock = adjustment.quantity
+        break
+      default:
+        throw new Error("Invalid adjustment type")
+    }
 
-  if (updateError) {
-    console.error("Error updating inventory:", updateError)
-    throw new Error("Failed to update inventory")
-  }
+    // Ensure stock doesn't go negative
+    if (newStock < 0) {
+      throw new Error("Adjustment would result in negative stock")
+    }
 
-  // Log the transaction
-  const { error: logError } = await supabase.from("product_transactions").insert({
-    product_id: currentInventory.product_id,
-    location_id: currentInventory.location_id,
-    transaction_type: type,
-    quantity_change: adjustment,
-    quantity_after: newQuantity,
-    reason: type,
-    notes: notes,
-  })
+    // Update inventory
+    const { data: updatedInventory, error: updateError } = await supabase
+      .from("product_inventory")
+      .update({
+        current_stock: newStock,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", currentInventory.id)
+      .select()
+      .single()
 
-  if (logError) {
-    console.error("Error logging transaction:", logError)
-    // Don't throw here, the inventory update was successful
+    if (updateError) {
+      throw new Error(`Failed to update inventory: ${updateError.message}`)
+    }
+
+    // Get current user for transaction log
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+
+    // Log the transaction
+    const transactionData = {
+      product_id: productId,
+      location_id: locationId,
+      transaction_type: adjustment.type === "add" ? "add" : adjustment.type === "subtract" ? "subtract" : "set",
+      quantity_change:
+        adjustment.type === "set"
+          ? newStock - currentInventory.current_stock
+          : adjustment.type === "add"
+            ? adjustment.quantity
+            : -adjustment.quantity,
+      quantity_after: newStock,
+      reason: adjustment.reason || null,
+      notes: adjustment.notes || null,
+      user_id: user?.id || null,
+    }
+
+    const { error: transactionError } = await supabase.from("product_transactions").insert(transactionData)
+
+    if (transactionError) {
+      console.error("Failed to log transaction:", transactionError)
+      // Don't throw here, inventory was updated successfully
+    }
+
+    return updatedInventory
+  } catch (error) {
+    console.error("Error adjusting inventory:", error)
+    throw error
   }
 }
 
-export async function getProductInventory(filters?: {
-  locationId?: string
-  lowStock?: boolean
-}): Promise<ProductInventory[]> {
-  const supabase = createClient()
+// Create a new product category
+export async function createProductCategory(categoryData: {
+  name: string
+  description?: string
+  color: string
+  is_active?: boolean
+}) {
+  try {
+    const supabase = createClient()
 
-  let query = supabase.from("product_inventory").select("*")
+    // Validate input
+    if (!categoryData.name || categoryData.name.trim().length === 0) {
+      throw new Error("Category name is required")
+    }
 
-  if (filters?.locationId) {
-    query = query.eq("location_id", filters.locationId)
+    if (!categoryData.color || categoryData.color.trim().length === 0) {
+      throw new Error("Category color is required")
+    }
+
+    // Check if category name already exists
+    const { data: existingCategory, error: checkError } = await supabase
+      .from("product_categories")
+      .select("id")
+      .eq("name", categoryData.name.trim())
+      .single()
+
+    if (checkError && checkError.code !== "PGRST116") {
+      throw new Error("Failed to check category uniqueness")
+    }
+
+    if (existingCategory) {
+      throw new Error("A category with this name already exists")
+    }
+
+    // Create the category
+    const { data, error } = await supabase
+      .from("product_categories")
+      .insert({
+        name: categoryData.name.trim(),
+        description: categoryData.description?.trim() || null,
+        color: categoryData.color.trim(),
+        is_active: categoryData.is_active ?? true,
+      })
+      .select()
+      .single()
+
+    if (error) {
+      throw new Error(`Failed to create category: ${error.message}`)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error creating product category:", error)
+    throw error
   }
-
-  if (filters?.lowStock) {
-    query = query.filter("current_stock", "lte", "reorder_level")
-  }
-
-  const { data: inventory, error } = await query.order("created_at", { ascending: false })
-
-  if (error) {
-    console.error("Error fetching inventory:", error)
-    throw new Error("Failed to fetch inventory")
-  }
-
-  if (!inventory || inventory.length === 0) return []
-
-  // Get products and locations separately
-  const productIds = inventory.map((inv) => inv.product_id)
-  const locationIds = [...new Set(inventory.map((inv) => inv.location_id))]
-
-  const { data: products } = await supabase.from("products").select("*").in("id", productIds).eq("is_active", true)
-
-  const { data: locations } = await supabase
-    .from("locations")
-    .select("id, name, slug")
-    .in("id", locationIds)
-    .eq("is_active", true)
-
-  // Combine the data
-  return inventory
-    .map((inv) => ({
-      ...inv,
-      products: products?.find((p) => p.id === inv.product_id),
-      locations: locations?.find((l) => l.id === inv.location_id),
-    }))
-    .filter((item) => item.products && item.locations)
-}
-
-// Low Stock Alerts
-export async function getLowStockProducts(locationId?: string): Promise<any[]> {
-  const supabase = createClient()
-
-  let query = supabase.from("product_inventory").select("*").filter("current_stock", "lte", "reorder_level")
-
-  if (locationId) {
-    query = query.eq("location_id", locationId)
-  }
-
-  const { data: inventory, error } = await query.order("current_stock", { ascending: true })
-
-  if (error) {
-    console.error("Error fetching low stock products:", error)
-    throw new Error("Failed to fetch low stock products")
-  }
-
-  if (!inventory || inventory.length === 0) return []
-
-  // Get products and locations separately
-  const productIds = inventory.map((inv) => inv.product_id)
-  const locationIds = [...new Set(inventory.map((inv) => inv.location_id))]
-
-  const { data: products } = await supabase.from("products").select("*").in("id", productIds).eq("is_active", true)
-
-  const { data: locations } = await supabase
-    .from("locations")
-    .select("id, name, slug")
-    .in("id", locationIds)
-    .eq("is_active", true)
-
-  // Combine the data
-  return inventory
-    .map((inv) => ({
-      ...inv,
-      products: products?.find((p) => p.id === inv.product_id),
-      locations: locations?.find((l) => l.id === inv.location_id),
-    }))
-    .filter((item) => item.products && item.locations)
-}
-
-// Product Transactions
-export async function getProductTransactions(filters?: {
-  productId?: string
-  locationId?: string
-  limit?: number
-}): Promise<any[]> {
-  const supabase = createClient()
-
-  let query = supabase.from("product_transactions").select("*").order("created_at", { ascending: false })
-
-  if (filters?.productId) {
-    query = query.eq("product_id", filters.productId)
-  }
-
-  if (filters?.locationId) {
-    query = query.eq("location_id", filters.locationId)
-  }
-
-  if (filters?.limit) {
-    query = query.limit(filters.limit)
-  }
-
-  const { data: transactions, error } = await query
-
-  if (error) {
-    console.error("Error fetching product transactions:", error)
-    throw new Error("Failed to fetch product transactions")
-  }
-
-  if (!transactions || transactions.length === 0) return []
-
-  // Get products and locations separately
-  const productIds = [...new Set(transactions.map((t) => t.product_id))]
-  const locationIds = [...new Set(transactions.map((t) => t.location_id))]
-
-  const { data: products } = await supabase.from("products").select("id, name, sku").in("id", productIds)
-
-  const { data: locations } = await supabase.from("locations").select("id, name, slug").in("id", locationIds)
-
-  // Combine the data
-  return transactions.map((transaction) => ({
-    ...transaction,
-    products: products?.find((p) => p.id === transaction.product_id),
-    locations: locations?.find((l) => l.id === transaction.location_id),
-  }))
 }

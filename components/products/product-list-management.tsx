@@ -8,120 +8,174 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { Search, Filter, Edit, Trash2, Package, MoreHorizontal } from "lucide-react"
-import { getProducts, deleteProduct, updateProduct } from "@/lib/products"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { toast } from "@/hooks/use-toast"
+import {
+  Search,
+  Filter,
+  Edit,
+  Trash2,
+  Package,
+  MoreHorizontal,
+  Plus,
+  Eye,
+  AlertTriangle,
+  CheckCircle,
+  DollarSign,
+  Loader2,
+  RefreshCw,
+} from "luc ide-react"
 
 interface Product {
   id: string
   name: string
-  brand: string
   sku: string
+  brand?: string
   base_retail_price: number
-  category_name: string
-  category_color: string
-  size_volume: string
   unit: string
   is_active: boolean
-  total_stock: number
-  locations_count: number
+  is_taxable: boolean
   created_at: string
+  updated_at: string
+  product_categories?: {
+    id: string
+    name: string
+    color: string
+  }
+  product_inventory?: Array<{
+    id: string
+    location_id: string
+    current_stock: number
+    reorder_level: number
+    location_price: number
+    locations: {
+      id: string
+      name: string
+      slug: string
+    }
+  }>
+}
+
+interface ProductCategory {
+  id: string
+  name: string
+  color: string
 }
 
 interface ProductListManagementProps {
-  onProductEdit?: (productId: string) => void
-  onProductDelete?: (productId: string) => void
+  onEdit?: (product: Product) => void
+  onView?: (product: Product) => void
+  onCreateNew?: () => void
 }
 
-export function ProductListManagement({ onProductEdit, onProductDelete }: ProductListManagementProps) {
+export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductListManagementProps) {
   const [products, setProducts] = useState<Product[]>([])
-  const [filteredProducts, setFilteredProducts] = useState<Product[]>([])
+  const [categories, setCategories] = useState<ProductCategory[]>([])
+  const [loading, setLoading] = useState(true)
   const [selectedProducts, setSelectedProducts] = useState<string[]>([])
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null)
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false)
+
+  // Filters
   const [searchTerm, setSearchTerm] = useState("")
-  const [categoryFilter, setCategoryFilter] = useState("all")
+  const [selectedCategory, setSelectedCategory] = useState("")
+  const [selectedBrand, setSelectedBrand] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
-  const [isLoading, setIsLoading] = useState(true)
-  const [isBulkDialogOpen, setIsBulkDialogOpen] = useState(false)
+  const [stockFilter, setStockFilter] = useState("all")
+  const [priceRange, setPriceRange] = useState({ min: "", max: "" })
 
-  // Mock data - replace with actual API call
-  useEffect(() => {
-    const fetchProducts = async () => {
-      setIsLoading(true)
-      try {
-        const productsData = await getProducts()
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [totalProducts, setTotalProducts] = useState(0)
+  const itemsPerPage = 25
 
-        // Transform the data to match our interface
-        const transformedProducts: Product[] = productsData.map((product: any) => ({
-          id: product.id,
-          name: product.name,
-          brand: product.brand || "",
-          sku: product.sku || "",
-          base_retail_price: product.base_retail_price,
-          category_name: product.product_categories?.name || "Uncategorized",
-          category_color: product.product_categories?.color || "#6b7280",
-          size_volume: product.size_volume || "",
-          unit: product.unit,
-          is_active: product.is_active,
-          total_stock: product.product_inventory?.reduce((sum: number, inv: any) => sum + inv.current_stock, 0) || 0,
-          locations_count: product.product_inventory?.length || 0,
-          created_at: product.created_at,
-        }))
+  // Error handling
+  const [error, setError] = useState<string | null>(null)
 
-        setProducts(transformedProducts)
-      } catch (error) {
-        console.error("Error fetching products:", error)
-      } finally {
-        setIsLoading(false)
-      }
-    }
+  const fetchProducts = async () => {
+    try {
+      setLoading(true)
+      setError(null)
 
-    fetchProducts()
-  }, [])
-
-  // Filter products
-  useEffect(() => {
-    let filtered = products
-
-    if (searchTerm) {
-      filtered = filtered.filter(
-        (product) =>
-          product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          product.brand.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          product.sku.toLowerCase().includes(searchTerm.toLowerCase()),
-      )
-    }
-
-    if (categoryFilter !== "all") {
-      filtered = filtered.filter((product) => product.category_name === categoryFilter)
-    }
-
-    if (statusFilter !== "all") {
-      filtered = filtered.filter((product) => {
-        switch (statusFilter) {
-          case "active":
-            return product.is_active
-          case "inactive":
-            return !product.is_active
-          case "low_stock":
-            return product.total_stock <= 10 && product.total_stock > 0
-          case "out_of_stock":
-            return product.total_stock === 0
-          default:
-            return true
-        }
+      const params = new URLSearchParams({
+        page: currentPage.toString(),
+        limit: itemsPerPage.toString(),
       })
-    }
 
-    setFilteredProducts(filtered)
-  }, [products, searchTerm, categoryFilter, statusFilter])
+      if (searchTerm) params.append("search", searchTerm)
+      if (selectedCategory && selectedCategory !== "all") params.append("category_id", selectedCategory)
+      if (selectedBrand && selectedBrand !== "all") params.append("brand", selectedBrand)
+      if (statusFilter !== "all") params.append("is_active", statusFilter === "active" ? "true" : "false")
+      if (stockFilter === "in_stock") params.append("in_stock_only", "true")
+      if (priceRange.min) params.append("price_min", priceRange.min)
+      if (priceRange.max) params.append("price_max", priceRange.max)
 
-  const handleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedProducts(filteredProducts.map((p) => p.id))
-    } else {
-      setSelectedProducts([])
+      const response = await fetch(`/api/products?${params}`)
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to fetch products")
+      }
+
+      if (data.success) {
+        setProducts(data.data.products)
+        setTotalPages(data.data.totalPages)
+        setTotalProducts(data.data.total)
+      } else {
+        throw new Error(data.error || "Failed to fetch products")
+      }
+    } catch (error) {
+      console.error("Error fetching products:", error)
+      setError(error instanceof Error ? error.message : "Failed to fetch products")
+      toast({
+        title: "Error",
+        description: "Failed to fetch products. Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setLoading(false)
     }
   }
+
+  const fetchCategories = async () => {
+    try {
+      const response = await fetch("/api/products/categories")
+      const data = await response.json()
+
+      if (data.success) {
+        setCategories(data.data)
+      }
+    } catch (error) {
+      console.error("Error fetching categories:", error)
+    }
+  }
+
+  useEffect(() => {
+    fetchCategories()
+  }, [])
+
+  useEffect(() => {
+    fetchProducts()
+  }, [currentPage, searchTerm, selectedCategory, selectedBrand, statusFilter, stockFilter, priceRange])
 
   const handleSelectProduct = (productId: string, checked: boolean) => {
     if (checked) {
@@ -131,95 +185,203 @@ export function ProductListManagement({ onProductEdit, onProductDelete }: Produc
     }
   }
 
-  const handleBulkAction = async (action: string) => {
-    if (selectedProducts.length === 0) return
-
-    try {
-      switch (action) {
-        case "activate":
-          await Promise.all(selectedProducts.map((id) => updateProduct(id, { is_active: true })))
-          break
-        case "deactivate":
-          await Promise.all(selectedProducts.map((id) => updateProduct(id, { is_active: false })))
-          break
-        case "delete":
-          if (confirm(`Are you sure you want to delete ${selectedProducts.length} products?`)) {
-            await Promise.all(selectedProducts.map((id) => deleteProduct(id)))
-          }
-          break
-      }
-
-      // Refresh the products list
-      const productsData = await getProducts()
-      setProducts(productsData)
+  const handleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedProducts(products.map((p) => p.id))
+    } else {
       setSelectedProducts([])
-      setIsBulkDialogOpen(false)
-    } catch (error) {
-      console.error("Error performing bulk action:", error)
-      alert("Failed to perform bulk action. Please try again.")
     }
   }
 
-  const getStockStatus = (stock: number) => {
-    if (stock === 0) return { label: "Out of Stock", variant: "destructive" as const }
-    if (stock <= 10) return { label: "Low Stock", variant: "secondary" as const }
-    return { label: "In Stock", variant: "default" as const }
+  const handleDeleteProduct = async (product: Product) => {
+    try {
+      const response = await fetch(`/api/products/${product.id}`, {
+        method: "DELETE",
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to delete product")
+      }
+
+      toast({
+        title: "Success",
+        description: `Product "${product.name}" has been deleted.`,
+      })
+
+      fetchProducts()
+      setDeleteDialogOpen(false)
+      setProductToDelete(null)
+    } catch (error) {
+      console.error("Error deleting product:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to delete product",
+        variant: "destructive",
+      })
+    }
   }
 
-  const categories = Array.from(new Set(products.map((p) => p.category_name)))
+  const handleBulkDelete = async () => {
+    try {
+      const response = await fetch("/api/products", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "delete",
+          ids: selectedProducts,
+        }),
+      })
 
-  if (isLoading) {
-    return <div>Loading products...</div>
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to delete products")
+      }
+
+      toast({
+        title: "Success",
+        description: `${selectedProducts.length} product(s) have been deleted.`,
+      })
+
+      fetchProducts()
+      setSelectedProducts([])
+      setBulkDeleteDialogOpen(false)
+    } catch (error) {
+      console.error("Error bulk deleting products:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to delete products",
+        variant: "destructive",
+      })
+    }
+  }
+
+  const handleBulkStatusChange = async (isActive: boolean) => {
+    try {
+      const response = await fetch("/api/products", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: isActive ? "activate" : "deactivate",
+          ids: selectedProducts,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to update products")
+      }
+
+      toast({
+        title: "Success",
+        description: `${selectedProducts.length} product(s) have been ${isActive ? "activated" : "deactivated"}.`,
+      })
+
+      fetchProducts()
+      setSelectedProducts([])
+    } catch (error) {
+      console.error("Error updating products:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to update products",
+        variant: "destructive",
+      })
+    }
+  }
+
+  const resetFilters = () => {
+    setSearchTerm("")
+    setSelectedCategory("")
+    setSelectedBrand("")
+    setStatusFilter("all")
+    setStockFilter("all")
+    setPriceRange({ min: "", max: "" })
+    setCurrentPage(1)
+  }
+
+  const getStockStatus = (product: Product) => {
+    const totalStock = product.product_inventory?.reduce((sum, inv) => sum + inv.current_stock, 0) || 0
+    const lowStockCount = product.product_inventory?.filter((inv) => inv.current_stock <= inv.reorder_level).length || 0
+
+    if (totalStock === 0) {
+      return { status: "out_of_stock", label: "Out of Stock", color: "destructive" as const }
+    } else if (lowStockCount > 0) {
+      return { status: "low_stock", label: "Low Stock", color: "secondary" as const }
+    } else {
+      return { status: "in_stock", label: "In Stock", color: "default" as const }
+    }
+  }
+
+  const formatPrice = (price: number) => {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+    }).format(price)
+  }
+
+  const uniqueBrands = Array.from(new Set(products.map((p) => p.brand).filter(Boolean)))
+
+  if (loading && products.length === 0) {
+    return (
+      <div className="flex items-center justify-center p-8">
+        <div className="text-center">
+          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
+          <p className="text-muted-foreground">Loading products...</p>
+        </div>
+      </div>
+    )
   }
 
   return (
     <div className="space-y-6">
+      {error && (
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {/* Header */}
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold">Product Management</h2>
-          <p className="text-muted-foreground">Browse and manage all products</p>
+          <p className="text-muted-foreground">
+            {totalProducts} product{totalProducts !== 1 ? "s" : ""} total
+          </p>
         </div>
-        {selectedProducts.length > 0 && (
-          <Dialog open={isBulkDialogOpen} onOpenChange={setIsBulkDialogOpen}>
-            <DialogTrigger asChild>
-              <Button variant="outline">
-                <MoreHorizontal className="h-4 w-4 mr-2" />
-                Bulk Actions ({selectedProducts.length})
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Bulk Actions</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  Perform actions on {selectedProducts.length} selected products
-                </p>
-                <div className="flex flex-col space-y-2">
-                  <Button onClick={() => handleBulkAction("activate")} variant="outline">
-                    Activate Selected Products
-                  </Button>
-                  <Button onClick={() => handleBulkAction("deactivate")} variant="outline">
-                    Deactivate Selected Products
-                  </Button>
-                  <Button onClick={() => handleBulkAction("delete")} variant="destructive">
-                    Delete Selected Products
-                  </Button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
-        )}
+        <div className="flex space-x-2">
+          <Button variant="outline" onClick={fetchProducts} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+          {onCreateNew && (
+            <Button onClick={onCreateNew}>
+              <Plus className="mr-2 h-4 w-4" />
+              Add Product
+            </Button>
+          )}
+        </div>
       </div>
 
+      {/* Filters */}
       <Card>
         <CardHeader>
-          <CardTitle>Products ({filteredProducts.length})</CardTitle>
+          <CardTitle className="flex items-center">
+            <Filter className="mr-2 h-4 w-4" />
+            Filters
+          </CardTitle>
         </CardHeader>
         <CardContent>
-          {/* Filters */}
-          <div className="flex flex-col sm:flex-row gap-4 mb-6">
-            <div className="flex-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="text-sm font-medium mb-1 block">Search</label>
               <div className="relative">
                 <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -230,125 +392,341 @@ export function ProductListManagement({ onProductEdit, onProductDelete }: Produc
                 />
               </div>
             </div>
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="All Categories" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                {categories.map((category) => (
-                  <SelectItem key={category} value={category}>
-                    {category}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[180px]">
-                <Filter className="h-4 w-4 mr-2" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="inactive">Inactive</SelectItem>
-                <SelectItem value="low_stock">Low Stock</SelectItem>
-                <SelectItem value="out_of_stock">Out of Stock</SelectItem>
-              </SelectContent>
-            </Select>
+            <div>
+              <label className="text-sm font-medium mb-1 block">Category</label>
+              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                <SelectTrigger>
+                  <SelectValue placeholder="All categories" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All categories</SelectItem>
+                  {categories.map((category) => (
+                    <SelectItem key={category.id} value={category.id}>
+                      <div className="flex items-center space-x-2">
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                        <span>{category.name}</span>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <label className="text-sm font-medium mb-1 block">Brand</label>
+              <Select value={selectedBrand} onValueChange={setSelectedBrand}>
+                <SelectTrigger>
+                  <SelectValue placeholder="All brands" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All brands</SelectItem>
+                  {uniqueBrands.map((brand) => (
+                    <SelectItem key={brand} value={brand!}>
+                      {brand}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <label className="text-sm font-medium mb-1 block">Status</label>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All statuses</SelectItem>
+                  <SelectItem value="active">Active only</SelectItem>
+                  <SelectItem value="inactive">Inactive only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-
-          {/* Products Table */}
-          <div className="rounded-md border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-12">
-                    <Checkbox
-                      checked={filteredProducts.length > 0 && selectedProducts.length === filteredProducts.length}
-                      onCheckedChange={handleSelectAll}
-                    />
-                  </TableHead>
-                  <TableHead>Product</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Stock</TableHead>
-                  <TableHead>Locations</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredProducts.map((product) => {
-                  const stockStatus = getStockStatus(product.total_stock)
-
-                  return (
-                    <TableRow key={product.id}>
-                      <TableCell>
-                        <Checkbox
-                          checked={selectedProducts.includes(product.id)}
-                          onCheckedChange={(checked) => handleSelectProduct(product.id, checked as boolean)}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center space-x-3">
-                          <Package className="h-8 w-8 text-muted-foreground" />
-                          <div>
-                            <p className="font-medium">{product.name}</p>
-                            <p className="text-sm text-muted-foreground">
-                              {product.brand} • {product.sku}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {product.size_volume} {product.unit}
-                            </p>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center space-x-2">
-                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: product.category_color }} />
-                          <span>{product.category_name}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-medium">${product.base_retail_price.toFixed(2)}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center space-x-2">
-                          <span className="font-medium">{product.total_stock}</span>
-                          <Badge variant={stockStatus.variant} className="text-xs">
-                            {stockStatus.label}
-                          </Badge>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{product.locations_count} locations</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={product.is_active ? "default" : "secondary"}>
-                          {product.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end space-x-1">
-                          <Button size="sm" variant="ghost" onClick={() => onProductEdit?.(product.id)}>
-                            <Edit className="h-3 w-3" />
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => onProductDelete?.(product.id)}>
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+            <div>
+              <label className="text-sm font-medium mb-1 block">Stock Status</label>
+              <Select value={stockFilter} onValueChange={setStockFilter}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All stock levels</SelectItem>
+                  <SelectItem value="in_stock">In stock only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <label className="text-sm font-medium mb-1 block">Min Price</label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0.00"
+                value={priceRange.min}
+                onChange={(e) => setPriceRange((prev) => ({ ...prev, min: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium mb-1 block">Max Price</label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="999999.99"
+                value={priceRange.max}
+                onChange={(e) => setPriceRange((prev) => ({ ...prev, max: e.target.value }))}
+              />
+            </div>
           </div>
+          <div className="flex justify-end mt-4">
+            <Button variant="outline" onClick={resetFilters}>
+              Clear Filters
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
-          {filteredProducts.length === 0 && (
-            <div className="text-center py-8 text-muted-foreground">No products found matching your criteria.</div>
+      {/* Bulk Actions */}
+      {selectedProducts.length > 0 && (
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">
+                {selectedProducts.length} product{selectedProducts.length !== 1 ? "s" : ""} selected
+              </p>
+              <div className="flex space-x-2">
+                <Button variant="outline" size="sm" onClick={() => handleBulkStatusChange(true)}>
+                  <CheckCircle className="mr-2 h-4 w-4" />
+                  Activate
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => handleBulkStatusChange(false)}>
+                  <AlertTriangle className="mr-2 h-4 w-4" />
+                  Deactivate
+                </Button>
+                <Button variant="destructive" size="sm" onClick={() => setBulkDeleteDialogOpen(true)}>
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Products Table */}
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-12">
+                  <Checkbox
+                    checked={selectedProducts.length === products.length && products.length > 0}
+                    onCheckedChange={handleSelectAll}
+                  />
+                </TableHead>
+                <TableHead>Product</TableHead>
+                <TableHead>SKU</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead>Price</TableHead>
+                <TableHead>Stock</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-12"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {products.map((product) => {
+                const stockStatus = getStockStatus(product)
+                const totalStock = product.product_inventory?.reduce((sum, inv) => sum + inv.current_stock, 0) || 0
+
+                return (
+                  <TableRow key={product.id}>
+                    <TableCell>
+                      <Checkbox
+                        checked={selectedProducts.includes(product.id)}
+                        onCheckedChange={(checked) => handleSelectProduct(product.id, checked as boolean)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <div>
+                        <div className="font-medium">{product.name}</div>
+                        {product.brand && <div className="text-sm text-muted-foreground">{product.brand}</div>}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <code className="text-sm bg-muted px-1 py-0.5 rounded">{product.sku}</code>
+                    </TableCell>
+                    <TableCell>
+                      {product.product_categories ? (
+                        <div className="flex items-center space-x-2">
+                          <div
+                            className="w-3 h-3 rounded-full"
+                            style={{ backgroundColor: product.product_categories.color }}
+                          />
+                          <span className="text-sm">{product.product_categories.name}</span>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center">
+                        <DollarSign className="h-3 w-3 mr-1" />
+                        {formatPrice(product.base_retail_price)}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center space-x-2">
+                        <Badge variant={stockStatus.color}>{stockStatus.label}</Badge>
+                        <span className="text-sm text-muted-foreground">({totalStock} units)</span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={product.is_active ? "default" : "secondary"}>
+                        {product.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="sm">
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {onView && (
+                            <DropdownMenuItem onClick={() => onView(product)}>
+                              <Eye className="mr-2 h-4 w-4" />
+                              View Details
+                            </DropdownMenuItem>
+                          )}
+                          {onEdit && (
+                            <DropdownMenuItem onClick={() => onEdit(product)}>
+                              <Edit className="mr-2 h-4 w-4" />
+                              Edit
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onClick={() => {
+                              setProductToDelete(product)
+                              setDeleteDialogOpen(true)
+                            }}
+                            className="text-red-600"
+                          >
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+
+          {products.length === 0 && !loading && (
+            <div className="text-center py-8">
+              <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+              <h3 className="text-lg font-medium mb-2">No products found</h3>
+              <p className="text-muted-foreground mb-4">
+                {searchTerm || selectedCategory || selectedBrand || statusFilter !== "all" || stockFilter !== "all"
+                  ? "Try adjusting your filters to see more results."
+                  : "Get started by creating your first product."}
+              </p>
+              {onCreateNew && (
+                <Button onClick={onCreateNew}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Product
+                </Button>
+              )}
+            </div>
           )}
         </CardContent>
       </Card>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            Showing {(currentPage - 1) * itemsPerPage + 1} to {Math.min(currentPage * itemsPerPage, totalProducts)} of{" "}
+            {totalProducts} products
+          </p>
+          <div className="flex space-x-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+              disabled={currentPage === 1}
+            >
+              Previous
+            </Button>
+            <div className="flex items-center space-x-1">
+              {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                const page = i + 1
+                return (
+                  <Button
+                    key={page}
+                    variant={currentPage === page ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setCurrentPage(page)}
+                  >
+                    {page}
+                  </Button>
+                )
+              })}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+              disabled={currentPage === totalPages}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Product</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete "{productToDelete?.name}"? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => productToDelete && handleDeleteProduct(productToDelete)}
+              className="bg-red-600 hover:bg-red-700"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bulk Delete Confirmation Dialog */}
+      <AlertDialog open={bulkDeleteDialogOpen} onOpenChange={setBulkDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Products</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete {selectedProducts.length} product
+              {selectedProducts.length !== 1 ? "s" : ""}? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleBulkDelete} className="bg-red-600 hover:bg-red-700">
+              Delete All
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

@@ -2,292 +2,268 @@
 
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { toast } from "sonner"
-import {
-  type Package,
-  type PackageSession,
-  type PackagePerformanceSummary,
-  getPackages,
-  getPackageSessions,
-  getExpiringPackageSessions,
-  getPackagePerformanceSummary,
-  getPackageRevenue,
-  calculatePackageValue,
-  calculatePackageSavings,
-  calculateSavingsPercentage,
-  isPackageExpiringSoon,
-  getDaysUntilExpiration,
-} from "@/lib/comprehensive-packages"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
   Plus,
+  Search,
+  MoreHorizontal,
   Edit,
   Trash2,
+  MapPin,
+  Package,
   DollarSign,
-  Users,
-  AlertTriangle,
-  PackageIcon,
-  Search,
+  Calendar,
+  Activity,
+  RefreshCw,
   Eye,
   Settings,
   TestTube,
   Database,
-  RefreshCw,
+  Zap,
+  CheckCircle,
+  AlertTriangle,
+  Loader2,
 } from "lucide-react"
-import PackageActionDialogs from "./package-action-dialogs"
-import { Label } from "@/components/ui/label"
-import { createClient } from "@/lib/supabase"
-
-interface Location {
-  id: string
-  name: string
-  slug: string
-}
-
-interface DatabaseInfo {
-  packages: any[]
-  treatments: any[]
-  products: any[]
-  locations: any[]
-  packageTreatments: any[]
-  packageProducts: any[]
-  packageLocations: any[]
-  packageSessions: any[]
-}
+import { toast } from "sonner"
+import {
+  type PackageType,
+  getPackages,
+  getPackageStats,
+  inspectDatabase,
+  createSamplePackage,
+  calculatePackageValue,
+} from "@/lib/comprehensive-packages"
+import PackageActionDialogs from "@/components/package-action-dialogs"
 
 export default function ComprehensivePackageManagement() {
-  const [packages, setPackages] = useState<Package[]>([])
-  const [sessions, setSessions] = useState<PackageSession[]>([])
-  const [expiringSessions, setExpiringSessions] = useState<PackageSession[]>([])
-  const [performanceSummary, setPerformanceSummary] = useState<PackagePerformanceSummary[]>([])
-  const [revenueData, setRevenueData] = useState<any[]>([])
-  const [locations, setLocations] = useState<Location[]>([])
-  const [loading, setLoading] = useState(true)
-  const [selectedLocation, setSelectedLocation] = useState<string>("all")
+  const [packages, setPackages] = useState<PackageType[]>([])
+  const [filteredPackages, setFilteredPackages] = useState<PackageType[]>([])
   const [searchTerm, setSearchTerm] = useState("")
-  const [activeTab, setActiveTab] = useState("packages")
-
-  // Debug states
-  const [debugInfo, setDebugInfo] = useState<DatabaseInfo | null>(null)
-  const [debugLoading, setDebugLoading] = useState(false)
+  const [statusFilter, setStatusFilter] = useState("all")
+  const [locationFilter, setLocationFilter] = useState("all")
+  const [isLoading, setIsLoading] = useState(true)
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [selectedPackage, setSelectedPackage] = useState<PackageType | null>(null)
 
   // Dialog states
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [showEditDialog, setShowEditDialog] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [showLocationDialog, setShowLocationDialog] = useState(false)
-  const [showPackageDetails, setShowPackageDetails] = useState(false)
-  const [selectedPackage, setSelectedPackage] = useState<Package | null>(null)
+
+  // Stats
+  const [stats, setStats] = useState({
+    total: 0,
+    active: 0,
+    inactive: 0,
+    averagePrice: 0,
+    totalValue: 0,
+  })
+
+  // Tester states
+  const [dbStats, setDbStats] = useState({
+    packages: 0,
+    treatments: 0,
+    products: 0,
+    locations: 0,
+    packageTreatments: 0,
+    packageProducts: 0,
+    packageLocations: 0,
+  })
+  const [isInspecting, setIsInspecting] = useState(false)
+  const [isCreatingSample, setIsCreatingSample] = useState(false)
 
   useEffect(() => {
-    loadData()
-  }, [selectedLocation])
+    fetchPackages()
+  }, [])
 
-  const loadData = async () => {
+  useEffect(() => {
+    filterPackages()
+  }, [packages, searchTerm, statusFilter, locationFilter])
+
+  const fetchPackages = async () => {
     try {
-      setLoading(true)
-      console.log("Loading package data...")
+      setIsLoading(true)
+      console.log("Fetching packages...")
 
-      // Fetch real data from the comprehensive packages library
-      const [packagesData, sessionsData, expiringData, performanceData, revenueDataResult] = await Promise.all([
-        getPackages(selectedLocation === "all" ? undefined : selectedLocation),
-        getPackageSessions(selectedLocation === "all" ? undefined : selectedLocation),
-        getExpiringPackageSessions(30, selectedLocation === "all" ? undefined : selectedLocation),
-        getPackagePerformanceSummary(selectedLocation === "all" ? undefined : selectedLocation),
-        getPackageRevenue(selectedLocation === "all" ? undefined : selectedLocation),
-      ])
+      const [packagesData, statsData] = await Promise.all([getPackages(), getPackageStats()])
 
-      console.log("Packages data:", packagesData)
-      console.log("Sessions data:", sessionsData)
-
+      console.log("Packages fetched:", packagesData.length)
       setPackages(packagesData)
-      setSessions(sessionsData)
-      setExpiringSessions(expiringData)
-      setPerformanceSummary(performanceData)
-      setRevenueData(revenueDataResult)
-
-      // Fetch real locations from Supabase
-      const supabase = createClient()
-      const { data: locationsData, error: locationsError } = await supabase
-        .from("locations")
-        .select("id, name, slug")
-        .eq("is_active", true)
-        .order("name")
-
-      if (locationsError) {
-        console.error("Error fetching locations:", locationsError)
-        setLocations([])
-      } else {
-        console.log("Locations data:", locationsData)
-        setLocations(locationsData || [])
-      }
+      setStats(statsData)
     } catch (error) {
-      console.error("Error loading data:", error)
-      toast.error("Failed to load package data")
-
-      // Set empty states on error
-      setPackages([])
-      setSessions([])
-      setExpiringSessions([])
-      setPerformanceSummary([])
-      setRevenueData([])
-      setLocations([])
+      console.error("Error fetching packages:", error)
+      toast.error("Failed to load packages")
     } finally {
-      setLoading(false)
+      setIsLoading(false)
     }
   }
 
-  const loadDebugInfo = async () => {
-    try {
-      setDebugLoading(true)
-      const supabase = createClient()
+  const refreshData = async () => {
+    setIsRefreshing(true)
+    await fetchPackages()
+    setIsRefreshing(false)
+    toast.success("Data refreshed successfully")
+  }
 
-      // Fetch all relevant data for debugging
-      const [
-        packagesResult,
-        treatmentsResult,
-        productsResult,
-        locationsResult,
-        packageTreatmentsResult,
-        packageProductsResult,
-        packageLocationsResult,
-        packageSessionsResult,
-      ] = await Promise.all([
-        supabase.from("packages").select("*"),
-        supabase.from("treatments").select("*"),
-        supabase.from("products").select("*"),
-        supabase.from("locations").select("*"),
-        supabase.from("package_treatments").select("*"),
-        supabase.from("package_products").select("*"),
-        supabase.from("package_locations").select("*"),
-        supabase.from("package_sessions").select("*"),
-      ])
+  const filterPackages = () => {
+    let filtered = packages
 
-      setDebugInfo({
-        packages: packagesResult.data || [],
-        treatments: treatmentsResult.data || [],
-        products: productsResult.data || [],
-        locations: locationsResult.data || [],
-        packageTreatments: packageTreatmentsResult.data || [],
-        packageProducts: packageProductsResult.data || [],
-        packageLocations: packageLocationsResult.data || [],
-        packageSessions: packageSessionsResult.data || [],
+    // Search filter
+    if (searchTerm) {
+      filtered = filtered.filter(
+        (pkg) =>
+          pkg.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          pkg.description?.toLowerCase().includes(searchTerm.toLowerCase()),
+      )
+    }
+
+    // Status filter
+    if (statusFilter !== "all") {
+      filtered = filtered.filter((pkg) => {
+        switch (statusFilter) {
+          case "active":
+            return pkg.is_active
+          case "inactive":
+            return !pkg.is_active
+          default:
+            return true
+        }
       })
-
-      console.log("Debug info loaded:", {
-        packages: packagesResult.data?.length || 0,
-        treatments: treatmentsResult.data?.length || 0,
-        products: productsResult.data?.length || 0,
-        locations: locationsResult.data?.length || 0,
-        packageTreatments: packageTreatmentsResult.data?.length || 0,
-        packageProducts: packageProductsResult.data?.length || 0,
-        packageLocations: packageLocationsResult.data?.length || 0,
-        packageSessions: packageSessionsResult.data?.length || 0,
-      })
-    } catch (error) {
-      console.error("Error loading debug info:", error)
-      toast.error("Failed to load debug information")
-    } finally {
-      setDebugLoading(false)
     }
+
+    // Location filter
+    if (locationFilter !== "all") {
+      filtered = filtered.filter((pkg) =>
+        pkg.locations?.some((loc) => loc.location_id === locationFilter && loc.is_active),
+      )
+    }
+
+    setFilteredPackages(filtered)
   }
 
-  const createSamplePackage = async () => {
-    try {
-      const supabase = createClient()
-
-      // First, let's create a simple package
-      const { data: packageData, error: packageError } = await supabase
-        .from("packages")
-        .insert({
-          name: "Relaxation Package",
-          description: "A complete relaxation experience with massage and facial",
-          total_price: 199.99,
-          expires_months: 6,
-          is_active: true,
-        })
-        .select()
-        .single()
-
-      if (packageError) {
-        console.error("Error creating sample package:", packageError)
-        toast.error("Failed to create sample package")
-        return
-      }
-
-      toast.success("Sample package created successfully!")
-      await loadData()
-    } catch (error) {
-      console.error("Error creating sample package:", error)
-      toast.error("Failed to create sample package")
-    }
-  }
-
-  const handleEdit = (pkg: Package) => {
+  const handleEdit = (pkg: PackageType) => {
     setSelectedPackage(pkg)
     setShowEditDialog(true)
   }
 
-  const handleDelete = (pkg: Package) => {
+  const handleDelete = (pkg: PackageType) => {
     setSelectedPackage(pkg)
     setShowDeleteDialog(true)
   }
 
-  const handleLocationAssignment = (pkg: Package) => {
+  const handleLocationSettings = (pkg: PackageType) => {
     setSelectedPackage(pkg)
     setShowLocationDialog(true)
   }
 
-  const openPackageDetails = (pkg: Package) => {
+  const handleView = (pkg: PackageType) => {
     setSelectedPackage(pkg)
-    setShowPackageDetails(true)
+    // Could add a view dialog here
+    console.log("Viewing package:", pkg)
   }
 
-  const filteredPackages = packages.filter(
-    (pkg) =>
-      pkg.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      pkg.description?.toLowerCase().includes(searchTerm.toLowerCase()),
+  const formatPrice = (price: number) => {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+    }).format(price)
+  }
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString()
+  }
+
+  const getPackageStatus = (pkg: PackageType) => {
+    if (!pkg.is_active) return { label: "Inactive", variant: "secondary" as const }
+    return { label: "Active", variant: "default" as const }
+  }
+
+  const getSavingsInfo = (pkg: PackageType) => {
+    const individualValue = calculatePackageValue(pkg)
+    const savings = individualValue - pkg.total_price
+    const percentage = individualValue > 0 ? (savings / individualValue) * 100 : 0
+
+    return {
+      individualValue,
+      savings: Math.max(0, savings),
+      percentage: Math.max(0, percentage),
+    }
+  }
+
+  // Tester functions
+  const handleInspectDatabase = async () => {
+    setIsInspecting(true)
+    try {
+      const stats = await inspectDatabase()
+      setDbStats(stats)
+      console.log("Database inspection results:", stats)
+      toast.success("Database inspection completed")
+    } catch (error) {
+      console.error("Error inspecting database:", error)
+      toast.error("Failed to inspect database")
+    } finally {
+      setIsInspecting(false)
+    }
+  }
+
+  const handleCreateSample = async () => {
+    setIsCreatingSample(true)
+    try {
+      const samplePackage = await createSamplePackage()
+      console.log("Sample package created:", samplePackage)
+      toast.success("Sample package created successfully")
+      await fetchPackages() // Refresh the list
+    } catch (error) {
+      console.error("Error creating sample package:", error)
+      toast.error("Failed to create sample package")
+    } finally {
+      setIsCreatingSample(false)
+    }
+  }
+
+  // Get unique locations for filter
+  const availableLocations = Array.from(
+    new Set(
+      packages.flatMap(
+        (pkg) =>
+          pkg.locations
+            ?.filter((loc) => loc.is_active)
+            .map((loc) => ({
+              id: loc.location_id,
+              name: loc.location?.name || "Unknown Location",
+            })) || [],
+      ),
+    ),
   )
 
-  const totalRevenue = revenueData.reduce((sum, item) => sum + (item.amount_paid || 0), 0)
-  const totalSessions = sessions.length
-  const activeSessions = sessions.filter((s) => s.status === "active").length
-  const expiringCount = expiringSessions.length
-
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        <div className="text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
+          <p className="text-muted-foreground">Loading packages...</p>
+        </div>
       </div>
     )
   }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-3xl font-bold">Package Management</h1>
-          <p className="text-muted-foreground">Manage treatment packages and client sessions</p>
+          <h2 className="text-2xl font-bold">Package Management</h2>
+          <p className="text-muted-foreground">Create and manage treatment and product packages</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={loadData}>
-            <RefreshCw className="h-4 w-4 mr-2" />
+          <Button variant="outline" onClick={refreshData} disabled={isRefreshing}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
             Refresh
           </Button>
           <Button onClick={() => setShowCreateDialog(true)}>
@@ -297,581 +273,414 @@ export default function ComprehensivePackageManagement() {
         </div>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Revenue</CardTitle>
-            <DollarSign className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">${totalRevenue.toFixed(2)}</div>
-            <p className="text-xs text-muted-foreground">From package sales</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Sessions</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{activeSessions}</div>
-            <p className="text-xs text-muted-foreground">Out of {totalSessions} total</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Packages</CardTitle>
-            <PackageIcon className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{packages.length}</div>
-            <p className="text-xs text-muted-foreground">Available packages</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Expiring Soon</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-orange-600">{expiringCount}</div>
-            <p className="text-xs text-muted-foreground">Within 30 days</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Search and Filters */}
-      <div className="flex gap-4">
-        <div className="flex-1">
-          <div className="relative">
-            <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search packages..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-8"
-            />
-          </div>
-        </div>
-        <Select value={selectedLocation} onValueChange={setSelectedLocation}>
-          <SelectTrigger className="w-48">
-            <SelectValue placeholder="All Locations" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Locations</SelectItem>
-            {locations.map((location) => (
-              <SelectItem key={location.id} value={location.id}>
-                {location.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {/* Main Content Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-5">
-          <TabsTrigger value="packages">Packages</TabsTrigger>
-          <TabsTrigger value="sessions">Sessions</TabsTrigger>
-          <TabsTrigger value="analytics">Analytics</TabsTrigger>
-          <TabsTrigger value="expiring">Expiring</TabsTrigger>
-          <TabsTrigger value="tester">
-            <TestTube className="h-4 w-4 mr-1" />
+      <Tabs defaultValue="packages" className="w-full">
+        <TabsList className="grid w-full grid-cols-2">
+          <TabsTrigger value="packages" className="flex items-center gap-2">
+            <Package className="h-4 w-4" />
+            Packages
+          </TabsTrigger>
+          <TabsTrigger value="tester" className="flex items-center gap-2">
+            <TestTube className="h-4 w-4" />
             Tester
           </TabsTrigger>
         </TabsList>
 
-        {/* Packages Tab */}
-        <TabsContent value="packages" className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredPackages.length === 0 ? (
-              <div className="col-span-full text-center py-12">
-                <PackageIcon className="h-12 w-12 mx-auto mb-4 text-muted-foreground opacity-50" />
-                <h3 className="text-lg font-medium text-muted-foreground mb-2">No packages found</h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  {searchTerm ? "Try adjusting your search terms" : "Create your first package to get started"}
-                </p>
-                {!searchTerm && (
-                  <div className="flex gap-2 justify-center">
-                    <Button onClick={() => setShowCreateDialog(true)}>
-                      <Plus className="h-4 w-4 mr-2" />
-                      Create Package
-                    </Button>
-                    <Button variant="outline" onClick={createSamplePackage}>
-                      <TestTube className="h-4 w-4 mr-2" />
-                      Create Sample
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              filteredPackages.map((pkg) => (
-                <Card key={pkg.id} className="hover:shadow-md transition-shadow">
-                  <CardHeader>
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <CardTitle className="text-lg">{pkg.name}</CardTitle>
-                        <CardDescription className="mt-1">{pkg.description}</CardDescription>
-                      </div>
-                      <div className="flex gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => openPackageDetails(pkg)}>
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleEdit(pkg)}>
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleLocationAssignment(pkg)}>
-                          <Settings className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleDelete(pkg)}>
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-3">
-                      <div className="flex justify-between items-center">
-                        <span className="text-2xl font-bold text-green-600">${pkg.total_price}</span>
-                        <Badge variant="secondary">{pkg.expires_months} months</Badge>
-                      </div>
-
-                      {pkg.treatments && pkg.treatments.length > 0 && (
-                        <div>
-                          <p className="text-sm font-medium mb-1">Treatments:</p>
-                          <div className="space-y-1">
-                            {pkg.treatments.map((treatment) => (
-                              <div key={treatment.id} className="text-xs text-muted-foreground flex justify-between">
-                                <span>{treatment.treatment?.name}</span>
-                                <span>×{treatment.quantity}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {pkg.products && pkg.products.length > 0 && (
-                        <div>
-                          <p className="text-sm font-medium mb-1">Products:</p>
-                          <div className="space-y-1">
-                            {pkg.products.map((product) => (
-                              <div key={product.id} className="text-xs text-muted-foreground flex justify-between">
-                                <span>{product.product?.name}</span>
-                                <span>×{product.quantity}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="pt-2 border-t">
-                        <div className="flex justify-between text-sm">
-                          <span>Individual Value:</span>
-                          <span>${calculatePackageValue(pkg).toFixed(2)}</span>
-                        </div>
-                        <div className="flex justify-between text-sm text-green-600">
-                          <span>You Save:</span>
-                          <span>
-                            ${calculatePackageSavings(pkg).toFixed(2)} ({calculateSavingsPercentage(pkg)}%)
-                          </span>
-                        </div>
-                      </div>
-
-                      {pkg.locations && pkg.locations.length > 0 && (
-                        <div>
-                          <p className="text-sm font-medium mb-1">Available at:</p>
-                          <div className="flex flex-wrap gap-1">
-                            {pkg.locations
-                              .filter((l) => l.is_active)
-                              .map((location) => (
-                                <Badge key={location.id} variant="outline" className="text-xs">
-                                  {location.location?.name}
-                                </Badge>
-                              ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            )}
-          </div>
-        </TabsContent>
-
-        {/* Sessions Tab */}
-        <TabsContent value="sessions" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Package Sessions</CardTitle>
-              <CardDescription>All client package sessions</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Client</TableHead>
-                    <TableHead>Package</TableHead>
-                    <TableHead>Location</TableHead>
-                    <TableHead>Sessions</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Expires</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sessions.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8">
-                        <div className="text-center">
-                          <Users className="h-12 w-12 mx-auto mb-4 text-muted-foreground opacity-50" />
-                          <h3 className="text-lg font-medium text-muted-foreground mb-2">No package sessions found</h3>
-                          <p className="text-sm text-muted-foreground">
-                            Package sessions will appear here once clients purchase packages
-                          </p>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    sessions.map((session) => (
-                      <TableRow key={session.id}>
-                        <TableCell>
-                          <div>
-                            <p className="font-medium">{session.client?.full_name}</p>
-                            <p className="text-sm text-muted-foreground">{session.client?.email}</p>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div>
-                            <p className="font-medium">{session.package?.name}</p>
-                            <p className="text-sm text-muted-foreground">${session.total_paid}</p>
-                          </div>
-                        </TableCell>
-                        <TableCell>{session.location?.name}</TableCell>
-                        <TableCell>
-                          <div className="text-center">
-                            <p className="font-medium">{session.sessions_remaining}</p>
-                            <p className="text-xs text-muted-foreground">of {session.total_sessions}</p>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              session.status === "active"
-                                ? "default"
-                                : session.status === "completed"
-                                  ? "secondary"
-                                  : session.status === "expired"
-                                    ? "destructive"
-                                    : "outline"
-                            }
-                          >
-                            {session.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div>
-                            <p className="text-sm">{new Date(session.expires_at).toLocaleDateString()}</p>
-                            {isPackageExpiringSoon(session) && (
-                              <p className="text-xs text-orange-600">{getDaysUntilExpiration(session)} days left</p>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Button variant="ghost" size="sm">
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Analytics Tab */}
-        <TabsContent value="analytics" className="space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <TabsContent value="packages" className="space-y-6">
+          {/* Stats Cards */}
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <Card>
-              <CardHeader>
-                <CardTitle>Package Performance</CardTitle>
-                <CardDescription>Revenue and utilization metrics</CardDescription>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Total Packages</CardTitle>
+                <Package className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
+                <div className="text-2xl font-bold">{stats.total}</div>
+                <p className="text-xs text-muted-foreground">
+                  {stats.active} active, {stats.inactive} inactive
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Active Packages</CardTitle>
+                <Activity className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{stats.active}</div>
+                <p className="text-xs text-muted-foreground">Currently available</p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Average Price</CardTitle>
+                <DollarSign className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{formatPrice(stats.averagePrice)}</div>
+                <p className="text-xs text-muted-foreground">Per package</p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Total Value</CardTitle>
+                <DollarSign className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{formatPrice(stats.totalValue)}</div>
+                <p className="text-xs text-muted-foreground">All packages combined</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Filters */}
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex flex-col sm:flex-row gap-4">
+                <div className="flex-1">
+                  <div className="relative">
+                    <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Search packages..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="pl-8"
+                    />
+                  </div>
+                </div>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="w-[150px]">
+                    <SelectValue placeholder="All Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Status</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select value={locationFilter} onValueChange={setLocationFilter}>
+                  <SelectTrigger className="w-[180px]">
+                    <SelectValue placeholder="All Locations" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Locations</SelectItem>
+                    {availableLocations.map((location) => (
+                      <SelectItem key={location.id} value={location.id}>
+                        {location.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Packages Table */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Packages ({filteredPackages.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="rounded-md border">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Package</TableHead>
-                      <TableHead>Sold</TableHead>
-                      <TableHead>Revenue</TableHead>
-                      <TableHead>Utilization</TableHead>
+                      <TableHead>Contents</TableHead>
+                      <TableHead>Price & Savings</TableHead>
+                      <TableHead>Locations</TableHead>
+                      <TableHead>Expires</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-[70px]"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {performanceSummary.length === 0 ? (
+                    {filteredPackages.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={4} className="text-center py-8">
-                          <div className="text-muted-foreground">No performance data available</div>
+                        <TableCell colSpan={7} className="text-center py-8">
+                          <div className="text-muted-foreground">
+                            {packages.length === 0 ? (
+                              <div>
+                                <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+                                <p className="text-lg font-medium">No packages found</p>
+                                <p className="text-sm">Create your first package to get started</p>
+                              </div>
+                            ) : (
+                              "No packages match your current filters"
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ) : (
-                      performanceSummary.map((summary) => (
-                        <TableRow key={summary.package_id}>
-                          <TableCell className="font-medium">{summary.package_name}</TableCell>
-                          <TableCell>{summary.total_sold}</TableCell>
-                          <TableCell>${summary.total_revenue?.toFixed(2) || "0.00"}</TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <div className="w-16 bg-gray-200 rounded-full h-2">
-                                <div
-                                  className="bg-blue-600 h-2 rounded-full"
-                                  style={{ width: `${Math.min(100, summary.utilization_percentage || 0)}%` }}
-                                ></div>
+                      filteredPackages.map((pkg) => {
+                        const status = getPackageStatus(pkg)
+                        const savings = getSavingsInfo(pkg)
+
+                        return (
+                          <TableRow key={pkg.id}>
+                            <TableCell>
+                              <div>
+                                <div className="font-medium">{pkg.name}</div>
+                                {pkg.description && (
+                                  <div className="text-sm text-muted-foreground line-clamp-1">{pkg.description}</div>
+                                )}
+                                <div className="text-xs text-muted-foreground mt-1">
+                                  Created {formatDate(pkg.created_at)}
+                                </div>
                               </div>
-                              <span className="text-sm">{summary.utilization_percentage?.toFixed(1) || "0.0"}%</span>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
+                            </TableCell>
+                            <TableCell>
+                              <div className="space-y-1">
+                                {pkg.treatments && pkg.treatments.length > 0 && (
+                                  <div className="flex items-center gap-1">
+                                    <Badge variant="outline" className="text-xs">
+                                      {pkg.treatments.length} treatment{pkg.treatments.length !== 1 ? "s" : ""}
+                                    </Badge>
+                                  </div>
+                                )}
+                                {pkg.products && pkg.products.length > 0 && (
+                                  <div className="flex items-center gap-1">
+                                    <Badge variant="secondary" className="text-xs">
+                                      {pkg.products.length} product{pkg.products.length !== 1 ? "s" : ""}
+                                    </Badge>
+                                  </div>
+                                )}
+                                {(!pkg.treatments || pkg.treatments.length === 0) &&
+                                  (!pkg.products || pkg.products.length === 0) && (
+                                    <span className="text-xs text-muted-foreground">No contents</span>
+                                  )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div>
+                                <div className="font-medium">{formatPrice(pkg.total_price)}</div>
+                                {savings.savings > 0 && (
+                                  <div className="text-xs text-green-600">
+                                    Save {formatPrice(savings.savings)} ({savings.percentage.toFixed(0)}% off)
+                                  </div>
+                                )}
+                                {savings.individualValue > 0 && (
+                                  <div className="text-xs text-muted-foreground">
+                                    Value: {formatPrice(savings.individualValue)}
+                                  </div>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap gap-1">
+                                {pkg.locations
+                                  ?.filter((loc) => loc.is_active)
+                                  .map((location) => (
+                                    <Badge key={location.id} variant="outline" className="text-xs">
+                                      <MapPin className="h-3 w-3 mr-1" />
+                                      {location.location?.name || "Unknown"}
+                                    </Badge>
+                                  )) || <span className="text-xs text-muted-foreground">No locations</span>}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-1">
+                                <Calendar className="h-3 w-3 text-muted-foreground" />
+                                <span className="text-sm">{pkg.expires_months} months</span>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={status.variant}>{status.label}</Badge>
+                            </TableCell>
+                            <TableCell>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" className="h-8 w-8 p-0">
+                                    <MoreHorizontal className="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuItem onClick={() => handleView(pkg)}>
+                                    <Eye className="mr-2 h-4 w-4" />
+                                    View Details
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleEdit(pkg)}>
+                                    <Edit className="mr-2 h-4 w-4" />
+                                    Edit Package
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleLocationSettings(pkg)}>
+                                    <Settings className="mr-2 h-4 w-4" />
+                                    Location Settings
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleDelete(pkg)} className="text-destructive">
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    Delete Package
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })
                     )}
                   </TableBody>
                 </Table>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Recent Revenue</CardTitle>
-                <CardDescription>Latest package sales</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ScrollArea className="h-64">
-                  <div className="space-y-2">
-                    {revenueData.length === 0 ? (
-                      <div className="text-center py-8 text-muted-foreground">No revenue data available</div>
-                    ) : (
-                      revenueData.slice(0, 10).map((revenue) => (
-                        <div key={revenue.id} className="flex justify-between items-center p-2 border rounded">
-                          <div>
-                            <p className="font-medium">{revenue.package?.name}</p>
-                            <p className="text-sm text-muted-foreground">
-                              {revenue.client?.full_name} • {revenue.location?.name}
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-medium">${revenue.amount_paid}</p>
-                            <p className="text-xs text-muted-foreground">{revenue.sale_date}</p>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </ScrollArea>
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-
-        {/* Expiring Tab */}
-        <TabsContent value="expiring" className="space-y-4">
-          {expiringCount > 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>
-                {expiringCount} package sessions are expiring within the next 30 days. Consider reaching out to these
-                clients for renewals.
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Alert>
-              <AlertDescription>No packages are expiring in the next 30 days.</AlertDescription>
-            </Alert>
-          )}
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Expiring Package Sessions</CardTitle>
-              <CardDescription>Sessions expiring within 30 days</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Client</TableHead>
-                    <TableHead>Package</TableHead>
-                    <TableHead>Sessions Left</TableHead>
-                    <TableHead>Days Until Expiry</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {expiringSessions.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center py-8">
-                        <div className="text-muted-foreground">No expiring sessions found</div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    expiringSessions.map((session) => (
-                      <TableRow key={session.id}>
-                        <TableCell>
-                          <div>
-                            <p className="font-medium">{session.client?.full_name}</p>
-                            <p className="text-sm text-muted-foreground">{session.client?.email}</p>
-                          </div>
-                        </TableCell>
-                        <TableCell>{session.package?.name}</TableCell>
-                        <TableCell>
-                          <Badge variant={session.sessions_remaining === 0 ? "destructive" : "secondary"}>
-                            {session.sessions_remaining} left
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="text-orange-600">
-                            {getDaysUntilExpiration(session)} days
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex gap-1">
-                            <Button variant="outline" size="sm">
-                              Contact
-                            </Button>
-                            <Button variant="outline" size="sm">
-                              Renew
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
 
-        {/* Tester Tab */}
-        <TabsContent value="tester" className="space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Database className="h-5 w-5" />
-                  Database Inspector
-                </CardTitle>
-                <CardDescription>Check database tables and data</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <Button onClick={loadDebugInfo} disabled={debugLoading} className="w-full">
-                  {debugLoading ? (
-                    <>
-                      <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                      Loading...
-                    </>
-                  ) : (
-                    <>
-                      <Database className="h-4 w-4 mr-2" />
-                      Inspect Database
-                    </>
-                  )}
+        <TabsContent value="tester" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <TestTube className="h-5 w-5" />
+                Package System Tester
+              </CardTitle>
+              <p className="text-sm text-muted-foreground">Debug and test the package management system</p>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {/* Quick Actions */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Button
+                  onClick={handleInspectDatabase}
+                  disabled={isInspecting}
+                  variant="outline"
+                  className="h-20 flex-col gap-2 bg-transparent"
+                >
+                  {isInspecting ? <Loader2 className="h-6 w-6 animate-spin" /> : <Database className="h-6 w-6" />}
+                  <span>Inspect Database</span>
                 </Button>
 
-                {debugInfo && (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-2 gap-2 text-sm">
-                      <div className="p-2 border rounded">
-                        <div className="font-medium">Packages</div>
-                        <div className="text-muted-foreground">{debugInfo.packages.length} records</div>
-                      </div>
-                      <div className="p-2 border rounded">
-                        <div className="font-medium">Treatments</div>
-                        <div className="text-muted-foreground">{debugInfo.treatments.length} records</div>
-                      </div>
-                      <div className="p-2 border rounded">
-                        <div className="font-medium">Products</div>
-                        <div className="text-muted-foreground">{debugInfo.products.length} records</div>
-                      </div>
-                      <div className="p-2 border rounded">
-                        <div className="font-medium">Locations</div>
-                        <div className="text-muted-foreground">{debugInfo.locations.length} records</div>
-                      </div>
-                      <div className="p-2 border rounded">
-                        <div className="font-medium">Package Treatments</div>
-                        <div className="text-muted-foreground">{debugInfo.packageTreatments.length} records</div>
-                      </div>
-                      <div className="p-2 border rounded">
-                        <div className="font-medium">Package Products</div>
-                        <div className="text-muted-foreground">{debugInfo.packageProducts.length} records</div>
-                      </div>
-                      <div className="p-2 border rounded">
-                        <div className="font-medium">Package Locations</div>
-                        <div className="text-muted-foreground">{debugInfo.packageLocations.length} records</div>
-                      </div>
-                      <div className="p-2 border rounded">
-                        <div className="font-medium">Package Sessions</div>
-                        <div className="text-muted-foreground">{debugInfo.packageSessions.length} records</div>
-                      </div>
-                    </div>
+                <Button
+                  onClick={handleCreateSample}
+                  disabled={isCreatingSample}
+                  variant="outline"
+                  className="h-20 flex-col gap-2 bg-transparent"
+                >
+                  {isCreatingSample ? <Loader2 className="h-6 w-6 animate-spin" /> : <Zap className="h-6 w-6" />}
+                  <span>Create Sample Package</span>
+                </Button>
+
+                <Button
+                  onClick={refreshData}
+                  disabled={isRefreshing}
+                  variant="outline"
+                  className="h-20 flex-col gap-2 bg-transparent"
+                >
+                  {isRefreshing ? <Loader2 className="h-6 w-6 animate-spin" /> : <RefreshCw className="h-6 w-6" />}
+                  <span>Refresh Data</span>
+                </Button>
+              </div>
+
+              {/* Database Stats */}
+              <div>
+                <h3 className="text-lg font-semibold mb-4">Database Statistics</h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{dbStats.packages}</div>
+                      <div className="text-sm text-muted-foreground">Packages</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{dbStats.treatments}</div>
+                      <div className="text-sm text-muted-foreground">Treatments</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{dbStats.products}</div>
+                      <div className="text-sm text-muted-foreground">Products</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{dbStats.locations}</div>
+                      <div className="text-sm text-muted-foreground">Locations</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{dbStats.packageTreatments}</div>
+                      <div className="text-sm text-muted-foreground">Package Treatments</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{dbStats.packageProducts}</div>
+                      <div className="text-sm text-muted-foreground">Package Products</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{dbStats.packageLocations}</div>
+                      <div className="text-sm text-muted-foreground">Package Locations</div>
+                    </CardContent>
+                  </Card>
+                </div>
+              </div>
+
+              {/* System Status */}
+              <div>
+                <h3 className="text-lg font-semibold mb-4">System Status</h3>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    {dbStats.packages > 0 ? (
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 text-yellow-500" />
+                    )}
+                    <span className="text-sm">
+                      Packages table: {dbStats.packages > 0 ? "Has data" : "Empty or missing"}
+                    </span>
                   </div>
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <TestTube className="h-5 w-5" />
-                  Quick Actions
-                </CardTitle>
-                <CardDescription>Test and create sample data</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <Button onClick={createSamplePackage} className="w-full">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Create Sample Package
-                </Button>
-
-                <Button onClick={loadData} variant="outline" className="w-full bg-transparent">
-                  <RefreshCw className="h-4 w-4 mr-2" />
-                  Refresh All Data
-                </Button>
-
-                <div className="p-3 border rounded bg-muted/50">
-                  <div className="text-sm font-medium mb-2">Current Data Status:</div>
-                  <div className="text-xs space-y-1">
-                    <div>Packages: {packages.length}</div>
-                    <div>Sessions: {sessions.length}</div>
-                    <div>Locations: {locations.length}</div>
-                    <div>Revenue Records: {revenueData.length}</div>
+                  <div className="flex items-center gap-2">
+                    {dbStats.treatments > 0 ? (
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 text-yellow-500" />
+                    )}
+                    <span className="text-sm">
+                      Treatments table: {dbStats.treatments > 0 ? "Has data" : "Empty or missing"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {dbStats.products > 0 ? (
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 text-yellow-500" />
+                    )}
+                    <span className="text-sm">
+                      Products table: {dbStats.products > 0 ? "Has data" : "Empty or missing"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {dbStats.locations > 0 ? (
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 text-yellow-500" />
+                    )}
+                    <span className="text-sm">
+                      Locations table: {dbStats.locations > 0 ? "Has data" : "Empty or missing"}
+                    </span>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          </div>
+              </div>
 
-          {debugInfo && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Raw Database Data</CardTitle>
-                <CardDescription>Detailed view of database contents</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ScrollArea className="h-96">
-                  <pre className="text-xs">{JSON.stringify(debugInfo, null, 2)}</pre>
-                </ScrollArea>
-              </CardContent>
-            </Card>
-          )}
+              {/* Raw Package Data */}
+              {packages.length > 0 && (
+                <div>
+                  <h3 className="text-lg font-semibold mb-4">Raw Package Data (First 3)</h3>
+                  <div className="bg-muted p-4 rounded-lg overflow-auto">
+                    <pre className="text-xs">{JSON.stringify(packages.slice(0, 3), null, 2)}</pre>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
 
-      {/* Package Action Dialogs */}
+      {/* Action Dialogs */}
       <PackageActionDialogs
         showCreateDialog={showCreateDialog}
         onCreateDialogChange={setShowCreateDialog}
@@ -882,100 +691,8 @@ export default function ComprehensivePackageManagement() {
         onDeleteDialogChange={setShowDeleteDialog}
         showLocationDialog={showLocationDialog}
         onLocationDialogChange={setShowLocationDialog}
-        onSuccess={loadData}
+        onSuccess={fetchPackages}
       />
-
-      {/* Package Details Dialog */}
-      {selectedPackage && (
-        <Dialog open={showPackageDetails} onOpenChange={setShowPackageDetails}>
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Eye className="h-5 w-5" />
-                Package Details: {selectedPackage.name}
-              </DialogTitle>
-              <DialogDescription>Complete package information and performance metrics</DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-6">
-              {/* Package Overview */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Package Overview</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="space-y-3">
-                      <div>
-                        <Label className="text-sm font-medium text-muted-foreground">Package Name</Label>
-                        <p className="text-lg font-semibold">{selectedPackage.name}</p>
-                      </div>
-                      <div>
-                        <Label className="text-sm font-medium text-muted-foreground">Description</Label>
-                        <p className="text-sm">{selectedPackage.description || "No description provided"}</p>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <div>
-                          <Label className="text-sm font-medium text-muted-foreground">Status</Label>
-                          <div className="flex items-center gap-2 mt-1">
-                            <Badge variant={selectedPackage.is_active ? "default" : "secondary"}>
-                              {selectedPackage.is_active ? "Active" : "Inactive"}
-                            </Badge>
-                          </div>
-                        </div>
-                        <div>
-                          <Label className="text-sm font-medium text-muted-foreground">Expires After</Label>
-                          <p className="text-sm font-medium">{selectedPackage.expires_months} months</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-3 gap-4 text-center">
-                        <div className="p-3 border rounded-lg">
-                          <div className="text-xl font-bold text-muted-foreground">
-                            ${calculatePackageValue(selectedPackage).toFixed(2)}
-                          </div>
-                          <div className="text-xs text-muted-foreground">Individual Value</div>
-                        </div>
-                        <div className="p-3 border rounded-lg">
-                          <div className="text-xl font-bold text-green-600">
-                            ${selectedPackage.total_price.toFixed(2)}
-                          </div>
-                          <div className="text-xs text-muted-foreground">Package Price</div>
-                        </div>
-                        <div className="p-3 border rounded-lg">
-                          <div className="text-xl font-bold text-blue-600">
-                            ${calculatePackageSavings(selectedPackage).toFixed(2)}
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            Savings ({calculateSavingsPercentage(selectedPackage)}%)
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setShowPackageDetails(false)}>
-                Close
-              </Button>
-              <Button
-                onClick={() => {
-                  setShowPackageDetails(false)
-                  handleEdit(selectedPackage)
-                }}
-              >
-                <Edit className="h-4 w-4 mr-2" />
-                Edit Package
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
     </div>
   )
 }

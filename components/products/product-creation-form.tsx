@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,9 +10,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
-import { Plus, Minus } from "lucide-react"
-import { createProduct, getProductCategories, type CreateProductData } from "@/lib/products"
-import { getLocations } from "@/lib/locations"
+import { Switch } from "@/components/ui/switch"
+import { Separator } from "@/components/ui/separator"
+import { Plus, Minus, Loader2, Save, AlertCircle } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 interface Location {
   id: string
@@ -24,6 +24,7 @@ interface Location {
 interface ProductCategory {
   id: string
   name: string
+  color: string
 }
 
 interface LocationInventory {
@@ -35,10 +36,11 @@ interface LocationInventory {
 }
 
 interface ProductCreationFormProps {
-  onSubmit?: (productData: any) => Promise<void>
+  onSubmit: (productData: any) => Promise<void>
+  isSubmitting?: boolean
 }
 
-export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
+export function ProductCreationForm({ onSubmit, isSubmitting = false }: ProductCreationFormProps) {
   const [formData, setFormData] = useState({
     name: "",
     brand: "",
@@ -46,37 +48,105 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
     base_retail_price: "0.00",
     description: "",
     sku: "",
-    size: "",
-    unit: "piece",
+    size_volume: "",
+    unit: "each",
+    is_taxable: true,
+    is_active: true,
   })
 
   const [locationInventory, setLocationInventory] = useState<LocationInventory[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [categories, setCategories] = useState<ProductCategory[]>([])
-
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [isLoadingData, setIsLoadingData] = useState(true)
 
   useEffect(() => {
     const fetchData = async () => {
+      setIsLoadingData(true)
       try {
-        const [locationsData, categoriesData] = await Promise.all([getLocations(), getProductCategories()])
-        setLocations(locationsData)
-        setCategories(categoriesData)
-        setLocationInventory(
-          locationsData.map((location) => ({
-            location_id: location.id,
-            is_available: false,
-            initial_stock: 0,
-            reorder_level: 5,
-            location_price: 0,
-          })),
-        )
+        const [locationsResponse, categoriesResponse] = await Promise.all([
+          fetch("/api/locations"),
+          fetch("/api/products/categories"),
+        ])
+
+        const [locationsData, categoriesData] = await Promise.all([locationsResponse.json(), categoriesResponse.json()])
+
+        if (locationsData.success) {
+          setLocations(locationsData.data)
+          setLocationInventory(
+            locationsData.data.map((location: Location) => ({
+              location_id: location.id,
+              is_available: false,
+              initial_stock: 0,
+              reorder_level: 5,
+              location_price: 0,
+            })),
+          )
+        }
+
+        if (categoriesData.success) {
+          setCategories(categoriesData.data)
+        }
       } catch (error) {
         console.error("Error fetching data:", error)
+        setErrors({ general: "Failed to load form data. Please refresh the page." })
+      } finally {
+        setIsLoadingData(false)
       }
     }
     fetchData()
   }, [])
+
+  const validateForm = () => {
+    const newErrors: Record<string, string> = {}
+
+    if (!formData.name.trim()) {
+      newErrors.name = "Product name is required"
+    } else if (formData.name.trim().length > 255) {
+      newErrors.name = "Product name must be less than 255 characters"
+    }
+
+    if (!formData.sku.trim()) {
+      newErrors.sku = "SKU is required"
+    } else if (formData.sku.trim().length > 100) {
+      newErrors.sku = "SKU must be less than 100 characters"
+    }
+
+    const price = Number.parseFloat(formData.base_retail_price)
+    if (isNaN(price) || price < 0) {
+      newErrors.base_retail_price = "Valid price is required (must be 0 or greater)"
+    } else if (price > 999999.99) {
+      newErrors.base_retail_price = "Price cannot exceed $999,999.99"
+    }
+
+    if (!formData.unit.trim()) {
+      newErrors.unit = "Unit is required"
+    }
+
+    const selectedLocations = locationInventory.filter((item) => item.is_available)
+    if (selectedLocations.length === 0) {
+      newErrors.locations = "At least one location must be selected"
+    }
+
+    // Validate location inventory
+    for (const inv of selectedLocations) {
+      if (inv.initial_stock < 0) {
+        newErrors.locations = "Initial stock cannot be negative"
+        break
+      }
+      if (inv.reorder_level < 0) {
+        newErrors.locations = "Reorder level cannot be negative"
+        break
+      }
+      if (inv.location_price < 0) {
+        newErrors.locations = "Location price cannot be negative"
+        break
+      }
+    }
+
+    setErrors(newErrors)
+    return Object.keys(newErrors).length === 0
+  }
 
   const handleLocationToggle = (locationId: string, checked: boolean) => {
     setLocationInventory((prev) =>
@@ -103,18 +173,23 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setIsSubmitting(true)
+
+    if (!validateForm()) {
+      return
+    }
 
     try {
-      const productData: CreateProductData = {
-        name: formData.name,
-        brand: formData.brand || undefined,
+      const productData = {
+        name: formData.name.trim(),
+        brand: formData.brand.trim() || undefined,
         category_id: formData.category_id || undefined,
         base_retail_price: Number.parseFloat(formData.base_retail_price),
-        description: formData.description || undefined,
-        sku: formData.sku || undefined,
-        size: formData.size || undefined,
+        description: formData.description.trim() || undefined,
+        sku: formData.sku.trim().toUpperCase(),
+        size_volume: formData.size_volume.trim() || undefined,
         unit: formData.unit,
+        is_taxable: formData.is_taxable,
+        is_active: formData.is_active,
         location_inventory: locationInventory
           .filter((item) => item.is_available)
           .map((item) => ({
@@ -125,10 +200,9 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
           })),
       }
 
-      await createProduct(productData)
-      onSubmit?.(productData)
+      await onSubmit(productData)
 
-      // Reset form
+      // Reset form on success
       setFormData({
         name: "",
         brand: "",
@@ -136,8 +210,10 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
         base_retail_price: "0.00",
         description: "",
         sku: "",
-        size: "",
-        unit: "piece",
+        size_volume: "",
+        unit: "each",
+        is_taxable: true,
+        is_active: true,
       })
       setLocationInventory(
         locations.map((location) => ({
@@ -148,18 +224,35 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
           location_price: 0,
         })),
       )
+      setErrors({})
     } catch (error) {
       console.error("Error creating product:", error)
-      alert("Failed to create product. Please try again.")
-    } finally {
-      setIsSubmitting(false)
+      setErrors({ general: "Failed to create product. Please try again." })
     }
   }
 
   const selectedLocations = locationInventory.filter((item) => item.is_available)
 
+  if (isLoadingData) {
+    return (
+      <div className="flex items-center justify-center p-8">
+        <div className="text-center">
+          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
+          <p className="text-muted-foreground">Loading form data...</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
+      {errors.general && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{errors.general}</AlertDescription>
+        </Alert>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>Product Information</CardTitle>
@@ -173,23 +266,41 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
                 value={formData.name}
                 onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
                 placeholder="e.g., Vitamin C Serum"
-                required
+                className={errors.name ? "border-red-500" : ""}
+                maxLength={255}
               />
+              {errors.name && <p className="text-sm text-red-500 mt-1">{errors.name}</p>}
             </div>
             <div>
-              <Label htmlFor="brand">Brand</Label>
+              <Label htmlFor="sku">SKU *</Label>
               <Input
-                id="brand"
-                value={formData.brand}
-                onChange={(e) => setFormData((prev) => ({ ...prev, brand: e.target.value }))}
-                placeholder="e.g., SkinCare Pro"
+                id="sku"
+                value={formData.sku}
+                onChange={(e) => setFormData((prev) => ({ ...prev, sku: e.target.value.toUpperCase() }))}
+                placeholder="e.g., VCS-001"
+                className={errors.sku ? "border-red-500" : ""}
+                maxLength={100}
               />
+              {errors.sku && <p className="text-sm text-red-500 mt-1">{errors.sku}</p>}
             </div>
+          </div>
+
+          <div>
+            <Label htmlFor="description">Description</Label>
+            <Textarea
+              id="description"
+              value={formData.description}
+              onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
+              placeholder="Product description..."
+              rows={3}
+              maxLength={1000}
+            />
+            <p className="text-xs text-muted-foreground mt-1">{formData.description.length}/1000 characters</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="category">Category *</Label>
+              <Label htmlFor="category">Category</Label>
               <Select
                 value={formData.category_id}
                 onValueChange={(value) => setFormData((prev) => ({ ...prev, category_id: value }))}
@@ -198,9 +309,13 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
                   <SelectValue placeholder="Select category" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="none">No category</SelectItem>
                   {categories.map((category) => (
                     <SelectItem key={category.id} value={category.id}>
-                      {category.name}
+                      <div className="flex items-center space-x-2">
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
+                        <span>{category.name}</span>
+                      </div>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -213,62 +328,82 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
                 type="number"
                 step="0.01"
                 min="0"
+                max="999999.99"
                 value={formData.base_retail_price}
-                onChange={(e) => setFormData((prev) => ({ ...prev, base_retail_price: e.target.value || "0.00" }))}
+                onChange={(e) => setFormData((prev) => ({ ...prev, base_retail_price: e.target.value }))}
                 placeholder="0.00"
-                required
+                className={errors.base_retail_price ? "border-red-500" : ""}
               />
+              {errors.base_retail_price && <p className="text-sm text-red-500 mt-1">{errors.base_retail_price}</p>}
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <Label htmlFor="sku">SKU</Label>
+              <Label htmlFor="brand">Brand</Label>
               <Input
-                id="sku"
-                value={formData.sku}
-                onChange={(e) => setFormData((prev) => ({ ...prev, sku: e.target.value }))}
-                placeholder="e.g., VCS-001"
+                id="brand"
+                value={formData.brand}
+                onChange={(e) => setFormData((prev) => ({ ...prev, brand: e.target.value }))}
+                placeholder="e.g., SkinCare Pro"
+                maxLength={100}
               />
             </div>
             <div>
-              <Label htmlFor="size">Size</Label>
+              <Label htmlFor="size">Size/Volume</Label>
               <Input
                 id="size"
-                value={formData.size}
-                onChange={(e) => setFormData((prev) => ({ ...prev, size: e.target.value }))}
+                value={formData.size_volume}
+                onChange={(e) => setFormData((prev) => ({ ...prev, size_volume: e.target.value }))}
                 placeholder="e.g., 30ml"
+                maxLength={50}
               />
             </div>
             <div>
-              <Label htmlFor="unit">Unit</Label>
+              <Label htmlFor="unit">Unit *</Label>
               <Select
                 value={formData.unit}
                 onValueChange={(value) => setFormData((prev) => ({ ...prev, unit: value }))}
               >
-                <SelectTrigger>
+                <SelectTrigger className={errors.unit ? "border-red-500" : ""}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="each">Each</SelectItem>
                   <SelectItem value="piece">Piece</SelectItem>
                   <SelectItem value="bottle">Bottle</SelectItem>
                   <SelectItem value="tube">Tube</SelectItem>
                   <SelectItem value="jar">Jar</SelectItem>
                   <SelectItem value="box">Box</SelectItem>
+                  <SelectItem value="ml">ml</SelectItem>
+                  <SelectItem value="g">g</SelectItem>
+                  <SelectItem value="oz">oz</SelectItem>
+                  <SelectItem value="lb">lb</SelectItem>
                 </SelectContent>
               </Select>
+              {errors.unit && <p className="text-sm text-red-500 mt-1">{errors.unit}</p>}
             </div>
           </div>
 
-          <div>
-            <Label htmlFor="description">Description</Label>
-            <Textarea
-              id="description"
-              value={formData.description}
-              onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
-              placeholder="Product description..."
-              rows={3}
-            />
+          <Separator />
+
+          <div className="flex items-center space-x-6">
+            <div className="flex items-center space-x-2">
+              <Switch
+                id="is_taxable"
+                checked={formData.is_taxable}
+                onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, is_taxable: checked }))}
+              />
+              <Label htmlFor="is_taxable">Taxable</Label>
+            </div>
+            <div className="flex items-center space-x-2">
+              <Switch
+                id="is_active"
+                checked={formData.is_active}
+                onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, is_active: checked }))}
+              />
+              <Label htmlFor="is_active">Active</Label>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -281,6 +416,13 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
+          {errors.locations && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>{errors.locations}</AlertDescription>
+            </Alert>
+          )}
+
           {locations.map((location) => {
             const inventory = locationInventory.find((item) => item.location_id === location.id)!
 
@@ -314,18 +456,20 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
                               Math.max(0, inventory.initial_stock - 1),
                             )
                           }
+                          disabled={inventory.initial_stock <= 0}
                         >
                           <Minus className="h-3 w-3" />
                         </Button>
                         <Input
                           type="number"
                           min="0"
+                          max="99999"
                           value={inventory.initial_stock}
                           onChange={(e) =>
                             handleLocationInventoryChange(
                               location.id,
                               "initial_stock",
-                              Number.parseInt(e.target.value) || 0,
+                              Math.max(0, Number.parseInt(e.target.value) || 0),
                             )
                           }
                           className="text-center"
@@ -337,6 +481,7 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
                           onClick={() =>
                             handleLocationInventoryChange(location.id, "initial_stock", inventory.initial_stock + 1)
                           }
+                          disabled={inventory.initial_stock >= 99999}
                         >
                           <Plus className="h-3 w-3" />
                         </Button>
@@ -347,12 +492,13 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
                       <Input
                         type="number"
                         min="0"
+                        max="9999"
                         value={inventory.reorder_level}
                         onChange={(e) =>
                           handleLocationInventoryChange(
                             location.id,
                             "reorder_level",
-                            Number.parseInt(e.target.value) || 0,
+                            Math.max(0, Number.parseInt(e.target.value) || 0),
                           )
                         }
                       />
@@ -363,12 +509,13 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
                         type="number"
                         step="0.01"
                         min="0"
+                        max="999999.99"
                         value={inventory.location_price || 0}
                         onChange={(e) =>
                           handleLocationInventoryChange(
                             location.id,
                             "location_price",
-                            Number.parseFloat(e.target.value || "0") || 0,
+                            Math.max(0, Number.parseFloat(e.target.value) || 0),
                           )
                         }
                         placeholder={formData.base_retail_price || "0.00"}
@@ -393,17 +540,27 @@ export function ProductCreationForm({ onSubmit }: ProductCreationFormProps) {
                   })
                   .join(", ")}
               </p>
+              <p className="text-sm text-muted-foreground mt-1">
+                Total initial stock: {selectedLocations.reduce((sum, item) => sum + item.initial_stock, 0)} units
+              </p>
             </div>
           )}
         </CardContent>
       </Card>
 
       <div className="flex justify-end space-x-2">
-        <Button type="button" variant="outline">
-          Cancel
-        </Button>
-        <Button type="submit" disabled={isSubmitting || selectedLocations.length === 0}>
-          {isSubmitting ? "Creating..." : "Create Product"}
+        <Button type="submit" disabled={isSubmitting}>
+          {isSubmitting ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Creating...
+            </>
+          ) : (
+            <>
+              <Save className="mr-2 h-4 w-4" />
+              Create Product
+            </>
+          )}
         </Button>
       </div>
     </form>
