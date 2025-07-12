@@ -176,26 +176,52 @@ export async function getPackages(locationId?: string): Promise<Package[]> {
         id,
         treatment_id,
         quantity,
+        created_at,
         treatment:treatments(id, name, price, duration)
       ),
       products:package_products(
         id,
         product_id,
         quantity,
+        created_at,
+        updated_at,
         product:products(id, name, price, stock_quantity)
       ),
       locations:package_locations(
         id,
         location_id,
         is_active,
+        created_at,
+        updated_at,
+        assigned_by,
         location:locations(id, name, slug)
       )
     `)
     .eq("is_active", true)
     .order("created_at", { ascending: false })
 
+  // If locationId is provided, filter by location
   if (locationId) {
-    query = query.eq("package_locations.location_id", locationId)
+    // First get packages that are assigned to this location
+    const { data: packageLocationData, error: packageLocationError } = await supabase
+      .from("package_locations")
+      .select("package_id")
+      .eq("location_id", locationId)
+      .eq("is_active", true)
+
+    if (packageLocationError) {
+      console.error("Error fetching package locations:", packageLocationError)
+      throw packageLocationError
+    }
+
+    const packageIds = packageLocationData?.map((pl) => pl.package_id) || []
+
+    if (packageIds.length > 0) {
+      query = query.in("id", packageIds)
+    } else {
+      // No packages for this location, return empty array
+      return []
+    }
   }
 
   const { data, error } = await query
@@ -406,7 +432,8 @@ export async function getPackageSessions(locationId?: string): Promise<PackageSe
 
   if (error) {
     console.error("Error fetching package sessions:", error)
-    throw error
+    // Return empty array instead of throwing to prevent UI crashes
+    return []
   }
 
   return data || []
@@ -590,55 +617,108 @@ export async function getPackageAnalytics(
 export async function getPackagePerformanceSummary(locationId?: string): Promise<PackagePerformanceSummary[]> {
   const supabase = createClient()
 
-  let query = supabase.from("package_performance_summary").select("*")
+  // Since we might not have the view, let's calculate this from the base tables
+  try {
+    const { data: packages, error: packagesError } = await supabase
+      .from("packages")
+      .select(`
+        id,
+        name,
+        total_price,
+        package_sessions(
+          id,
+          total_paid,
+          sessions_remaining,
+          total_sessions,
+          status,
+          location:locations(name)
+        )
+      `)
+      .eq("is_active", true)
 
-  if (locationId) {
-    query = query.eq("location_name", locationId)
+    if (packagesError) {
+      console.error("Error fetching package performance data:", packagesError)
+      return []
+    }
+
+    // Calculate performance metrics from the data
+    const performanceData: PackagePerformanceSummary[] =
+      packages?.map((pkg) => {
+        const sessions = pkg.package_sessions || []
+        const totalSold = sessions.length
+        const totalRevenue = sessions.reduce((sum, s) => sum + (s.total_paid || 0), 0)
+        const totalSessionsAvailable = sessions.reduce((sum, s) => sum + (s.total_sessions || 0), 0)
+        const sessionsUsed = sessions.reduce(
+          (sum, s) => sum + ((s.total_sessions || 0) - (s.sessions_remaining || 0)),
+          0,
+        )
+
+        return {
+          package_id: pkg.id,
+          package_name: pkg.name,
+          location_name: locationId ? sessions[0]?.location?.name || "Unknown" : "All Locations",
+          total_sold: totalSold,
+          total_revenue: totalRevenue,
+          average_sale_price: totalSold > 0 ? totalRevenue / totalSold : 0,
+          sessions_used: sessionsUsed,
+          total_sessions_available: totalSessionsAvailable,
+          utilization_percentage: totalSessionsAvailable > 0 ? (sessionsUsed / totalSessionsAvailable) * 100 : 0,
+          unique_clients: sessions.length, // Simplified - could be more accurate with distinct client count
+          active_sessions: sessions.filter((s) => s.status === "active").length,
+          expired_sessions: sessions.filter((s) => s.status === "expired").length,
+          completed_sessions: sessions.filter((s) => s.status === "completed").length,
+        }
+      }) || []
+
+    return performanceData
+  } catch (error) {
+    console.error("Error calculating package performance:", error)
+    return []
   }
-
-  const { data, error } = await query
-
-  if (error) {
-    console.error("Error fetching package performance summary:", error)
-    throw error
-  }
-
-  return data || []
 }
 
 export async function getPackageRevenue(locationId?: string, startDate?: string, endDate?: string): Promise<any[]> {
   const supabase = createClient()
 
-  let query = supabase
-    .from("package_revenue_tracking")
-    .select(`
-      *,
-      package:packages(name),
-      location:locations(name),
-      client:client_profiles(full_name, email)
-    `)
-    .order("sale_date", { ascending: false })
+  try {
+    // Try to get revenue data from package_sessions since revenue tracking table might not exist
+    let query = supabase
+      .from("package_sessions")
+      .select(`
+        id,
+        total_paid as amount_paid,
+        created_at as sale_date,
+        payment_method,
+        package:packages(name),
+        location:locations(name),
+        client:client_profiles(full_name, email)
+      `)
+      .order("created_at", { ascending: false })
 
-  if (locationId) {
-    query = query.eq("location_id", locationId)
-  }
+    if (locationId) {
+      query = query.eq("location_id", locationId)
+    }
 
-  if (startDate) {
-    query = query.gte("sale_date", startDate)
-  }
+    if (startDate) {
+      query = query.gte("created_at", startDate)
+    }
 
-  if (endDate) {
-    query = query.lte("sale_date", endDate)
-  }
+    if (endDate) {
+      query = query.lte("created_at", endDate)
+    }
 
-  const { data, error } = await query
+    const { data, error } = await query
 
-  if (error) {
+    if (error) {
+      console.error("Error fetching package revenue:", error)
+      return []
+    }
+
+    return data || []
+  } catch (error) {
     console.error("Error fetching package revenue:", error)
-    throw error
+    return []
   }
-
-  return data || []
 }
 
 // Utility Functions

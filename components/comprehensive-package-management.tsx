@@ -50,6 +50,7 @@ import {
 } from "lucide-react"
 import PackageActionDialogs from "./package-action-dialogs"
 import { Label } from "@/components/ui/label"
+import { createClient } from "@/lib/supabase"
 
 interface Location {
   id: string
@@ -84,6 +85,8 @@ export default function ComprehensivePackageManagement() {
   const loadData = async () => {
     try {
       setLoading(true)
+
+      // Fetch real data from the comprehensive packages library
       const [packagesData, sessionsData, expiringData, performanceData, revenueDataResult] = await Promise.all([
         getPackages(selectedLocation === "all" ? undefined : selectedLocation),
         getPackageSessions(selectedLocation === "all" ? undefined : selectedLocation),
@@ -98,17 +101,32 @@ export default function ComprehensivePackageManagement() {
       setPerformanceSummary(performanceData)
       setRevenueData(revenueDataResult)
 
-      // Load mock locations data
-      const mockLocations: Location[] = [
-        { id: "loc-1", name: "Downtown Spa", slug: "downtown" },
-        { id: "loc-2", name: "Uptown Spa", slug: "uptown" },
-        { id: "loc-3", name: "Mall Spa", slug: "mall" },
-      ]
+      // Fetch real locations from Supabase
+      const supabase = createClient()
+      const { data: locationsData, error: locationsError } = await supabase
+        .from("locations")
+        .select("id, name, slug")
+        .eq("is_active", true)
+        .order("name")
 
-      setLocations(mockLocations)
+      if (locationsError) {
+        console.error("Error fetching locations:", locationsError)
+        // Fallback to empty array if error
+        setLocations([])
+      } else {
+        setLocations(locationsData || [])
+      }
     } catch (error) {
       console.error("Error loading data:", error)
       toast.error("Failed to load package data")
+
+      // Set empty states on error
+      setPackages([])
+      setSessions([])
+      setExpiringSessions([])
+      setPerformanceSummary([])
+      setRevenueData([])
+      setLocations([])
     } finally {
       setLoading(false)
     }
@@ -140,7 +158,7 @@ export default function ComprehensivePackageManagement() {
       pkg.description?.toLowerCase().includes(searchTerm.toLowerCase()),
   )
 
-  const totalRevenue = revenueData.reduce((sum, item) => sum + item.amount_paid, 0)
+  const totalRevenue = revenueData.reduce((sum, item) => sum + (item.amount_paid || 0), 0)
   const totalSessions = sessions.length
   const activeSessions = sessions.filter((s) => s.status === "active").length
   const expiringCount = expiringSessions.length
@@ -256,96 +274,112 @@ export default function ComprehensivePackageManagement() {
         {/* Packages Tab */}
         <TabsContent value="packages" className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredPackages.map((pkg) => (
-              <Card key={pkg.id} className="hover:shadow-md transition-shadow">
-                <CardHeader>
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <CardTitle className="text-lg">{pkg.name}</CardTitle>
-                      <CardDescription className="mt-1">{pkg.description}</CardDescription>
-                    </div>
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => openPackageDetails(pkg)}>
-                        <Eye className="h-4 w-4" />
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleEdit(pkg)}>
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleLocationAssignment(pkg)}>
-                        <Settings className="h-4 w-4" />
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(pkg)}>
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                      <span className="text-2xl font-bold text-green-600">${pkg.total_price}</span>
-                      <Badge variant="secondary">{pkg.expires_months} months</Badge>
-                    </div>
-
-                    {pkg.treatments && pkg.treatments.length > 0 && (
+            {filteredPackages.length === 0 ? (
+              <div className="col-span-full text-center py-12">
+                <PackageIcon className="h-12 w-12 mx-auto mb-4 text-muted-foreground opacity-50" />
+                <h3 className="text-lg font-medium text-muted-foreground mb-2">No packages found</h3>
+                <p className="text-sm text-muted-foreground mb-4">
+                  {searchTerm ? "Try adjusting your search terms" : "Create your first package to get started"}
+                </p>
+                {!searchTerm && (
+                  <Button onClick={() => setShowCreateDialog(true)}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Create Package
+                  </Button>
+                )}
+              </div>
+            ) : (
+              filteredPackages.map((pkg) => (
+                <Card key={pkg.id} className="hover:shadow-md transition-shadow">
+                  <CardHeader>
+                    <div className="flex justify-between items-start">
                       <div>
-                        <p className="text-sm font-medium mb-1">Treatments:</p>
-                        <div className="space-y-1">
-                          {pkg.treatments.map((treatment) => (
-                            <div key={treatment.id} className="text-xs text-muted-foreground flex justify-between">
-                              <span>{treatment.treatment?.name}</span>
-                              <span>×{treatment.quantity}</span>
-                            </div>
-                          ))}
-                        </div>
+                        <CardTitle className="text-lg">{pkg.name}</CardTitle>
+                        <CardDescription className="mt-1">{pkg.description}</CardDescription>
                       </div>
-                    )}
-
-                    {pkg.products && pkg.products.length > 0 && (
-                      <div>
-                        <p className="text-sm font-medium mb-1">Products:</p>
-                        <div className="space-y-1">
-                          {pkg.products.map((product) => (
-                            <div key={product.id} className="text-xs text-muted-foreground flex justify-between">
-                              <span>{product.product?.name}</span>
-                              <span>×{product.quantity}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="pt-2 border-t">
-                      <div className="flex justify-between text-sm">
-                        <span>Individual Value:</span>
-                        <span>${calculatePackageValue(pkg).toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between text-sm text-green-600">
-                        <span>You Save:</span>
-                        <span>
-                          ${calculatePackageSavings(pkg).toFixed(2)} ({calculateSavingsPercentage(pkg)}%)
-                        </span>
+                      <div className="flex gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => openPackageDetails(pkg)}>
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleEdit(pkg)}>
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleLocationAssignment(pkg)}>
+                          <Settings className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleDelete(pkg)}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
                       </div>
                     </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-3">
+                      <div className="flex justify-between items-center">
+                        <span className="text-2xl font-bold text-green-600">${pkg.total_price}</span>
+                        <Badge variant="secondary">{pkg.expires_months} months</Badge>
+                      </div>
 
-                    {pkg.locations && pkg.locations.length > 0 && (
-                      <div>
-                        <p className="text-sm font-medium mb-1">Available at:</p>
-                        <div className="flex flex-wrap gap-1">
-                          {pkg.locations
-                            .filter((l) => l.is_active)
-                            .map((location) => (
-                              <Badge key={location.id} variant="outline" className="text-xs">
-                                {location.location?.name}
-                              </Badge>
+                      {pkg.treatments && pkg.treatments.length > 0 && (
+                        <div>
+                          <p className="text-sm font-medium mb-1">Treatments:</p>
+                          <div className="space-y-1">
+                            {pkg.treatments.map((treatment) => (
+                              <div key={treatment.id} className="text-xs text-muted-foreground flex justify-between">
+                                <span>{treatment.treatment?.name}</span>
+                                <span>×{treatment.quantity}</span>
+                              </div>
                             ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {pkg.products && pkg.products.length > 0 && (
+                        <div>
+                          <p className="text-sm font-medium mb-1">Products:</p>
+                          <div className="space-y-1">
+                            {pkg.products.map((product) => (
+                              <div key={product.id} className="text-xs text-muted-foreground flex justify-between">
+                                <span>{product.product?.name}</span>
+                                <span>×{product.quantity}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t">
+                        <div className="flex justify-between text-sm">
+                          <span>Individual Value:</span>
+                          <span>${calculatePackageValue(pkg).toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm text-green-600">
+                          <span>You Save:</span>
+                          <span>
+                            ${calculatePackageSavings(pkg).toFixed(2)} ({calculateSavingsPercentage(pkg)}%)
+                          </span>
                         </div>
                       </div>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+
+                      {pkg.locations && pkg.locations.length > 0 && (
+                        <div>
+                          <p className="text-sm font-medium mb-1">Available at:</p>
+                          <div className="flex flex-wrap gap-1">
+                            {pkg.locations
+                              .filter((l) => l.is_active)
+                              .map((location) => (
+                                <Badge key={location.id} variant="outline" className="text-xs">
+                                  {location.location?.name}
+                                </Badge>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))
+            )}
           </div>
         </TabsContent>
 
@@ -370,57 +404,71 @@ export default function ComprehensivePackageManagement() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sessions.map((session) => (
-                    <TableRow key={session.id}>
-                      <TableCell>
-                        <div>
-                          <p className="font-medium">{session.client?.full_name}</p>
-                          <p className="text-sm text-muted-foreground">{session.client?.email}</p>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div>
-                          <p className="font-medium">{session.package?.name}</p>
-                          <p className="text-sm text-muted-foreground">${session.total_paid}</p>
-                        </div>
-                      </TableCell>
-                      <TableCell>{session.location?.name}</TableCell>
-                      <TableCell>
+                  {sessions.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center py-8">
                         <div className="text-center">
-                          <p className="font-medium">{session.sessions_remaining}</p>
-                          <p className="text-xs text-muted-foreground">of {session.total_sessions}</p>
+                          <Users className="h-12 w-12 mx-auto mb-4 text-muted-foreground opacity-50" />
+                          <h3 className="text-lg font-medium text-muted-foreground mb-2">No package sessions found</h3>
+                          <p className="text-sm text-muted-foreground">
+                            Package sessions will appear here once clients purchase packages
+                          </p>
                         </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            session.status === "active"
-                              ? "default"
-                              : session.status === "completed"
-                                ? "secondary"
-                                : session.status === "expired"
-                                  ? "destructive"
-                                  : "outline"
-                          }
-                        >
-                          {session.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div>
-                          <p className="text-sm">{new Date(session.expires_at).toLocaleDateString()}</p>
-                          {isPackageExpiringSoon(session) && (
-                            <p className="text-xs text-orange-600">{getDaysUntilExpiration(session)} days left</p>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Button variant="ghost" size="sm">
-                          <Eye className="h-4 w-4" />
-                        </Button>
                       </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    sessions.map((session) => (
+                      <TableRow key={session.id}>
+                        <TableCell>
+                          <div>
+                            <p className="font-medium">{session.client?.full_name}</p>
+                            <p className="text-sm text-muted-foreground">{session.client?.email}</p>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div>
+                            <p className="font-medium">{session.package?.name}</p>
+                            <p className="text-sm text-muted-foreground">${session.total_paid}</p>
+                          </div>
+                        </TableCell>
+                        <TableCell>{session.location?.name}</TableCell>
+                        <TableCell>
+                          <div className="text-center">
+                            <p className="font-medium">{session.sessions_remaining}</p>
+                            <p className="text-xs text-muted-foreground">of {session.total_sessions}</p>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              session.status === "active"
+                                ? "default"
+                                : session.status === "completed"
+                                  ? "secondary"
+                                  : session.status === "expired"
+                                    ? "destructive"
+                                    : "outline"
+                            }
+                          >
+                            {session.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div>
+                            <p className="text-sm">{new Date(session.expires_at).toLocaleDateString()}</p>
+                            {isPackageExpiringSoon(session) && (
+                              <p className="text-xs text-orange-600">{getDaysUntilExpiration(session)} days left</p>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Button variant="ghost" size="sm">
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
             </CardContent>
