@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, React } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Dialog,
@@ -47,8 +46,10 @@ import {
   Search,
   Eye,
   Settings,
+  Scissors,
 } from "lucide-react"
 import PackageActionDialogs from "./package-action-dialogs"
+import { Label } from "@/components/ui/label"
 
 interface Location {
   id: string
@@ -585,126 +586,305 @@ export default function ComprehensivePackageManagement() {
       {/* Package Details Dialog */}
       {selectedPackage && (
         <Dialog open={showPackageDetails} onOpenChange={setShowPackageDetails}>
-          <DialogContent className="max-w-3xl">
+          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>{selectedPackage.name}</DialogTitle>
-              <DialogDescription>Package details and performance metrics</DialogDescription>
+              <DialogTitle className="flex items-center gap-2">
+                <Eye className="h-5 w-5" />
+                Package Details: {selectedPackage.name}
+              </DialogTitle>
+              <DialogDescription>Complete package information and performance metrics</DialogDescription>
             </DialogHeader>
+
             <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <h4 className="font-medium mb-2">Package Information</h4>
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span>Price:</span>
-                      <span className="font-medium">${selectedPackage.total_price}</span>
+              {/* Package Overview */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Package Overview</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-3">
+                      <div>
+                        <Label className="text-sm font-medium text-muted-foreground">Package Name</Label>
+                        <p className="text-lg font-semibold">{selectedPackage.name}</p>
+                      </div>
+                      <div>
+                        <Label className="text-sm font-medium text-muted-foreground">Description</Label>
+                        <p className="text-sm">{selectedPackage.description || "No description provided"}</p>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <div>
+                          <Label className="text-sm font-medium text-muted-foreground">Status</Label>
+                          <div className="flex items-center gap-2 mt-1">
+                            <Badge variant={selectedPackage.is_active ? "default" : "secondary"}>
+                              {selectedPackage.is_active ? "Active" : "Inactive"}
+                            </Badge>
+                          </div>
+                        </div>
+                        <div>
+                          <Label className="text-sm font-medium text-muted-foreground">Expires After</Label>
+                          <p className="text-sm font-medium">{selectedPackage.expires_months} months</p>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex justify-between">
-                      <span>Expires:</span>
-                      <span>{selectedPackage.expires_months} months</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Individual Value:</span>
-                      <span>${calculatePackageValue(selectedPackage).toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-green-600">
-                      <span>Savings:</span>
-                      <span>
-                        ${calculatePackageSavings(selectedPackage).toFixed(2)} (
-                        {calculateSavingsPercentage(selectedPackage)}%)
-                      </span>
+
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-3 gap-4 text-center">
+                        <div className="p-3 border rounded-lg">
+                          <div className="text-xl font-bold text-muted-foreground">
+                            ${calculatePackageValue(selectedPackage).toFixed(2)}
+                          </div>
+                          <div className="text-xs text-muted-foreground">Individual Value</div>
+                        </div>
+                        <div className="p-3 border rounded-lg">
+                          <div className="text-xl font-bold text-green-600">
+                            ${selectedPackage.total_price.toFixed(2)}
+                          </div>
+                          <div className="text-xs text-muted-foreground">Package Price</div>
+                        </div>
+                        <div className="p-3 border rounded-lg">
+                          <div className="text-xl font-bold text-blue-600">
+                            ${calculatePackageSavings(selectedPackage).toFixed(2)}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            Savings ({calculateSavingsPercentage(selectedPackage)}%)
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div>
-                  <h4 className="font-medium mb-2">Performance</h4>
-                  <div className="space-y-2 text-sm">
+                </CardContent>
+              </Card>
+
+              {/* Package Contents */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Treatments */}
+                {selectedPackage.treatments && selectedPackage.treatments.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <Scissors className="h-5 w-5" />
+                        Included Treatments ({selectedPackage.treatments.length})
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        {selectedPackage.treatments.map((treatment) => (
+                          <div key={treatment.id} className="flex justify-between items-center p-3 border rounded-lg">
+                            <div className="flex-1">
+                              <div className="font-medium">{treatment.treatment?.name}</div>
+                              <div className="text-sm text-muted-foreground">
+                                ${treatment.treatment?.base_price} • {treatment.treatment?.duration} minutes
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <Badge variant="secondary" className="mb-1">
+                                ×{treatment.quantity}
+                              </Badge>
+                              <div className="text-sm font-medium">
+                                ${((treatment.treatment?.base_price || 0) * treatment.quantity).toFixed(2)}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                        <div className="pt-2 border-t">
+                          <div className="flex justify-between text-sm font-medium">
+                            <span>Treatments Total:</span>
+                            <span>
+                              $
+                              {selectedPackage.treatments
+                                .reduce((sum, t) => sum + (t.treatment?.base_price || 0) * t.quantity, 0)
+                                .toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Products */}
+                {selectedPackage.products && selectedPackage.products.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <PackageIcon className="h-5 w-5" />
+                        Included Products ({selectedPackage.products.length})
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        {selectedPackage.products.map((product) => (
+                          <div key={product.id} className="flex justify-between items-center p-3 border rounded-lg">
+                            <div className="flex-1">
+                              <div className="font-medium">{product.product?.name}</div>
+                              <div className="text-sm text-muted-foreground">
+                                {product.product?.brand} • {product.product?.size_volume}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <Badge variant="secondary" className="mb-1">
+                                ×{product.quantity}
+                              </Badge>
+                              <div className="text-sm font-medium">
+                                ${((product.product?.base_retail_price || 0) * product.quantity).toFixed(2)}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                        <div className="pt-2 border-t">
+                          <div className="flex justify-between text-sm font-medium">
+                            <span>Products Total:</span>
+                            <span>
+                              $
+                              {selectedPackage.products
+                                .reduce((sum, p) => sum + (p.product?.base_retail_price || 0) * p.quantity, 0)
+                                .toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+
+              {/* Location Availability */}
+              {selectedPackage.locations && selectedPackage.locations.length > 0 && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <MapPin className="h-5 w-5" />
+                      Location Availability
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {selectedPackage.locations.map((location) => (
+                        <div
+                          key={location.id}
+                          className={`p-3 border rounded-lg flex items-center justify-between ${
+                            location.is_active ? "bg-green-50 border-green-200" : "bg-gray-50 border-gray-200"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <MapPin className="h-4 w-4" />
+                            <span className="font-medium">{location.location?.name}</span>
+                          </div>
+                          <Badge variant={location.is_active ? "default" : "secondary"}>
+                            {location.is_active ? "Available" : "Not Available"}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-4 p-3 bg-muted rounded-lg">
+                      <div className="text-sm">
+                        <span className="font-medium">Available at:</span>{" "}
+                        {selectedPackage.locations.filter((l) => l.is_active).length} of{" "}
+                        {selectedPackage.locations.length} locations
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Performance Metrics */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Performance Metrics</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                     {performanceSummary
                       .filter((p) => p.package_id === selectedPackage.id)
                       .map((perf) => (
-                        <div key={perf.package_id}>
-                          <div className="flex justify-between">
-                            <span>Total Sold:</span>
-                            <span>{perf.total_sold}</span>
+                        <React.Fragment key={perf.package_id}>
+                          <div className="text-center p-3 border rounded-lg">
+                            <div className="text-2xl font-bold">{perf.total_sold || 0}</div>
+                            <div className="text-sm text-muted-foreground">Total Sold</div>
                           </div>
-                          <div className="flex justify-between">
-                            <span>Revenue:</span>
-                            <span>${perf.total_revenue?.toFixed(2) || "0.00"}</span>
+                          <div className="text-center p-3 border rounded-lg">
+                            <div className="text-2xl font-bold text-green-600">
+                              ${perf.total_revenue?.toFixed(2) || "0.00"}
+                            </div>
+                            <div className="text-sm text-muted-foreground">Total Revenue</div>
                           </div>
-                          <div className="flex justify-between">
-                            <span>Utilization:</span>
-                            <span>{perf.utilization_percentage?.toFixed(1) || "0.0"}%</span>
+                          <div className="text-center p-3 border rounded-lg">
+                            <div className="text-2xl font-bold text-blue-600">
+                              {perf.utilization_percentage?.toFixed(1) || "0.0"}%
+                            </div>
+                            <div className="text-sm text-muted-foreground">Utilization Rate</div>
+                          </div>
+                          <div className="text-center p-3 border rounded-lg">
+                            <div className="text-2xl font-bold text-purple-600">
+                              ${perf.average_session_value?.toFixed(2) || "0.00"}
+                            </div>
+                            <div className="text-sm text-muted-foreground">Avg Session Value</div>
+                          </div>
+                        </React.Fragment>
+                      ))}
+                    {performanceSummary.filter((p) => p.package_id === selectedPackage.id).length === 0 && (
+                      <div className="col-span-4 text-center py-8 text-muted-foreground">
+                        <PackageIcon className="h-12 w-12 mx-auto mb-2 opacity-50" />
+                        <p>No performance data available yet</p>
+                        <p className="text-sm">Data will appear once the package is sold</p>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Package Sessions */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Recent Package Sessions</CardTitle>
+                  <CardDescription>Latest client sessions using this package</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {sessions
+                      .filter((session) => session.package_id === selectedPackage.id)
+                      .slice(0, 5)
+                      .map((session) => (
+                        <div key={session.id} className="flex justify-between items-center p-3 border rounded-lg">
+                          <div>
+                            <div className="font-medium">{session.client?.full_name}</div>
+                            <div className="text-sm text-muted-foreground">
+                              {session.location?.name} • {new Date(session.created_at).toLocaleDateString()}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="font-medium">${session.total_paid}</div>
+                            <div className="text-sm text-muted-foreground">
+                              {session.sessions_remaining} of {session.total_sessions} left
+                            </div>
                           </div>
                         </div>
                       ))}
-                  </div>
-                </div>
-              </div>
-
-              <Separator />
-
-              <div>
-                <h4 className="font-medium mb-2">Description</h4>
-                <p className="text-sm text-muted-foreground">
-                  {selectedPackage.description || "No description provided"}
-                </p>
-              </div>
-
-              {selectedPackage.treatments && selectedPackage.treatments.length > 0 && (
-                <div>
-                  <h4 className="font-medium mb-2">Included Treatments</h4>
-                  <div className="space-y-2">
-                    {selectedPackage.treatments.map((treatment) => (
-                      <div key={treatment.id} className="flex justify-between items-center p-2 border rounded">
-                        <div>
-                          <p className="font-medium">{treatment.treatment?.name}</p>
-                          <p className="text-sm text-muted-foreground">
-                            ${treatment.treatment?.price} • {treatment.treatment?.duration} min
-                          </p>
-                        </div>
-                        <Badge variant="secondary">×{treatment.quantity}</Badge>
+                    {sessions.filter((session) => session.package_id === selectedPackage.id).length === 0 && (
+                      <div className="text-center py-8 text-muted-foreground">
+                        <Users className="h-12 w-12 mx-auto mb-2 opacity-50" />
+                        <p>No sessions found</p>
+                        <p className="text-sm">Sessions will appear once clients purchase this package</p>
                       </div>
-                    ))}
+                    )}
                   </div>
-                </div>
-              )}
-
-              {selectedPackage.products && selectedPackage.products.length > 0 && (
-                <div>
-                  <h4 className="font-medium mb-2">Included Products</h4>
-                  <div className="space-y-2">
-                    {selectedPackage.products.map((product) => (
-                      <div key={product.id} className="flex justify-between items-center p-2 border rounded">
-                        <div>
-                          <p className="font-medium">{product.product?.name}</p>
-                          <p className="text-sm text-muted-foreground">${product.product?.price}</p>
-                        </div>
-                        <Badge variant="secondary">×{product.quantity}</Badge>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {selectedPackage.locations && selectedPackage.locations.length > 0 && (
-                <div>
-                  <h4 className="font-medium mb-2">Available Locations</h4>
-                  <div className="flex flex-wrap gap-2">
-                    {selectedPackage.locations
-                      .filter((l) => l.is_active)
-                      .map((location) => (
-                        <Badge key={location.id} variant="outline">
-                          <MapPin className="h-3 w-3 mr-1" />
-                          {location.location?.name}
-                        </Badge>
-                      ))}
-                  </div>
-                </div>
-              )}
+                </CardContent>
+              </Card>
             </div>
+
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowPackageDetails(false)}>
                 Close
+              </Button>
+              <Button
+                onClick={() => {
+                  setShowPackageDetails(false)
+                  handleEdit(selectedPackage)
+                }}
+              >
+                <Edit className="h-4 w-4 mr-2" />
+                Edit Package
               </Button>
             </DialogFooter>
           </DialogContent>

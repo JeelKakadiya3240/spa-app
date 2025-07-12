@@ -30,7 +30,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Plus, Minus, X, Scissors, MapPin, Loader2, AlertTriangle } from "lucide-react"
+import { Plus, Minus, X, Scissors, MapPin, Loader2, AlertTriangle, Edit, PackageIcon } from "lucide-react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase"
 import {
@@ -43,8 +43,6 @@ import {
   assignPackageToLocation,
   removePackageFromLocation,
   calculatePackageValue,
-  calculatePackageSavings,
-  calculateSavingsPercentage,
 } from "@/lib/comprehensive-packages"
 
 interface Treatment {
@@ -860,103 +858,239 @@ export default function PackageActionDialogs({
 
       {/* Edit Package Dialog */}
       <Dialog open={showEditDialog} onOpenChange={onEditDialogChange}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Edit Package</DialogTitle>
-            <DialogDescription>Update package details and settings</DialogDescription>
+            <DialogTitle className="flex items-center gap-2">
+              <Edit className="h-5 w-5" />
+              Edit Package: {selectedPackage?.name}
+            </DialogTitle>
+            <DialogDescription>Update package details, contents, and settings</DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleEditSubmit} className="space-y-6">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="edit-name">Package Name *</Label>
-                <Input
-                  id="edit-name"
-                  value={editPackageData.name}
-                  onChange={(e) => setEditPackageData((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="Package name"
-                  required
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-price">Total Price *</Label>
-                <Input
-                  id="edit-price"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={editPackageData.total_price}
-                  onChange={(e) => setEditPackageData((prev) => ({ ...prev, total_price: e.target.value }))}
-                  placeholder="0.00"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label htmlFor="edit-description">Description</Label>
-              <Textarea
-                id="edit-description"
-                value={editPackageData.description}
-                onChange={(e) => setEditPackageData((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder="Package description"
-                rows={3}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="edit-expires">Expires (months) *</Label>
-                <Select
-                  value={editPackageData.expires_months.toString()}
-                  onValueChange={(value) =>
-                    setEditPackageData((prev) => ({ ...prev, expires_months: Number.parseInt(value) }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1">1 month</SelectItem>
-                    <SelectItem value="3">3 months</SelectItem>
-                    <SelectItem value="6">6 months</SelectItem>
-                    <SelectItem value="12">12 months</SelectItem>
-                    <SelectItem value="24">24 months</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="flex items-center space-x-2 pt-8">
-                <Switch
-                  id="edit-active"
-                  checked={editPackageData.is_active}
-                  onCheckedChange={(checked) => setEditPackageData((prev) => ({ ...prev, is_active: checked }))}
-                />
-                <Label htmlFor="edit-active">Active</Label>
-              </div>
-            </div>
-
-            {selectedPackage && (
-              <div className="p-4 bg-muted rounded-lg">
-                <h4 className="font-medium mb-2">Package Value Analysis</h4>
-                <div className="grid grid-cols-2 gap-4 text-sm">
+            {/* Package Information */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Package Information</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <span className="text-muted-foreground">Individual Value:</span>
-                    <span className="ml-2 font-medium">${calculatePackageValue(selectedPackage).toFixed(2)}</span>
+                    <Label htmlFor="edit-name">Package Name *</Label>
+                    <Input
+                      id="edit-name"
+                      value={editPackageData.name}
+                      onChange={(e) => setEditPackageData((prev) => ({ ...prev, name: e.target.value }))}
+                      placeholder="Package name"
+                      required
+                    />
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Package Price:</span>
-                    <span className="ml-2 font-medium">${selectedPackage.total_price.toFixed(2)}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Customer Savings:</span>
-                    <span className="ml-2 font-medium text-green-600">
-                      ${calculatePackageSavings(selectedPackage).toFixed(2)} (
-                      {calculateSavingsPercentage(selectedPackage)}%)
-                    </span>
+                    <Label htmlFor="edit-price">Total Price *</Label>
+                    <Input
+                      id="edit-price"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={editPackageData.total_price}
+                      onChange={(e) => setEditPackageData((prev) => ({ ...prev, total_price: e.target.value }))}
+                      placeholder="0.00"
+                      required
+                    />
                   </div>
                 </div>
-              </div>
+
+                <div>
+                  <Label htmlFor="edit-description">Description</Label>
+                  <Textarea
+                    id="edit-description"
+                    value={editPackageData.description}
+                    onChange={(e) => setEditPackageData((prev) => ({ ...prev, description: e.target.value }))}
+                    placeholder="Package description and benefits..."
+                    rows={3}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <Label htmlFor="edit-expires">Expires After (months) *</Label>
+                    <Select
+                      value={editPackageData.expires_months.toString()}
+                      onValueChange={(value) =>
+                        setEditPackageData((prev) => ({ ...prev, expires_months: Number.parseInt(value) }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1">1 month</SelectItem>
+                        <SelectItem value="3">3 months</SelectItem>
+                        <SelectItem value="6">6 months</SelectItem>
+                        <SelectItem value="12">12 months</SelectItem>
+                        <SelectItem value="24">24 months</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex items-center space-x-2 pt-8">
+                    <Switch
+                      id="edit-active"
+                      checked={editPackageData.is_active}
+                      onCheckedChange={(checked) => setEditPackageData((prev) => ({ ...prev, is_active: checked }))}
+                    />
+                    <Label htmlFor="edit-active">Package Active</Label>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Current Package Contents */}
+            {selectedPackage && (
+              <>
+                {selectedPackage.treatments && selectedPackage.treatments.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <Scissors className="h-5 w-5" />
+                        Current Treatments
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-2">
+                        {selectedPackage.treatments.map((treatment) => (
+                          <div
+                            key={treatment.id}
+                            className="flex items-center justify-between p-3 border rounded-lg bg-muted/50"
+                          >
+                            <div className="flex-1">
+                              <div className="font-medium">{treatment.treatment?.name}</div>
+                              <div className="text-sm text-muted-foreground">
+                                ${treatment.treatment?.base_price} • {treatment.treatment?.duration} minutes
+                              </div>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-sm font-medium">
+                                ${(treatment.treatment?.base_price * treatment.quantity).toFixed(2)}
+                              </span>
+                              <Badge variant="secondary">×{treatment.quantity}</Badge>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {selectedPackage.products && selectedPackage.products.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <PackageIcon className="h-5 w-5" />
+                        Current Products
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-2">
+                        {selectedPackage.products.map((product) => (
+                          <div
+                            key={product.id}
+                            className="flex items-center justify-between p-3 border rounded-lg bg-muted/50"
+                          >
+                            <div className="flex-1">
+                              <div className="font-medium">{product.product?.name}</div>
+                              <div className="text-sm text-muted-foreground">
+                                {product.product?.brand} • {product.product?.size_volume}
+                              </div>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-sm font-medium">
+                                ${(product.product?.base_retail_price * product.quantity).toFixed(2)}
+                              </span>
+                              <Badge variant="secondary">×{product.quantity}</Badge>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Package Value Analysis */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Package Value Analysis</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                      <div className="text-center p-4 border rounded-lg">
+                        <div className="text-2xl font-bold text-muted-foreground">
+                          ${calculatePackageValue(selectedPackage).toFixed(2)}
+                        </div>
+                        <div className="text-sm text-muted-foreground">Individual Items Value</div>
+                      </div>
+                      <div className="text-center p-4 border rounded-lg">
+                        <div className="text-2xl font-bold text-green-600">
+                          ${Number.parseFloat(editPackageData.total_price || "0").toFixed(2)}
+                        </div>
+                        <div className="text-sm text-muted-foreground">Package Price</div>
+                      </div>
+                      <div className="text-center p-4 border rounded-lg">
+                        <div className="text-2xl font-bold text-blue-600">
+                          $
+                          {Math.max(
+                            0,
+                            calculatePackageValue(selectedPackage) -
+                              Number.parseFloat(editPackageData.total_price || "0"),
+                          ).toFixed(2)}
+                        </div>
+                        <div className="text-sm text-muted-foreground">Customer Savings</div>
+                        <div className="text-xs text-muted-foreground">
+                          (
+                          {Math.max(
+                            0,
+                            ((calculatePackageValue(selectedPackage) -
+                              Number.parseFloat(editPackageData.total_price || "0")) /
+                              calculatePackageValue(selectedPackage)) *
+                              100,
+                          ).toFixed(0)}
+                          % off)
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Current Location Assignments */}
+                {selectedPackage.locations && selectedPackage.locations.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <MapPin className="h-5 w-5" />
+                        Current Location Assignments
+                      </CardTitle>
+                      <p className="text-sm text-muted-foreground">
+                        Use the Location Settings button in the main view to modify assignments
+                      </p>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="flex flex-wrap gap-2">
+                        {selectedPackage.locations
+                          .filter((l) => l.is_active)
+                          .map((location) => (
+                            <Badge key={location.id} variant="outline" className="flex items-center gap-1">
+                              <MapPin className="h-3 w-3" />
+                              {location.location?.name}
+                            </Badge>
+                          ))}
+                        {selectedPackage.locations.filter((l) => l.is_active).length === 0 && (
+                          <span className="text-sm text-muted-foreground">No active location assignments</span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </>
             )}
 
             <DialogFooter>
