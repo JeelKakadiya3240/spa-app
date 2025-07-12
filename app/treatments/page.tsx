@@ -45,7 +45,7 @@ import {
 import { createClient } from "@/lib/supabase"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { toast } from "@/hooks/use-toast"
-import EnhancedPackageCreation from "@/components/products/enhanced-package-creation"
+import ComprehensivePackageManagement from "@/components/comprehensive-package-management"
 
 interface Treatment {
   id: string
@@ -178,9 +178,6 @@ export default function TreatmentsPage() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [selectedItem, setSelectedItem] = useState<any>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
-
-  // Enhanced package creation dialog
-  const [showEnhancedPackageCreation, setShowEnhancedPackageCreation] = useState(false)
 
   // Form states
   const [formData, setFormData] = useState<any>({})
@@ -381,12 +378,6 @@ export default function TreatmentsPage() {
 
   // CRUD Operations
   const handleCreate = () => {
-    // For packages, show the enhanced creation dialog
-    if (activeTab === "packages") {
-      setShowEnhancedPackageCreation(true)
-      return
-    }
-
     setSelectedItem(null)
     setFormData(getDefaultFormData())
     setCreateDialogOpen(true)
@@ -804,73 +795,6 @@ export default function TreatmentsPage() {
                 </div>
               )}
               <div className="flex items-center space-x-2">
-                <Switch
-                  id="is_active"
-                  checked={formData.is_active !== false}
-                  onCheckedChange={(checked) => setFormData({ ...formData, is_active: checked })}
-                />
-                <Label htmlFor="is_active">Active</Label>
-              </div>
-            </div>
-          </>
-        )
-
-      case "packages":
-        return (
-          <>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="name">Name *</Label>
-                <Input
-                  id="name"
-                  value={formData.name || ""}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Package name"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="total_price">Total Price *</Label>
-                <Input
-                  id="total_price"
-                  type="number"
-                  step="0.01"
-                  value={formData.total_price || ""}
-                  onChange={(e) => setFormData({ ...formData, total_price: Number.parseFloat(e.target.value) || 0 })}
-                  placeholder="0.00"
-                  required
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                value={formData.description || ""}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Package description"
-                rows={3}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="expires_months">Expires (months) *</Label>
-                <Select
-                  value={formData.expires_months?.toString() || "6"}
-                  onValueChange={(value) => setFormData({ ...formData, expires_months: Number.parseInt(value) })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="3">3 months</SelectItem>
-                    <SelectItem value="6">6 months</SelectItem>
-                    <SelectItem value="12">12 months</SelectItem>
-                    <SelectItem value="24">24 months</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex items-center space-x-2 pt-8">
                 <Switch
                   id="is_active"
                   checked={formData.is_active !== false}
@@ -1429,99 +1353,8 @@ export default function TreatmentsPage() {
   }
 
   const renderPackagesTab = () => {
-    const filteredPackages = packagesData.filter(
-      (pkg) =>
-        pkg.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        pkg.description?.toLowerCase().includes(searchTerm.toLowerCase()),
-    )
-
-    return (
-      <div className="space-y-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-          <Input
-            placeholder="Search packages..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredPackages.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8">
-                      <div className="text-muted-foreground">No packages found</div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredPackages.map((pkg) => (
-                    <TableRow key={pkg.id}>
-                      <TableCell>
-                        <div>
-                          <div className="font-medium">{pkg.name}</div>
-                          {pkg.description && (
-                            <div className="text-sm text-muted-foreground line-clamp-1">{pkg.description}</div>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>{formatPrice(pkg.total_price)}</TableCell>
-                      <TableCell>{pkg.expires_months} months</TableCell>
-                      <TableCell>
-                        <Badge variant={pkg.is_active ? "default" : "secondary"}>
-                          {pkg.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            className="bg-popover border text-popover-foreground shadow-md"
-                          >
-                            <DropdownMenuItem className="cursor-pointer" onClick={() => handleView(pkg)}>
-                              <Eye className="mr-2 h-4 w-4" />
-                              View
-                            </DropdownMenuItem>
-                            <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(pkg)}>
-                              <Edit className="mr-2 h-4 w-4" />
-                              Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-destructive cursor-pointer"
-                              onClick={() => handleDelete(pkg)}
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-    )
+    // Use the comprehensive package management component for packages
+    return <ComprehensivePackageManagement />
   }
 
   const renderProductsTab = () => {
@@ -2076,53 +1909,55 @@ export default function TreatmentsPage() {
           </Tabs>
         </div>
 
-        {/* Stats Cards */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">
-                Total {tabOptions.find((tab) => tab.id === activeTab)?.label}
-              </CardTitle>
-              <Activity className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stats.total}</div>
-              <p className="text-xs text-muted-foreground">
-                {stats.active} active, {stats.inactive} inactive
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Active Items</CardTitle>
-              <CheckCircle className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stats.active}</div>
-              <p className="text-xs text-muted-foreground">Currently available</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Average Price</CardTitle>
-              <DollarSign className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stats.average > 0 ? formatPrice(stats.average) : "—"}</div>
-              <p className="text-xs text-muted-foreground">Per item</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Inactive Items</CardTitle>
-              <Clock className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stats.inactive}</div>
-              <p className="text-xs text-muted-foreground">Not currently available</p>
-            </CardContent>
-          </Card>
-        </div>
+        {/* Stats Cards - Only show for non-package tabs */}
+        {activeTab !== "packages" && (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">
+                  Total {tabOptions.find((tab) => tab.id === activeTab)?.label}
+                </CardTitle>
+                <Activity className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{stats.total}</div>
+                <p className="text-xs text-muted-foreground">
+                  {stats.active} active, {stats.inactive} inactive
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Active Items</CardTitle>
+                <CheckCircle className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{stats.active}</div>
+                <p className="text-xs text-muted-foreground">Currently available</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Average Price</CardTitle>
+                <DollarSign className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{stats.average > 0 ? formatPrice(stats.average) : "—"}</div>
+                <p className="text-xs text-muted-foreground">Per item</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Inactive Items</CardTitle>
+                <Clock className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{stats.inactive}</div>
+                <p className="text-xs text-muted-foreground">Not currently available</p>
+              </CardContent>
+            </Card>
+          </div>
+        )}
 
         {/* Tab Content */}
         {error ? (
@@ -2136,164 +1971,160 @@ export default function TreatmentsPage() {
           renderTabContent()
         )}
 
-        {/* Enhanced Package Creation Dialog */}
-        <Dialog open={showEnhancedPackageCreation} onOpenChange={setShowEnhancedPackageCreation}>
-          <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Create New Package</DialogTitle>
-              <DialogDescription>Create a comprehensive package with treatments and products</DialogDescription>
-            </DialogHeader>
-            <EnhancedPackageCreation />
-          </DialogContent>
-        </Dialog>
-
-        {/* Create/Edit Dialog */}
-        <Dialog
-          open={createDialogOpen || editDialogOpen}
-          onOpenChange={(open) => {
-            if (!open) {
-              setCreateDialogOpen(false)
-              setEditDialogOpen(false)
-              setFormData({})
-              setSelectedItem(null)
-            }
-          }}
-        >
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>
-                {selectedItem ? "Edit" : "Create"} {tabOptions.find((tab) => tab.id === activeTab)?.label.slice(0, -1)}
-              </DialogTitle>
-              <DialogDescription>
-                {selectedItem ? "Update the" : "Add a new"} {activeTab.replace("-", " ")} to your system.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {renderFormFields()}
-              <div className="flex justify-end space-x-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setCreateDialogOpen(false)
-                    setEditDialogOpen(false)
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      {selectedItem ? "Updating..." : "Creating..."}
-                    </>
-                  ) : (
-                    <>
-                      <Save className="mr-2 h-4 w-4" />
-                      {selectedItem ? "Update" : "Create"}
-                    </>
-                  )}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        {/* View Dialog */}
-        <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>View {tabOptions.find((tab) => tab.id === activeTab)?.label.slice(0, -1)}</DialogTitle>
-            </DialogHeader>
-            {selectedItem && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label className="text-sm font-medium text-muted-foreground">Name</Label>
-                    <p className="text-sm">{selectedItem.name}</p>
-                  </div>
-                  {selectedItem.description && (
-                    <div>
-                      <Label className="text-sm font-medium text-muted-foreground">Description</Label>
-                      <p className="text-sm">{selectedItem.description}</p>
-                    </div>
-                  )}
+        {/* Create/Edit Dialog - Only show for non-package tabs */}
+        {activeTab !== "packages" && (
+          <Dialog
+            open={createDialogOpen || editDialogOpen}
+            onOpenChange={(open) => {
+              if (!open) {
+                setCreateDialogOpen(false)
+                setEditDialogOpen(false)
+                setFormData({})
+                setSelectedItem(null)
+              }
+            }}
+          >
+            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>
+                  {selectedItem ? "Edit" : "Create"}{" "}
+                  {tabOptions.find((tab) => tab.id === activeTab)?.label.slice(0, -1)}
+                </DialogTitle>
+                <DialogDescription>
+                  {selectedItem ? "Update the" : "Add a new"} {activeTab.replace("-", " ")} to your system.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleSubmit} className="space-y-6">
+                {renderFormFields()}
+                <div className="flex justify-end space-x-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setCreateDialogOpen(false)
+                      setEditDialogOpen(false)
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={isSubmitting}>
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        {selectedItem ? "Updating..." : "Creating..."}
+                      </>
+                    ) : (
+                      <>
+                        <Save className="mr-2 h-4 w-4" />
+                        {selectedItem ? "Update" : "Create"}
+                      </>
+                    )}
+                  </Button>
                 </div>
-                {(selectedItem.base_price || selectedItem.total_price || selectedItem.base_retail_price) && (
-                  <div>
-                    <Label className="text-sm font-medium text-muted-foreground">Price</Label>
-                    <p className="text-sm">
-                      {formatPrice(
-                        selectedItem.base_price || selectedItem.total_price || selectedItem.base_retail_price,
-                      )}
-                    </p>
-                  </div>
-                )}
-                {selectedItem.duration && (
-                  <div>
-                    <Label className="text-sm font-medium text-muted-foreground">Duration</Label>
-                    <p className="text-sm">{formatDuration(selectedItem.duration)}</p>
-                  </div>
-                )}
-                {selectedItem.consent_required && (
-                  <div>
-                    <Label className="text-sm font-medium text-muted-foreground">Consent Required</Label>
-                    <div className="mt-1">
-                      <Badge variant="destructive" className="text-xs">
-                        <AlertTriangle className="w-3 h-3 mr-1" />
-                        Yes
-                      </Badge>
+              </form>
+            </DialogContent>
+          </Dialog>
+        )}
+
+        {/* View Dialog - Only show for non-package tabs */}
+        {activeTab !== "packages" && (
+          <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
+            <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>View {tabOptions.find((tab) => tab.id === activeTab)?.label.slice(0, -1)}</DialogTitle>
+              </DialogHeader>
+              {selectedItem && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label className="text-sm font-medium text-muted-foreground">Name</Label>
+                      <p className="text-sm">{selectedItem.name}</p>
                     </div>
-                    {selectedItem.consent_text && (
-                      <div className="mt-2">
-                        <Label className="text-sm font-medium text-muted-foreground">Consent Text</Label>
-                        <p className="text-sm bg-muted p-2 rounded mt-1">{selectedItem.consent_text}</p>
+                    {selectedItem.description && (
+                      <div>
+                        <Label className="text-sm font-medium text-muted-foreground">Description</Label>
+                        <p className="text-sm">{selectedItem.description}</p>
                       </div>
                     )}
                   </div>
-                )}
-                <div>
-                  <Label className="text-sm font-medium text-muted-foreground">Status</Label>
-                  <div className="mt-1">
-                    <Badge variant={selectedItem.is_active ? "default" : "secondary"}>
-                      {selectedItem.is_active ? "Active" : "Inactive"}
-                    </Badge>
+                  {(selectedItem.base_price || selectedItem.total_price || selectedItem.base_retail_price) && (
+                    <div>
+                      <Label className="text-sm font-medium text-muted-foreground">Price</Label>
+                      <p className="text-sm">
+                        {formatPrice(
+                          selectedItem.base_price || selectedItem.total_price || selectedItem.base_retail_price,
+                        )}
+                      </p>
+                    </div>
+                  )}
+                  {selectedItem.duration && (
+                    <div>
+                      <Label className="text-sm font-medium text-muted-foreground">Duration</Label>
+                      <p className="text-sm">{formatDuration(selectedItem.duration)}</p>
+                    </div>
+                  )}
+                  {selectedItem.consent_required && (
+                    <div>
+                      <Label className="text-sm font-medium text-muted-foreground">Consent Required</Label>
+                      <div className="mt-1">
+                        <Badge variant="destructive" className="text-xs">
+                          <AlertTriangle className="w-3 h-3 mr-1" />
+                          Yes
+                        </Badge>
+                      </div>
+                      {selectedItem.consent_text && (
+                        <div className="mt-2">
+                          <Label className="text-sm font-medium text-muted-foreground">Consent Text</Label>
+                          <p className="text-sm bg-muted p-2 rounded mt-1">{selectedItem.consent_text}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div>
+                    <Label className="text-sm font-medium text-muted-foreground">Status</Label>
+                    <div className="mt-1">
+                      <Badge variant={selectedItem.is_active ? "default" : "secondary"}>
+                        {selectedItem.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
+              )}
+            </DialogContent>
+          </Dialog>
+        )}
 
-        {/* Delete Confirmation Dialog */}
-        <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-              <AlertDialogDescription>
-                This action cannot be undone. This will permanently delete the {activeTab.replace("-", " ")} "
-                {selectedItem?.name}".
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleDeleteConfirm}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Deleting...
-                  </>
-                ) : (
-                  "Delete"
-                )}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {/* Delete Confirmation Dialog - Only show for non-package tabs */}
+        {activeTab !== "packages" && (
+          <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This action cannot be undone. This will permanently delete the {activeTab.replace("-", " ")} "
+                  {selectedItem?.name}".
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={handleDeleteConfirm}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    "Delete"
+                  )}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
       </div>
     </DashboardLayout>
   )
