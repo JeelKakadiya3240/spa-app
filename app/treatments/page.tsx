@@ -45,6 +45,7 @@ import {
 import { createClient } from "@/lib/supabase"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { toast } from "@/hooks/use-toast"
+import EnhancedPackageCreation from "@/components/products/enhanced-package-creation"
 
 interface Treatment {
   id: string
@@ -177,6 +178,9 @@ export default function TreatmentsPage() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [selectedItem, setSelectedItem] = useState<any>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Enhanced package creation dialog
+  const [showEnhancedPackageCreation, setShowEnhancedPackageCreation] = useState(false)
 
   // Form states
   const [formData, setFormData] = useState<any>({})
@@ -377,6 +381,12 @@ export default function TreatmentsPage() {
 
   // CRUD Operations
   const handleCreate = () => {
+    // For packages, show the enhanced creation dialog
+    if (activeTab === "packages") {
+      setShowEnhancedPackageCreation(true)
+      return
+    }
+
     setSelectedItem(null)
     setFormData(getDefaultFormData())
     setCreateDialogOpen(true)
@@ -2125,6 +2135,17 @@ export default function TreatmentsPage() {
         ) : (
           renderTabContent()
         )}
+
+        {/* Enhanced Package Creation Dialog */}
+        <Dialog open={showEnhancedPackageCreation} onOpenChange={setShowEnhancedPackageCreation}>
+          <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Create New Package</DialogTitle>
+              <DialogDescription>Create a comprehensive package with treatments and products</DialogDescription>
+            </DialogHeader>
+            <EnhancedPackageCreation />
+          </DialogContent>
+        </Dialog>
 
         {/* Create/Edit Dialog */}
         <Dialog

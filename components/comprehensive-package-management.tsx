@@ -6,9 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Separator } from "@/components/ui/separator"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Dialog,
   DialogContent,
@@ -17,63 +19,41 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Switch } from "@/components/ui/switch"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Separator } from "@/components/ui/separator"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { toast } from "sonner"
 import {
   type Package,
   type PackageSession,
   type PackagePerformanceSummary,
-  type CreatePackageData,
-  type UpdatePackageData,
-  type CreatePackageSessionData,
   getPackages,
   getPackageSessions,
   getExpiringPackageSessions,
   getPackagePerformanceSummary,
   getPackageRevenue,
-  createPackage,
-  updatePackage,
-  deletePackage,
-  assignPackageToLocation,
-  removePackageFromLocation,
-  createPackageSession,
   calculatePackageValue,
   calculatePackageSavings,
   calculateSavingsPercentage,
   isPackageExpiringSoon,
   getDaysUntilExpiration,
 } from "@/lib/comprehensive-packages"
-import { Plus, Edit, Trash2, DollarSign, Users, AlertTriangle, PackageIcon, MapPin, Search, Eye } from "lucide-react"
-
-interface Treatment {
-  id: string
-  name: string
-  price: number
-  duration: number
-}
-
-interface Product {
-  id: string
-  name: string
-  price: number
-  stock_quantity: number
-}
+import {
+  Plus,
+  Edit,
+  Trash2,
+  DollarSign,
+  Users,
+  AlertTriangle,
+  PackageIcon,
+  MapPin,
+  Search,
+  Eye,
+  Settings,
+} from "lucide-react"
+import PackageActionDialogs from "./package-action-dialogs"
 
 interface Location {
   id: string
   name: string
   slug: string
-}
-
-interface Client {
-  id: string
-  full_name: string
-  email: string
-  phone: string
 }
 
 export default function ComprehensivePackageManagement() {
@@ -82,43 +62,19 @@ export default function ComprehensivePackageManagement() {
   const [expiringSessions, setExpiringSessions] = useState<PackageSession[]>([])
   const [performanceSummary, setPerformanceSummary] = useState<PackagePerformanceSummary[]>([])
   const [revenueData, setRevenueData] = useState<any[]>([])
-  const [treatments, setTreatments] = useState<Treatment[]>([])
-  const [products, setProducts] = useState<Product[]>([])
   const [locations, setLocations] = useState<Location[]>([])
-  const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
-  const [selectedLocation, setSelectedLocation] = useState<string>("all") // Updated default value to 'all'
+  const [selectedLocation, setSelectedLocation] = useState<string>("all")
   const [searchTerm, setSearchTerm] = useState("")
   const [activeTab, setActiveTab] = useState("packages")
 
   // Dialog states
-  const [showCreatePackage, setShowCreatePackage] = useState(false)
-  const [showEditPackage, setShowEditPackage] = useState(false)
-  const [showCreateSession, setShowCreateSession] = useState(false)
+  const [showCreateDialog, setShowCreateDialog] = useState(false)
+  const [showEditDialog, setShowEditDialog] = useState(false)
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false)
+  const [showLocationDialog, setShowLocationDialog] = useState(false)
   const [showPackageDetails, setShowPackageDetails] = useState(false)
   const [selectedPackage, setSelectedPackage] = useState<Package | null>(null)
-
-  // Form states
-  const [packageForm, setPackageForm] = useState<CreatePackageData>({
-    name: "",
-    description: "",
-    total_price: 0,
-    expires_months: 6,
-    treatments: [],
-    products: [],
-    location_ids: [],
-  })
-
-  const [sessionForm, setSessionForm] = useState<CreatePackageSessionData>({
-    client_id: "",
-    package_id: "",
-    location_id: "",
-    total_paid: 0,
-    total_sessions: 1,
-    payment_method: "",
-    payment_reference: "",
-    notes: "",
-  })
 
   useEffect(() => {
     loadData()
@@ -140,6 +96,15 @@ export default function ComprehensivePackageManagement() {
       setExpiringSessions(expiringData)
       setPerformanceSummary(performanceData)
       setRevenueData(revenueDataResult)
+
+      // Load mock locations data
+      const mockLocations: Location[] = [
+        { id: "loc-1", name: "Downtown Spa", slug: "downtown" },
+        { id: "loc-2", name: "Uptown Spa", slug: "uptown" },
+        { id: "loc-3", name: "Mall Spa", slug: "mall" },
+      ]
+
+      setLocations(mockLocations)
     } catch (error) {
       console.error("Error loading data:", error)
       toast.error("Failed to load package data")
@@ -148,120 +113,19 @@ export default function ComprehensivePackageManagement() {
     }
   }
 
-  const handleCreatePackage = async () => {
-    try {
-      await createPackage(packageForm)
-      toast.success("Package created successfully")
-      setShowCreatePackage(false)
-      resetPackageForm()
-      loadData()
-    } catch (error) {
-      console.error("Error creating package:", error)
-      toast.error("Failed to create package")
-    }
-  }
-
-  const handleUpdatePackage = async () => {
-    if (!selectedPackage) return
-
-    try {
-      const updates: UpdatePackageData = {
-        name: packageForm.name,
-        description: packageForm.description,
-        total_price: packageForm.total_price,
-        expires_months: packageForm.expires_months,
-      }
-
-      await updatePackage(selectedPackage.id, updates)
-      toast.success("Package updated successfully")
-      setShowEditPackage(false)
-      resetPackageForm()
-      loadData()
-    } catch (error) {
-      console.error("Error updating package:", error)
-      toast.error("Failed to update package")
-    }
-  }
-
-  const handleDeletePackage = async (packageId: string) => {
-    if (!confirm("Are you sure you want to delete this package?")) return
-
-    try {
-      await deletePackage(packageId)
-      toast.success("Package deleted successfully")
-      loadData()
-    } catch (error) {
-      console.error("Error deleting package:", error)
-      toast.error("Failed to delete package")
-    }
-  }
-
-  const handleCreateSession = async () => {
-    try {
-      await createPackageSession(sessionForm)
-      toast.success("Package session created successfully")
-      setShowCreateSession(false)
-      resetSessionForm()
-      loadData()
-    } catch (error) {
-      console.error("Error creating session:", error)
-      toast.error("Failed to create package session")
-    }
-  }
-
-  const handleLocationToggle = async (packageId: string, locationId: string, isActive: boolean) => {
-    try {
-      if (isActive) {
-        await assignPackageToLocation(packageId, locationId)
-        toast.success("Package assigned to location")
-      } else {
-        await removePackageFromLocation(packageId, locationId)
-        toast.success("Package removed from location")
-      }
-      loadData()
-    } catch (error) {
-      console.error("Error updating package location:", error)
-      toast.error("Failed to update package location")
-    }
-  }
-
-  const resetPackageForm = () => {
-    setPackageForm({
-      name: "",
-      description: "",
-      total_price: 0,
-      expires_months: 6,
-      treatments: [],
-      products: [],
-      location_ids: [],
-    })
-  }
-
-  const resetSessionForm = () => {
-    setSessionForm({
-      client_id: "",
-      package_id: "",
-      location_id: "",
-      total_paid: 0,
-      total_sessions: 1,
-      payment_method: "",
-      payment_reference: "",
-      notes: "",
-    })
-  }
-
-  const openEditPackage = (pkg: Package) => {
+  const handleEdit = (pkg: Package) => {
     setSelectedPackage(pkg)
-    setPackageForm({
-      name: pkg.name,
-      description: pkg.description || "",
-      total_price: pkg.total_price,
-      expires_months: pkg.expires_months,
-      treatments: pkg.treatments?.map((t) => ({ treatment_id: t.treatment_id, quantity: t.quantity })) || [],
-      products: pkg.products?.map((p) => ({ product_id: p.product_id, quantity: p.quantity })) || [],
-      location_ids: pkg.locations?.filter((l) => l.is_active).map((l) => l.location_id) || [],
-    })
-    setShowEditPackage(true)
+    setShowEditDialog(true)
+  }
+
+  const handleDelete = (pkg: Package) => {
+    setSelectedPackage(pkg)
+    setShowDeleteDialog(true)
+  }
+
+  const handleLocationAssignment = (pkg: Package) => {
+    setSelectedPackage(pkg)
+    setShowLocationDialog(true)
   }
 
   const openPackageDetails = (pkg: Package) => {
@@ -297,13 +161,9 @@ export default function ComprehensivePackageManagement() {
           <p className="text-muted-foreground">Manage treatment packages and client sessions</p>
         </div>
         <div className="flex gap-2">
-          <Button onClick={() => setShowCreatePackage(true)}>
+          <Button onClick={() => setShowCreateDialog(true)}>
             <Plus className="h-4 w-4 mr-2" />
             Create Package
-          </Button>
-          <Button variant="outline" onClick={() => setShowCreateSession(true)}>
-            <Users className="h-4 w-4 mr-2" />
-            New Session
           </Button>
         </div>
       </div>
@@ -407,10 +267,13 @@ export default function ComprehensivePackageManagement() {
                       <Button variant="ghost" size="sm" onClick={() => openPackageDetails(pkg)}>
                         <Eye className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => openEditPackage(pkg)}>
+                      <Button variant="ghost" size="sm" onClick={() => handleEdit(pkg)}>
                         <Edit className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDeletePackage(pkg.id)}>
+                      <Button variant="ghost" size="sm" onClick={() => handleLocationAssignment(pkg)}>
+                        <Settings className="h-4 w-4" />
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => handleDelete(pkg)}>
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
@@ -705,284 +568,28 @@ export default function ComprehensivePackageManagement() {
         </TabsContent>
       </Tabs>
 
-      {/* Create Package Dialog */}
-      <Dialog open={showCreatePackage} onOpenChange={setShowCreatePackage}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Create New Package</DialogTitle>
-            <DialogDescription>Create a new treatment package with treatments and products</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="name">Package Name</Label>
-                <Input
-                  id="name"
-                  value={packageForm.name}
-                  onChange={(e) => setPackageForm({ ...packageForm, name: e.target.value })}
-                  placeholder="Enter package name"
-                />
-              </div>
-              <div>
-                <Label htmlFor="price">Total Price</Label>
-                <Input
-                  id="price"
-                  type="number"
-                  value={packageForm.total_price}
-                  onChange={(e) =>
-                    setPackageForm({ ...packageForm, total_price: Number.parseFloat(e.target.value) || 0 })
-                  }
-                  placeholder="0.00"
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                value={packageForm.description}
-                onChange={(e) => setPackageForm({ ...packageForm, description: e.target.value })}
-                placeholder="Package description"
-              />
-            </div>
-            <div>
-              <Label htmlFor="expires">Expires After (months)</Label>
-              <Input
-                id="expires"
-                type="number"
-                value={packageForm.expires_months}
-                onChange={(e) =>
-                  setPackageForm({ ...packageForm, expires_months: Number.parseInt(e.target.value) || 6 })
-                }
-                placeholder="6"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreatePackage(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreatePackage}>Create Package</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Package Dialog */}
-      <Dialog open={showEditPackage} onOpenChange={setShowEditPackage}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Edit Package</DialogTitle>
-            <DialogDescription>Update package details and assignments</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="edit-name">Package Name</Label>
-                <Input
-                  id="edit-name"
-                  value={packageForm.name}
-                  onChange={(e) => setPackageForm({ ...packageForm, name: e.target.value })}
-                  placeholder="Enter package name"
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-price">Total Price</Label>
-                <Input
-                  id="edit-price"
-                  type="number"
-                  value={packageForm.total_price}
-                  onChange={(e) =>
-                    setPackageForm({ ...packageForm, total_price: Number.parseFloat(e.target.value) || 0 })
-                  }
-                  placeholder="0.00"
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="edit-description">Description</Label>
-              <Textarea
-                id="edit-description"
-                value={packageForm.description}
-                onChange={(e) => setPackageForm({ ...packageForm, description: e.target.value })}
-                placeholder="Package description"
-              />
-            </div>
-            <div>
-              <Label htmlFor="edit-expires">Expires After (months)</Label>
-              <Input
-                id="edit-expires"
-                type="number"
-                value={packageForm.expires_months}
-                onChange={(e) =>
-                  setPackageForm({ ...packageForm, expires_months: Number.parseInt(e.target.value) || 6 })
-                }
-                placeholder="6"
-              />
-            </div>
-
-            {selectedPackage && selectedPackage.locations && (
-              <div>
-                <Label>Location Assignments</Label>
-                <div className="space-y-2 mt-2">
-                  {locations.map((location) => {
-                    const packageLocation = selectedPackage.locations?.find((l) => l.location_id === location.id)
-                    const isActive = packageLocation?.is_active || false
-
-                    return (
-                      <div key={location.id} className="flex items-center justify-between p-2 border rounded">
-                        <span>{location.name}</span>
-                        <Switch
-                          checked={isActive}
-                          onCheckedChange={(checked) => handleLocationToggle(selectedPackage.id, location.id, checked)}
-                        />
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowEditPackage(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleUpdatePackage}>Update Package</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Create Session Dialog */}
-      <Dialog open={showCreateSession} onOpenChange={setShowCreateSession}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Create Package Session</DialogTitle>
-            <DialogDescription>Sell a package to a client</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label htmlFor="client">Client</Label>
-              <Select
-                value={sessionForm.client_id}
-                onValueChange={(value) => setSessionForm({ ...sessionForm, client_id: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select client" />
-                </SelectTrigger>
-                <SelectContent>
-                  {clients.map((client) => (
-                    <SelectItem key={client.id} value={client.id}>
-                      {client.full_name} ({client.email})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="package">Package</Label>
-              <Select
-                value={sessionForm.package_id}
-                onValueChange={(value) => setSessionForm({ ...sessionForm, package_id: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select package" />
-                </SelectTrigger>
-                <SelectContent>
-                  {packages.map((pkg) => (
-                    <SelectItem key={pkg.id} value={pkg.id}>
-                      {pkg.name} - ${pkg.total_price}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="location">Location</Label>
-              <Select
-                value={sessionForm.location_id}
-                onValueChange={(value) => setSessionForm({ ...sessionForm, location_id: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select location" />
-                </SelectTrigger>
-                <SelectContent>
-                  {locations.map((location) => (
-                    <SelectItem key={location.id} value={location.id}>
-                      {location.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="total-paid">Amount Paid</Label>
-                <Input
-                  id="total-paid"
-                  type="number"
-                  value={sessionForm.total_paid}
-                  onChange={(e) =>
-                    setSessionForm({ ...sessionForm, total_paid: Number.parseFloat(e.target.value) || 0 })
-                  }
-                  placeholder="0.00"
-                />
-              </div>
-              <div>
-                <Label htmlFor="total-sessions">Total Sessions</Label>
-                <Input
-                  id="total-sessions"
-                  type="number"
-                  value={sessionForm.total_sessions}
-                  onChange={(e) =>
-                    setSessionForm({ ...sessionForm, total_sessions: Number.parseInt(e.target.value) || 1 })
-                  }
-                  placeholder="1"
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="payment-method">Payment Method</Label>
-              <Select
-                value={sessionForm.payment_method}
-                onValueChange={(value) => setSessionForm({ ...sessionForm, payment_method: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select payment method" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="card">Credit Card</SelectItem>
-                  <SelectItem value="check">Check</SelectItem>
-                  <SelectItem value="transfer">Bank Transfer</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="notes">Notes</Label>
-              <Textarea
-                id="notes"
-                value={sessionForm.notes}
-                onChange={(e) => setSessionForm({ ...sessionForm, notes: e.target.value })}
-                placeholder="Optional notes"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreateSession(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreateSession}>Create Session</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Package Action Dialogs */}
+      <PackageActionDialogs
+        showCreateDialog={showCreateDialog}
+        onCreateDialogChange={setShowCreateDialog}
+        showEditDialog={showEditDialog}
+        onEditDialogChange={setShowEditDialog}
+        selectedPackage={selectedPackage}
+        showDeleteDialog={showDeleteDialog}
+        onDeleteDialogChange={setShowDeleteDialog}
+        showLocationDialog={showLocationDialog}
+        onLocationDialogChange={setShowLocationDialog}
+        onSuccess={loadData}
+      />
 
       {/* Package Details Dialog */}
-      <Dialog open={showPackageDetails} onOpenChange={setShowPackageDetails}>
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>{selectedPackage?.name}</DialogTitle>
-            <DialogDescription>Package details and performance metrics</DialogDescription>
-          </DialogHeader>
-          {selectedPackage && (
+      {selectedPackage && (
+        <Dialog open={showPackageDetails} onOpenChange={setShowPackageDetails}>
+          <DialogContent className="max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>{selectedPackage.name}</DialogTitle>
+              <DialogDescription>Package details and performance metrics</DialogDescription>
+            </DialogHeader>
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -1095,14 +702,14 @@ export default function ComprehensivePackageManagement() {
                 </div>
               )}
             </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowPackageDetails(false)}>
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowPackageDetails(false)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }
