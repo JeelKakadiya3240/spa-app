@@ -4,19 +4,16 @@ const nextConfig = {
   swcMinify: true,
   experimental: {
     typedRoutes: true,
-  },
-  typescript: {
-    ignoreBuildErrors: false,
-  },
-  eslint: {
-    ignoreDuringBuilds: false,
-  },
-  env: {
-    CUSTOM_KEY: process.env.CUSTOM_KEY,
+    serverComponentsExternalPackages: ['@supabase/supabase-js']
   },
   images: {
     domains: ['localhost'],
-    unoptimized: process.env.NODE_ENV === 'development',
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: '**',
+      },
+    ],
   },
   async headers() {
     return [
@@ -38,6 +35,12 @@ const nextConfig = {
         ],
       },
     ]
+  },
+  typescript: {
+    ignoreBuildErrors: false,
+  },
+  eslint: {
+    ignoreDuringBuilds: false,
   },
 }
 
