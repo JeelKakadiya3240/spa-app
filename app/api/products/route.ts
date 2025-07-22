@@ -52,9 +52,22 @@ export async function GET(request: NextRequest) {
 
     const result = await getProducts(filters)
 
+    if (result.error) {
+      return NextResponse.json({
+        success: false,
+        error: result.error.message || "Failed to fetch products",
+      }, { status: 500 })
+    }
+
     return NextResponse.json({
       success: true,
-      data: result,
+      data: {
+        products: result.data || [],
+        total: result.total || 0,
+        totalPages: result.totalPages || 1,
+        currentPage: filters.page || 1,
+        limit: filters.limit || 25
+      }
     })
   } catch (error) {
     console.error("GET /api/products error:", error)
@@ -70,11 +83,27 @@ export async function GET(request: NextRequest) {
 
 // POST /api/products - Create a new product
 export async function POST(request: NextRequest) {
+  console.log("🎯 POST /api/products - Route called")
+
+  // Test environment variables
+  console.log("🔍 Environment check:", {
+    SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ? "✅ Set" : "❌ Missing",
+    SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY ? "✅ Set" : "❌ Missing"
+  })
+
   try {
+    console.log("🎯 Parsing request body...")
     const body = await request.json()
+    console.log("🎯 POST /api/products - Received data:", body)
+
+    console.log("🎯 Testing createProduct import...")
+    if (typeof createProduct !== 'function') {
+      throw new Error("createProduct is not a function")
+    }
 
     // Validate required fields
     if (!body.name || typeof body.name !== "string") {
+      console.error("❌ Validation failed: Product name is required")
       return NextResponse.json(
         { success: false, error: "Product name is required and must be a string" },
         { status: 400 },
@@ -168,8 +197,49 @@ export async function POST(request: NextRequest) {
       location_inventory: body.location_inventory,
     }
 
+    console.log("📝 Creating product with validated data:", productData)
     const product = await createProduct(productData)
+    console.log("🎉 Product creation result:", product)
 
+    if (product.error) {
+      console.error("❌ Product creation failed:", product.error)
+
+      // Handle specific error types
+      if (product.error.code === '23505') {
+        // Duplicate key violation (e.g., SKU already exists)
+        return NextResponse.json(
+          {
+            success: false,
+            error: "A product with this SKU already exists. Please use a different SKU.",
+            errorCode: "DUPLICATE_SKU"
+          },
+          { status: 400 },
+        )
+      }
+
+      if (product.error.code === '42501') {
+        // RLS policy violation
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Permission denied. Please check your access rights.",
+            errorCode: "PERMISSION_DENIED"
+          },
+          { status: 403 },
+        )
+      }
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: product.error.message || "Failed to create product",
+          errorCode: product.error.code || "UNKNOWN_ERROR"
+        },
+        { status: 500 },
+      )
+    }
+
+    console.log("✅ Product created successfully:", product.data)
     return NextResponse.json(
       {
         success: true,
@@ -178,7 +248,7 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     )
   } catch (error) {
-    console.error("POST /api/products error:", error)
+    console.error("💥 POST /api/products error:", error)
     return NextResponse.json(
       {
         success: false,

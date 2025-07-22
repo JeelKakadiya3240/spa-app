@@ -25,6 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   Plus,
   Search,
@@ -41,6 +42,9 @@ import {
   Save,
   Loader2,
   AlertTriangle,
+  AlertCircle,
+  CheckCircle2,
+  Info,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase"
 import { DashboardLayout } from "@/components/dashboard-layout"
@@ -135,13 +139,13 @@ interface ProductCategory {
 interface Location {
   id: string
   name: string
-  address: string
-  city: string
-  state: string
-  zip_code: string
+  address: string | null
+  city: string | null
+  state: string | null
+  zip_code: string | null
   phone: string | null
   email: string | null
-  slug: string
+  slug: string | null
   is_active: boolean
   created_at: string
   updated_at: string
@@ -167,9 +171,16 @@ export default function TreatmentsPage() {
   const [locations, setLocations] = useState<Location[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
+  const [selectedLocation, setSelectedLocation] = useState("all")
+  const [selectedTreatment, setSelectedTreatment] = useState("all")
   const [activeTab, setActiveTab] = useState("treatments")
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [alert, setAlert] = useState<{
+    type: "success" | "error" | "warning" | "info"
+    title: string
+    message: string
+  } | null>(null)
 
   // Dialog states
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
@@ -183,25 +194,69 @@ export default function TreatmentsPage() {
   const [formData, setFormData] = useState<any>({})
 
   useEffect(() => {
+    console.log("🔍 [DEBUG] Component mounted, starting data fetch...")
     fetchAllData()
+
+    // Set up real-time subscriptions for live updates
+    const supabase = createClient()
+
+    const treatmentsSubscription = supabase
+      .channel('treatments-changes')
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'treatments' },
+        (payload) => {
+          console.log('🔄 Real-time treatment change:', payload)
+          // Refresh treatments data when changes occur
+          fetchTreatments()
+        }
+      )
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'treatment_categories' },
+        (payload) => {
+          console.log('🔄 Real-time category change:', payload)
+          // Refresh categories data when changes occur
+          fetchCategories()
+        }
+      )
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'treatment_addons' },
+        (payload) => {
+          console.log('🔄 Real-time addon change:', payload)
+          // Refresh addons data when changes occur
+          fetchAddons()
+        }
+      )
+      .subscribe()
+
+    // Cleanup subscription on unmount
+    return () => {
+      supabase.removeChannel(treatmentsSubscription)
+    }
   }, [])
 
   const fetchAllData = async () => {
+    console.log("🔍 [DEBUG] Starting fetchAllData...")
     setIsLoading(true)
     setError(null)
 
     try {
-      await Promise.all([
-        fetchTreatments(),
-        fetchAddons(),
-        fetchPackages(),
-        fetchProducts(),
-        fetchCategories(),
-        fetchProductCategories(),
-        fetchLocations(),
-      ])
+      console.log("🔍 [DEBUG] Fetching treatments...")
+      await fetchTreatments()
+      console.log("🔍 [DEBUG] Fetching addons...")
+      await fetchAddons()
+      console.log("🔍 [DEBUG] Fetching packages...")
+      await fetchPackages()
+      console.log("🔍 [DEBUG] Fetching products...")
+      await fetchProducts()
+      console.log("🔍 [DEBUG] Fetching categories...")
+      await fetchCategories()
+      console.log("🔍 [DEBUG] Fetching product categories...")
+      await fetchProductCategories()
+      console.log("🔍 [DEBUG] Fetching locations...")
+      await fetchLocations()
+      console.log("🔍 [DEBUG] All data fetched successfully!")
     } catch (err) {
-      console.error("Error fetching data:", err)
+      console.error("❌ [DEBUG] Error fetching data:", err)
       setError("Failed to load data")
     } finally {
       setIsLoading(false)
@@ -212,7 +267,7 @@ export default function TreatmentsPage() {
     try {
       const supabase = createClient()
 
-      // First get treatments
+      // Enhanced query with proper joins and error handling
       const { data: treatmentsData, error: treatmentsError } = await supabase
         .from("treatments")
         .select(`
@@ -226,32 +281,74 @@ export default function TreatmentsPage() {
           consent_required,
           consent_text,
           created_at,
-          updated_at
+          updated_at,
+          category:treatment_categories!treatment_categories(
+            id,
+            name,
+            color,
+            icon,
+            description,
+            is_active,
+            display_order
+          )
         `)
         .order("name")
 
-      if (treatmentsError) throw treatmentsError
+      if (treatmentsError) {
+        console.error("Error fetching treatments:", treatmentsError)
+        setError("Failed to load treatments")
+        return
+      }
 
-      // Get categories separately
-      const { data: categoriesData, error: categoriesError } = await supabase
-        .from("treatment_categories")
-        .select("id, name, color")
+      // Get associated addons for each treatment (optimized batch loading)
+      const treatmentIds = treatmentsData?.map(t => t.id) || []
+      const addonsMap = new Map<string, any[]>()
 
-      if (categoriesError) throw categoriesError
+      if (treatmentIds.length > 0) {
+        const { data: addonsData, error: addonsError } = await supabase
+          .from("treatment_addons")
+          .select(`
+            id,
+            name,
+            description,
+            duration,
+            base_price,
+            treatment_id,
+            is_active,
+            created_at,
+            updated_at,
+            consent_required,
+            consent_text
+          `)
+          .in("treatment_id", treatmentIds)
+          .eq("is_active", true)
+          .order("name")
 
-      // Create a map of categories for quick lookup
-      const categoryMap = new Map(categoriesData?.map((cat) => [cat.id, cat]) || [])
+        if (addonsError) {
+          console.warn("Error fetching addons:", addonsError)
+        } else if (addonsData) {
+          // Group addons by treatment_id
+          addonsData.forEach(addon => {
+            if (addon.treatment_id) {
+              if (!addonsMap.has(addon.treatment_id)) {
+                addonsMap.set(addon.treatment_id, [])
+              }
+              addonsMap.get(addon.treatment_id)!.push(addon)
+            }
+          })
+        }
+      }
 
-      // Combine treatments with their categories
-      const treatmentsWithCategories =
-        treatmentsData?.map((treatment) => ({
-          ...treatment,
-          category: treatment.treatment_categories ? categoryMap.get(treatment.treatment_categories) : undefined,
-        })) || []
+      // Combine treatments with their addons
+      const treatmentsWithAddons = treatmentsData?.map(treatment => ({
+        ...treatment,
+        addons: addonsMap.get(treatment.id) || []
+      })) || []
 
-      setTreatments(treatmentsWithCategories)
+      setTreatments(treatmentsWithAddons)
     } catch (err) {
       console.error("Error fetching treatments:", err)
+      setError("Failed to load treatments")
     }
   }
 
@@ -378,14 +475,24 @@ export default function TreatmentsPage() {
 
   // CRUD Operations
   const handleCreate = () => {
+    // Handle packages tab differently - delegate to the comprehensive package management component
+    if (activeTab === "packages") {
+      // Trigger the package creation dialog by dispatching a custom event
+      const event = new CustomEvent('openPackageCreateDialog')
+      window.dispatchEvent(event)
+      return
+    }
+
     setSelectedItem(null)
     setFormData(getDefaultFormData())
+    setAlert(null) // Clear any existing alerts
     setCreateDialogOpen(true)
   }
 
   const handleEdit = (item: any) => {
     setSelectedItem(item)
     setFormData(item)
+    setAlert(null) // Clear any existing alerts
     setEditDialogOpen(true)
   }
 
@@ -396,7 +503,85 @@ export default function TreatmentsPage() {
 
   const handleDelete = (item: any) => {
     setSelectedItem(item)
+    setAlert(null) // Clear any existing alerts
     setDeleteDialogOpen(true)
+  }
+
+  // Helper function to show alerts
+  const showAlert = (type: "success" | "error" | "warning" | "info", title: string, message: string) => {
+    setAlert({ type, title, message })
+  }
+
+  // Helper function for robust delete operations
+  const performDeleteOperation = async (tableName: string, itemId: string, itemName: string) => {
+    const supabase = createClient()
+
+    try {
+      console.log("🔍 [DEBUG] Performing delete operation:", { tableName, itemId, itemName })
+
+      // Validate inputs
+      if (!tableName || !itemId) {
+        throw new Error("Invalid parameters: tableName and itemId are required")
+      }
+
+      // Validate UUID format
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      if (!uuidRegex.test(itemId)) {
+        throw new Error(`Invalid UUID format for itemId: ${itemId}`)
+      }
+
+      let result: any
+
+      // Handle different delete strategies based on table
+      if (tableName === "locations") {
+        // Soft delete for locations (set is_active to false)
+        console.log("🔍 [DEBUG] Performing soft delete for location")
+        console.log("🔍 [DEBUG] About to execute update query...")
+        result = await supabase
+          .from(tableName)
+          .update({ is_active: false, updated_at: new Date().toISOString() })
+          .eq("id", itemId)
+          .select()
+        console.log("🔍 [DEBUG] Update query completed")
+      } else {
+        // Hard delete for other tables
+        console.log("🔍 [DEBUG] Performing hard delete")
+        console.log("🔍 [DEBUG] About to execute delete query...")
+        result = await supabase
+          .from(tableName)
+          .delete()
+          .eq("id", itemId)
+          .select()
+        console.log("🔍 [DEBUG] Delete query completed")
+      }
+
+      const { data, error, count } = result
+
+      console.log("🔍 [DEBUG] Delete operation completed:", { data, error, count, tableName })
+
+      if (error) {
+        console.error("❌ [DEBUG] Supabase delete error:", {
+          error,
+          code: error.code,
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+          tableName,
+          itemId
+        })
+        throw error
+      }
+
+      // Check if any rows were affected
+      if (!data || data.length === 0) {
+        throw new Error(`No ${tableName.slice(0, -1)} found with ID ${itemId} or operation failed`)
+      }
+
+      return { success: true, data, count }
+    } catch (error) {
+      console.error("❌ [DEBUG] Error in performDeleteOperation:", error)
+      throw error
+    }
   }
 
   const getDefaultFormData = () => {
@@ -450,6 +635,8 @@ export default function TreatmentsPage() {
           name: "",
           description: "",
           color: "#3b82f6",
+          icon: "",
+          display_order: categories.length + 1,
           is_active: true,
         }
       case "product-categories":
@@ -479,20 +666,99 @@ export default function TreatmentsPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsSubmitting(true)
+    setError("")
+    setAlert(null)
 
     try {
       const supabase = createClient()
       let tableName = ""
       const data = { ...formData }
 
+      console.log("🔍 [DEBUG] Starting form submission:", { activeTab, formData })
+
       // Convert "none" values to null for database
       if (data.treatment_categories === "none") data.treatment_categories = null
       if (data.treatment_id === "none") data.treatment_id = null
       if (data.category_id === "none") data.category_id = null
 
+      // Format state field for location management
+      if (activeTab === "location-management" && data.state) {
+        // Auto-format state to 2-character uppercase code
+        const stateMapping: { [key: string]: string } = {
+          "assam": "AS", "new york": "NY", "california": "CA", "texas": "TX",
+          "florida": "FL", "illinois": "IL", "pennsylvania": "PA", "ohio": "OH",
+          "georgia": "GA", "north carolina": "NC", "michigan": "MI", "new jersey": "NJ",
+          "virginia": "VA", "washington": "WA", "arizona": "AZ", "massachusetts": "MA",
+          "tennessee": "TN", "indiana": "IN", "missouri": "MO", "maryland": "MD",
+          "wisconsin": "WI", "colorado": "CO", "minnesota": "MN", "south carolina": "SC",
+          "alabama": "AL", "louisiana": "LA", "kentucky": "KY", "oregon": "OR",
+          "oklahoma": "OK", "connecticut": "CT", "utah": "UT", "iowa": "IA",
+          "nevada": "NV", "arkansas": "AR", "mississippi": "MS", "kansas": "KS",
+          "new mexico": "NM", "nebraska": "NE", "west virginia": "WV", "idaho": "ID",
+          "hawaii": "HI", "new hampshire": "NH", "maine": "ME", "montana": "MT",
+          "rhode island": "RI", "delaware": "DE", "south dakota": "SD",
+          "north dakota": "ND", "alaska": "AK", "vermont": "VT", "wyoming": "WY"
+        }
+
+        const stateLower = data.state.toLowerCase().trim()
+        if (stateMapping[stateLower]) {
+          data.state = stateMapping[stateLower]
+        } else if (data.state.length > 2) {
+          data.state = data.state.toUpperCase().slice(0, 2)
+        } else {
+          data.state = data.state.toUpperCase()
+        }
+      }
+
       // Remove any computed fields that shouldn't be saved
       delete data.category
       delete data.treatment
+      delete data.addons
+
+      console.log("🔍 [DEBUG] Data after cleanup:", data)
+
+      // Validate required fields based on tab
+      if (activeTab === "treatments") {
+        if (!data.name?.trim()) {
+          throw new Error("Treatment name is required")
+        }
+        if (!data.base_price || data.base_price <= 0) {
+          throw new Error("Treatment price must be greater than 0")
+        }
+        if (!data.duration || data.duration <= 0) {
+          throw new Error("Treatment duration must be greater than 0")
+        }
+      }
+
+      if (activeTab === "location-management") {
+        console.log("🔍 [DEBUG] Validating location data:", data)
+
+        const requiredFields = [
+          { field: "name", label: "Location name", value: data.name?.trim() },
+          { field: "address", label: "Address", value: data.address?.trim() },
+          { field: "city", label: "City", value: data.city?.trim() },
+          { field: "state", label: "State", value: data.state?.trim() },
+          { field: "zip_code", label: "ZIP code", value: data.zip_code?.trim() }
+        ]
+
+        const missingFields = requiredFields.filter(field => !field.value)
+
+        if (missingFields.length > 0) {
+          const missingFieldNames = missingFields.map(field => field.label).join(", ")
+          const errorMessage = `Please fill in the following required fields: ${missingFieldNames}`
+          showAlert("error", "Missing Required Fields", errorMessage)
+          throw new Error(errorMessage)
+        }
+
+        // Additional validation for state field (should be 2 characters after auto-formatting)
+        if (data.state && data.state.length !== 2) {
+          const errorMessage = "State must be exactly 2 characters (e.g., NY, CA, TX). Please use the standard 2-letter state abbreviation."
+          showAlert("error", "Invalid State Format", errorMessage)
+          throw new Error(errorMessage)
+        }
+
+        console.log("🔍 [DEBUG] Location validation passed")
+      }
 
       switch (activeTab) {
         case "treatments":
@@ -516,33 +782,143 @@ export default function TreatmentsPage() {
         case "location-management":
           tableName = "locations"
           // Generate slug from name
-          data.slug = data.name
+          let baseSlug = data.name
             .toLowerCase()
+            .trim()
             .replace(/\s+/g, "-")
             .replace(/[^a-z0-9-]/g, "")
+            .replace(/^-+|-+$/g, "") // Remove leading/trailing dashes
+            .replace(/-+/g, "-") // Replace multiple dashes with single dash
+
+          // Ensure slug is not empty
+          if (!baseSlug) {
+            baseSlug = "location"
+          }
+
+          // Add timestamp to make slug unique
+          data.slug = `${baseSlug}-${Date.now()}`
           break
       }
 
       if (selectedItem) {
+        // Optimistic update for existing item
+        if (activeTab === "treatments") {
+          const optimisticUpdate = { ...selectedItem, ...data }
+          setTreatments(prev => prev.map(item =>
+            item.id === selectedItem.id ? optimisticUpdate : item
+          ))
+        }
+
         // Update
         const { error } = await supabase.from(tableName).update(data).eq("id", selectedItem.id)
-        if (error) throw error
+
+        if (error) {
+          // Revert optimistic update on error
+          if (activeTab === "treatments") {
+            setTreatments(prev => prev.map(item =>
+              item.id === selectedItem.id ? selectedItem : item
+            ))
+          }
+          throw error
+        }
+
         toast({ title: "Success", description: "Item updated successfully" })
       } else {
         // Create
-        const { error } = await supabase.from(tableName).insert(data)
-        if (error) throw error
-        toast({ title: "Success", description: "Item created successfully" })
+        console.log("🔍 [DEBUG] About to insert data:", { tableName, data })
+
+        if (activeTab === "location-management") {
+          // Use the proper createLocation function for locations
+          console.log("🔍 [DEBUG] About to call createLocation with data:", data)
+          const { createLocation } = await import("@/lib/locations")
+          const result = await createLocation(data)
+
+          console.log("🔍 [DEBUG] createLocation result:", result)
+
+          if (!result.success) {
+            console.error("🔍 [DEBUG] createLocation failed:", result.error)
+            const errorMessage = result.error || "Failed to create location"
+            setAlert({
+              type: "error",
+              title: "Location Creation Failed",
+              message: errorMessage
+            })
+            throw new Error(errorMessage)
+          }
+
+          setAlert({
+            type: "success",
+            title: "Location Created Successfully",
+            message: `Location "${data.name}" has been created and is now available.`
+          })
+          toast({ title: "Success", description: "Location created successfully" })
+        } else {
+          // For other tabs, use direct Supabase insert
+          const { data: newItem, error } = await supabase.from(tableName).insert(data).select().single()
+
+          console.log("🔍 [DEBUG] Insert result:", { newItem, error })
+
+          if (error) {
+            console.error("🔍 [DEBUG] Supabase insert error details:", {
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+              code: error.code,
+              fullError: error
+            })
+            throw error
+          }
+
+          // Add new item to state immediately for treatments
+          if (activeTab === "treatments" && newItem) {
+            setTreatments(prev => [...prev, { ...newItem, addons: [] }])
+          }
+
+          toast({ title: "Success", description: "Item created successfully" })
+        }
       }
 
       setCreateDialogOpen(false)
       setEditDialogOpen(false)
-      await fetchAllData()
+      setAlert(null) // Clear any alerts on successful submission
+
+      // Only refresh data if not treatments (since we're doing optimistic updates)
+      if (activeTab !== "treatments") {
+        await fetchAllData()
+      }
     } catch (error: any) {
       console.error("Error saving item:", error)
+      console.error("Error type:", typeof error)
+      console.error("Error keys:", Object.keys(error || {}))
+      console.error("Error stringified:", JSON.stringify(error, null, 2))
+
+      // Handle different types of errors
+      let errorMessage = "Failed to save item"
+
+      if (error?.message) {
+        errorMessage = error.message
+      } else if (error?.details) {
+        errorMessage = error.details
+      } else if (error?.hint) {
+        errorMessage = error.hint
+      } else if (typeof error === 'string') {
+        errorMessage = error
+      } else if (activeTab === "location-management") {
+        // Specific error message for location management
+        errorMessage = "Failed to create location. Please check all required fields are filled correctly."
+      }
+
+      console.error("Final error message:", errorMessage)
+
+      setAlert({
+        type: "error",
+        title: "Error Saving Item",
+        message: errorMessage
+      })
+
       toast({
         title: "Error",
-        description: error.message || "Failed to save item",
+        description: errorMessage,
         variant: "destructive",
       })
     } finally {
@@ -554,13 +930,67 @@ export default function TreatmentsPage() {
     if (!selectedItem) return
 
     setIsSubmitting(true)
+    setError("")
+    setAlert(null)
+
+    console.log("🔍 [DEBUG] Starting delete confirmation:", {
+      selectedItem: selectedItem,
+      activeTab
+    })
+
     try {
       const supabase = createClient()
+
+      // Check authentication first
+      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser()
+      console.log("🔍 [DEBUG] Delete operation - Current user:", authUser?.id, authUser?.email)
+      if (authError) {
+        console.error("🔍 [DEBUG] Auth error during delete:", authError)
+        throw new Error("Authentication error: " + authError.message)
+      }
+      if (!authUser) {
+        throw new Error("User not authenticated. Please log in and try again.")
+      }
+
+      // Get user profile to check role for location deletion
+      if (activeTab === "location-management") {
+        const { data: userProfile, error: profileError } = await supabase
+          .from("user_profiles")
+          .select("role")
+          .eq("id", authUser.id)
+          .single()
+
+        if (profileError) {
+          console.error("🔍 [DEBUG] Error fetching user profile:", profileError)
+          throw new Error("Failed to verify user permissions")
+        }
+
+        if (userProfile?.role !== "admin") {
+          throw new Error("Only administrators can delete locations")
+        }
+
+        console.log("🔍 [DEBUG] Admin permission verified for location deletion")
+      }
+
       let tableName = ""
 
       switch (activeTab) {
         case "treatments":
           tableName = "treatments"
+          // Check if treatment is used in any location_treatments or appointments
+          const { data: locationTreatments, error: locationError } = await supabase
+            .from("location_treatments")
+            .select("id")
+            .eq("treatment_id", selectedItem.id)
+            .limit(1)
+
+          if (locationError) {
+            throw new Error("Failed to check treatment usage")
+          }
+
+          if (locationTreatments && locationTreatments.length > 0) {
+            throw new Error("Cannot delete treatment as it is configured for one or more locations")
+          }
           break
         case "add-ons":
           tableName = "treatment_addons"
@@ -579,20 +1009,161 @@ export default function TreatmentsPage() {
           break
         case "location-management":
           tableName = "locations"
+          // Check if location is used in any user assignments or other dependencies
+          const { data: userAssignments, error: userError } = await supabase
+            .from("user_location_assignments")
+            .select("id")
+            .eq("location_id", selectedItem.id)
+            .limit(1)
+
+          if (userError) {
+            console.warn("Could not check user assignments:", userError)
+          }
+
+          if (userAssignments && userAssignments.length > 0) {
+            throw new Error("Cannot delete location as it has assigned users. Please remove all user assignments first.")
+          }
+
+          // Check if location has treatments
+          const { data: locationTreatmentsCheck, error: treatmentError } = await supabase
+            .from("location_treatments")
+            .select("id")
+            .eq("location_id", selectedItem.id)
+            .limit(1)
+
+          if (treatmentError) {
+            console.warn("Could not check location treatments:", treatmentError)
+          }
+
+          if (locationTreatmentsCheck && locationTreatmentsCheck.length > 0) {
+            throw new Error("Cannot delete location as it has configured treatments. Please remove all treatments first.")
+          }
           break
       }
 
-      const { error } = await supabase.from(tableName).delete().eq("id", selectedItem.id)
-      if (error) throw error
+      console.log("🔍 [DEBUG] About to delete item:", {
+        tableName,
+        itemId: selectedItem.id,
+        itemName: selectedItem.name,
+        activeTab,
+        userId: authUser.id
+      })
+
+      // First, verify the item exists before attempting to delete
+      const { data: existingItem, error: checkError } = await supabase
+        .from(tableName)
+        .select("id, name")
+        .eq("id", selectedItem.id)
+        .single()
+
+      if (checkError) {
+        console.error("❌ [DEBUG] Error checking if item exists:", checkError)
+        if (checkError.code === "PGRST116") {
+          throw new Error("The item you're trying to delete no longer exists. It may have already been deleted.")
+        }
+        throw new Error(`Failed to verify item existence: ${checkError.message}`)
+      }
+
+      if (!existingItem) {
+        throw new Error("The item you're trying to delete was not found. It may have already been deleted.")
+      }
+
+      console.log("🔍 [DEBUG] Item exists, proceeding with delete:", existingItem)
+
+      // Perform the delete operation using our robust helper function
+      console.log("🔍 [DEBUG] Starting delete operation...")
+
+      const deletePromise = performDeleteOperation(tableName, selectedItem.id, selectedItem.name)
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("Delete operation timed out after 10 seconds")), 10000)
+      )
+
+      console.log("🔍 [DEBUG] Starting Promise.race with timeout...")
+      const deleteResult = await Promise.race([deletePromise, timeoutPromise]) as any
+      console.log("🔍 [DEBUG] Promise.race completed")
+
+      console.log("🔍 [DEBUG] Delete operation result:", deleteResult)
+
+      if (!deleteResult.success) {
+        throw new Error("Delete operation failed")
+      }
+
+      // Check if any rows were actually deleted
+      if (deleteResult.data && deleteResult.data.length === 0) {
+        console.warn("⚠️ [DEBUG] Delete operation completed but no rows were affected")
+        throw new Error("No item was deleted. The item may not exist or you may not have permission to delete it.")
+      }
+
+      console.log("✅ [DEBUG] Item deleted successfully:", selectedItem.name)
+
+      setAlert({
+        type: "success",
+        title: activeTab === "location-management" ? "Location Deactivated Successfully" : "Item Deleted Successfully",
+        message: activeTab === "location-management"
+          ? `Location "${selectedItem.name}" has been deactivated and is no longer available for new appointments.`
+          : `${activeTab.replace("-", " ").replace(/\b\w/g, l => l.toUpperCase())} "${selectedItem.name}" has been permanently deleted.`
+      })
 
       toast({ title: "Success", description: "Item deleted successfully" })
       setDeleteDialogOpen(false)
       await fetchAllData()
     } catch (error: any) {
-      console.error("Error deleting item:", error)
+      console.error("❌ [DEBUG] Caught error in delete operation:", error)
+      console.error("❌ [DEBUG] Error type:", typeof error)
+      console.error("❌ [DEBUG] Error constructor:", error?.constructor?.name)
+      console.error("❌ [DEBUG] Error keys:", Object.keys(error || {}))
+
+      // Try to safely stringify the error
+      let errorStringified = "Could not stringify error"
+      try {
+        errorStringified = JSON.stringify(error, null, 2)
+      } catch (stringifyError) {
+        console.error("❌ [DEBUG] Could not stringify error:", stringifyError)
+        errorStringified = String(error)
+      }
+      console.error("❌ [DEBUG] Error stringified:", errorStringified)
+
+      // Handle different types of errors with comprehensive fallbacks
+      let errorMessage = "Failed to delete item"
+
+      if (error instanceof Error) {
+        errorMessage = error.message || "Unknown error occurred"
+      } else if (error?.message) {
+        errorMessage = error.message
+      } else if (error?.details) {
+        errorMessage = error.details
+      } else if (error?.hint) {
+        errorMessage = error.hint
+      } else if (typeof error === 'string') {
+        errorMessage = error
+      } else if (error && typeof error === 'object') {
+        // Try to extract any meaningful information from the error object
+        const errorKeys = Object.keys(error)
+        if (errorKeys.length > 0) {
+          errorMessage = `Delete operation failed. Error details: ${errorKeys.map(key => `${key}: ${error[key]}`).join(', ')}`
+        } else {
+          errorMessage = "Delete operation failed with an unknown error (empty error object). This might be a network issue or authentication problem."
+        }
+      }
+
+      // Add specific guidance based on the active tab
+      if (activeTab === "location-management") {
+        errorMessage += " For locations, ensure no users are assigned and no treatments are configured before deleting."
+      } else if (activeTab === "treatments") {
+        errorMessage += " For treatments, ensure they are not configured for any locations before deleting."
+      }
+
+      console.error("❌ [DEBUG] Final error message:", errorMessage)
+
+      setAlert({
+        type: "error",
+        title: "Error Deleting Item",
+        message: errorMessage
+      })
+
       toast({
         title: "Error",
-        description: error.message || "Failed to delete item",
+        description: errorMessage,
         variant: "destructive",
       })
     } finally {
@@ -987,6 +1558,29 @@ export default function TreatmentsPage() {
                   />
                 </div>
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="icon">Icon (Emoji)</Label>
+                <Input
+                  id="icon"
+                  value={formData.icon || ""}
+                  onChange={(e) => setFormData({ ...formData, icon: e.target.value })}
+                  placeholder="🌟 (optional emoji icon)"
+                  maxLength={2}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="display_order">Display Order</Label>
+                <Input
+                  id="display_order"
+                  type="number"
+                  value={formData.display_order || ""}
+                  onChange={(e) => setFormData({ ...formData, display_order: parseInt(e.target.value) || 0 })}
+                  placeholder="1"
+                  min="1"
+                />
+              </div>
               <div className="flex items-center space-x-2 pt-8">
                 <Switch
                   id="is_active"
@@ -1038,10 +1632,27 @@ export default function TreatmentsPage() {
                 <Input
                   id="state"
                   value={formData.state || ""}
-                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                  placeholder="State"
+                  onChange={(e) => {
+                    const value = e.target.value
+                    // Auto-format common state names to codes
+                    const stateMapping: { [key: string]: string } = {
+                      "assam": "AS", "new york": "NY", "california": "CA", "texas": "TX"
+                    }
+
+                    const lowerValue = value.toLowerCase().trim()
+                    if (stateMapping[lowerValue]) {
+                      setFormData({ ...formData, state: stateMapping[lowerValue] })
+                    } else {
+                      setFormData({ ...formData, state: value.toUpperCase().slice(0, 2) })
+                    }
+                  }}
+                  placeholder="e.g., NY, CA, TX, or type 'Assam'"
+                  maxLength={10}
                   required
                 />
+                <p className="text-xs text-muted-foreground">
+                  Enter 2-letter state code (e.g., NY) or full name (e.g., New York) - will auto-convert
+                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="zip_code">ZIP Code *</Label>
@@ -1093,11 +1704,20 @@ export default function TreatmentsPage() {
 
   const renderTreatmentsTab = () => {
     const filteredTreatments = treatments.filter((treatment) => {
-      const matchesSearch =
+      // Enhanced search functionality
+      const matchesSearch = !searchTerm ||
         treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        treatment.description?.toLowerCase().includes(searchTerm.toLowerCase())
+        treatment.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        treatment.category?.name.toLowerCase().includes(searchTerm.toLowerCase())
+
+      // Category filtering
       const matchesCategory = selectedCategory === "all" || treatment.treatment_categories === selectedCategory
-      return matchesSearch && matchesCategory
+
+      // Location filtering - check if treatment is available at selected location
+      const matchesLocation = selectedLocation === "all" ||
+        treatment.location_treatments?.some(lt => lt.location_id === selectedLocation && lt.is_active)
+
+      return matchesSearch && matchesCategory && matchesLocation
     })
 
     return (
@@ -1125,6 +1745,19 @@ export default function TreatmentsPage() {
               ))}
             </SelectContent>
           </Select>
+          <Select value={selectedLocation} onValueChange={setSelectedLocation}>
+            <SelectTrigger className="w-full sm:w-[200px]">
+              <SelectValue placeholder="All Locations" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Locations</SelectItem>
+              {locations.map((location) => (
+                <SelectItem key={location.id} value={location.id}>
+                  {location.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <Card>
@@ -1136,6 +1769,7 @@ export default function TreatmentsPage() {
                   <TableHead>Category</TableHead>
                   <TableHead>Duration</TableHead>
                   <TableHead>Price</TableHead>
+                  <TableHead>Add-ons</TableHead>
                   <TableHead>Consent</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="w-[70px]"></TableHead>
@@ -1144,7 +1778,7 @@ export default function TreatmentsPage() {
               <TableBody>
                 {filteredTreatments.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8">
+                    <TableCell colSpan={8} className="text-center py-8">
                       <div className="text-muted-foreground">No treatments found</div>
                     </TableCell>
                   </TableRow>
@@ -1176,6 +1810,15 @@ export default function TreatmentsPage() {
                       </TableCell>
                       <TableCell>{formatDuration(treatment.duration)}</TableCell>
                       <TableCell>{formatPrice(treatment.base_price)}</TableCell>
+                      <TableCell>
+                        {treatment.addons && treatment.addons.length > 0 ? (
+                          <Badge variant="outline" className="text-xs">
+                            {treatment.addons.length} add-on{treatment.addons.length !== 1 ? 's' : ''}
+                          </Badge>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">None</span>
+                        )}
+                      </TableCell>
                       <TableCell>
                         {treatment.consent_required ? (
                           <Badge variant="destructive" className="text-xs">
@@ -1234,22 +1877,46 @@ export default function TreatmentsPage() {
   }
 
   const renderAddonsTab = () => {
-    const filteredAddons = addons.filter(
-      (addon) =>
+    const filteredAddons = addons.filter((addon) => {
+      const matchesSearch = !searchTerm ||
         addon.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        addon.description?.toLowerCase().includes(searchTerm.toLowerCase()),
-    )
+        addon.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        addon.treatment?.name.toLowerCase().includes(searchTerm.toLowerCase())
+
+      // Treatment filtering
+      const matchesTreatment = selectedTreatment === "all" ||
+        (selectedTreatment === "unassigned" && !addon.treatment_id) ||
+        addon.treatment_id === selectedTreatment
+
+      return matchesSearch && matchesTreatment
+    })
 
     return (
       <div className="space-y-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-          <Input
-            placeholder="Search add-ons..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+            <Input
+              placeholder="Search add-ons..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10"
+            />
+          </div>
+          <Select value={selectedTreatment} onValueChange={setSelectedTreatment}>
+            <SelectTrigger className="w-full sm:w-[200px]">
+              <SelectValue placeholder="All Treatments" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Treatments</SelectItem>
+              <SelectItem value="unassigned">Unassigned</SelectItem>
+              {treatments.map((treatment) => (
+                <SelectItem key={treatment.id} value={treatment.id}>
+                  {treatment.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <Card>
@@ -1482,6 +2149,8 @@ export default function TreatmentsPage() {
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Color</TableHead>
+                  <TableHead>Icon</TableHead>
+                  <TableHead>Order</TableHead>
                   <TableHead>Description</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="w-[70px]"></TableHead>
@@ -1490,7 +2159,7 @@ export default function TreatmentsPage() {
               <TableBody>
                 {filteredCategories.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8">
+                    <TableCell colSpan={7} className="text-center py-8">
                       <div className="text-muted-foreground">No categories found</div>
                     </TableCell>
                   </TableRow>
@@ -1502,12 +2171,34 @@ export default function TreatmentsPage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <div className="h-4 w-4 rounded-full" style={{ backgroundColor: category.color }} />
-                          <span className="text-sm text-muted-foreground">{category.color}</span>
+                          <div
+                            className="h-4 w-4 rounded-full border"
+                            style={{ backgroundColor: category.color || '#gray' }}
+                          />
+                          <span className="text-sm text-muted-foreground">
+                            {category.color || 'No color'}
+                          </span>
                         </div>
                       </TableCell>
                       <TableCell>
-                        <div className="text-sm text-muted-foreground line-clamp-1">{category.description || "—"}</div>
+                        {category.icon ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-lg">{category.icon}</span>
+                            <span className="text-sm text-muted-foreground">{category.icon}</span>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-muted-foreground">No icon</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className="text-xs">
+                          {category.display_order || 'No order'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="text-sm text-muted-foreground line-clamp-1">
+                          {category.description || "—"}
+                        </div>
                       </TableCell>
                       <TableCell>
                         <Badge variant={category.is_active ? "default" : "secondary"}>
@@ -1981,6 +2672,7 @@ export default function TreatmentsPage() {
                 setEditDialogOpen(false)
                 setFormData({})
                 setSelectedItem(null)
+                setAlert(null) // Clear alerts when dialog closes
               }
             }}
           >
@@ -1994,6 +2686,19 @@ export default function TreatmentsPage() {
                   {selectedItem ? "Update the" : "Add a new"} {activeTab.replace("-", " ")} to your system.
                 </DialogDescription>
               </DialogHeader>
+
+              {/* Alert Component for Success/Error Messages */}
+              {alert && (
+                <Alert variant={alert.type === "error" ? "destructive" : "default"} className="mb-4">
+                  {alert.type === "error" && <AlertCircle className="h-4 w-4" />}
+                  {alert.type === "success" && <CheckCircle2 className="h-4 w-4" />}
+                  {alert.type === "warning" && <AlertTriangle className="h-4 w-4" />}
+                  {alert.type === "info" && <Info className="h-4 w-4" />}
+                  <AlertTitle>{alert.title}</AlertTitle>
+                  <AlertDescription>{alert.message}</AlertDescription>
+                </Alert>
+              )}
+
               <form onSubmit={handleSubmit} className="space-y-6">
                 {renderFormFields()}
                 <div className="flex justify-end space-x-2">
@@ -2096,15 +2801,35 @@ export default function TreatmentsPage() {
 
         {/* Delete Confirmation Dialog - Only show for non-package tabs */}
         {activeTab !== "packages" && (
-          <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+          <AlertDialog
+            open={deleteDialogOpen}
+            onOpenChange={(open) => {
+              setDeleteDialogOpen(open)
+              if (!open) {
+                setAlert(null) // Clear alerts when dialog closes
+              }
+            }}
+          >
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>Are you sure?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This action cannot be undone. This will permanently delete the {activeTab.replace("-", " ")} "
-                  {selectedItem?.name}".
+                  {activeTab === "location-management"
+                    ? `This will deactivate the location "${selectedItem?.name}". It will no longer be available for new appointments but historical data will be preserved.`
+                    : `This action cannot be undone. This will permanently delete the ${activeTab.replace("-", " ")} "${selectedItem?.name}".`
+                  }
                 </AlertDialogDescription>
               </AlertDialogHeader>
+
+              {/* Alert Component for Delete Errors */}
+              {alert && alert.type === "error" && (
+                <Alert variant="destructive" className="mb-4">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle>{alert.title}</AlertTitle>
+                  <AlertDescription>{alert.message}</AlertDescription>
+                </Alert>
+              )}
+
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction

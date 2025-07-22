@@ -59,6 +59,7 @@ export function ProductCreationForm({ onSubmit, isSubmitting = false }: ProductC
   const [categories, setCategories] = useState<ProductCategory[]>([])
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [isLoadingData, setIsLoadingData] = useState(true)
+  const [successMessage, setSuccessMessage] = useState<string>("")
 
   useEffect(() => {
     const fetchData = async () => {
@@ -88,7 +89,7 @@ export function ProductCreationForm({ onSubmit, isSubmitting = false }: ProductC
           setCategories(categoriesData.data)
         }
       } catch (error) {
-        console.error("Error fetching data:", error)
+        console.log("📡 Error fetching data:", error)
         setErrors({ general: "Failed to load form data. Please refresh the page." })
       } finally {
         setIsLoadingData(false)
@@ -225,9 +226,29 @@ export function ProductCreationForm({ onSubmit, isSubmitting = false }: ProductC
         })),
       )
       setErrors({})
+      setSuccessMessage("")
     } catch (error) {
-      console.error("Error creating product:", error)
-      setErrors({ general: "Failed to create product. Please try again." })
+      console.log("📡 Error creating product:", error)
+
+      // Handle specific error messages from the API
+      if (error instanceof Error) {
+        if (error.message.includes("duplicate") || error.message.includes("already exists")) {
+          setErrors({
+            sku: "This SKU already exists. Please use a different SKU.",
+            general: "Please fix the errors above and try again."
+          })
+        } else if (error.message.includes("permission") || error.message.includes("access")) {
+          setErrors({
+            general: "You don't have permission to create products. Please contact your administrator."
+          })
+        } else {
+          setErrors({
+            general: error.message || "Failed to create product. Please try again."
+          })
+        }
+      } else {
+        setErrors({ general: "An unexpected error occurred. Please try again." })
+      }
     }
   }
 
@@ -246,6 +267,13 @@ export function ProductCreationForm({ onSubmit, isSubmitting = false }: ProductC
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
+      {successMessage && (
+        <Alert variant="default" className="border-green-200 bg-green-50 text-green-800">
+          <AlertCircle className="h-4 w-4 text-green-600" />
+          <AlertDescription>{successMessage}</AlertDescription>
+        </Alert>
+      )}
+
       {errors.general && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
@@ -276,7 +304,17 @@ export function ProductCreationForm({ onSubmit, isSubmitting = false }: ProductC
               <Input
                 id="sku"
                 value={formData.sku}
-                onChange={(e) => setFormData((prev) => ({ ...prev, sku: e.target.value.toUpperCase() }))}
+                onChange={(e) => {
+                  setFormData((prev) => ({ ...prev, sku: e.target.value.toUpperCase() }))
+                  // Clear SKU error when user starts typing
+                  if (errors.sku) {
+                    setErrors((prev) => ({ ...prev, sku: "" }))
+                  }
+                  // Clear general error if it was related to SKU
+                  if (errors.general && errors.general.includes("fix the errors above")) {
+                    setErrors((prev) => ({ ...prev, general: "" }))
+                  }
+                }}
                 placeholder="e.g., VCS-001"
                 className={errors.sku ? "border-red-500" : ""}
                 maxLength={100}

@@ -31,12 +31,19 @@ import {
   Loader2,
 } from "lucide-react"
 import { toast } from "sonner"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { useToast } from "@/components/ui/use-toast"
+import { createClient } from "@/lib/supabase"
 import {
   type PackageType,
+  type CreatePackageData,
+  type UpdatePackageData,
   getPackages,
-  getPackageStats,
   inspectDatabase,
   createSamplePackage,
+  createPackage,
+  updatePackage,
+  deletePackage,
   calculatePackageValue,
 } from "@/lib/comprehensive-packages"
 import PackageActionDialogs from "@/components/package-action-dialogs"
@@ -48,6 +55,9 @@ export default function ComprehensivePackageManagement() {
   const [statusFilter, setStatusFilter] = useState("all")
   const [locationFilter, setLocationFilter] = useState("all")
   const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [hasData, setHasData] = useState(false)
+  const { toast: uiToast } = useToast()
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [selectedPackage, setSelectedPackage] = useState<PackageType | null>(null)
 
@@ -81,25 +91,126 @@ export default function ComprehensivePackageManagement() {
 
   useEffect(() => {
     fetchPackages()
+
+    // Set up real-time subscriptions for live updates
+    const supabase = createClient()
+
+    const subscription = supabase
+      .channel('packages-changes')
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'packages' },
+        (payload) => {
+          console.log('🔄 Real-time package change:', payload)
+          // Refresh packages data when changes occur
+          fetchPackages()
+        }
+      )
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'package_treatments' },
+        (payload) => {
+          console.log('🔄 Real-time package treatment change:', payload)
+          // Refresh packages data when package treatments change
+          fetchPackages()
+        }
+      )
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'package_locations' },
+        (payload) => {
+          console.log('🔄 Real-time package location change:', payload)
+          // Refresh packages data when package locations change
+          fetchPackages()
+        }
+      )
+      .subscribe()
+
+    // Cleanup subscription on unmount
+    return () => {
+      supabase.removeChannel(subscription)
+    }
   }, [])
 
   useEffect(() => {
     filterPackages()
   }, [packages, searchTerm, statusFilter, locationFilter])
 
+  // Listen for external package creation requests (from main "Add Package" button)
+  useEffect(() => {
+    const handleOpenCreateDialog = () => {
+      setShowCreateDialog(true)
+    }
+
+    window.addEventListener('openPackageCreateDialog', handleOpenCreateDialog)
+
+    return () => {
+      window.removeEventListener('openPackageCreateDialog', handleOpenCreateDialog)
+    }
+  }, [])
+
   const fetchPackages = async () => {
     try {
       setIsLoading(true)
+      setError(null)
       console.log("Fetching packages...")
 
-      const [packagesData, statsData] = await Promise.all([getPackages(), getPackageStats()])
+      const packagesResponse = await getPackages()
 
-      console.log("Packages fetched:", packagesData.length)
+      console.log("Raw packages response:", packagesResponse)
+
+      if (packagesResponse.error) {
+        const errorMessage = packagesResponse.error?.message || "Failed to load packages from database"
+        console.error("Error fetching packages:", packagesResponse.error)
+        setError(errorMessage)
+        uiToast({
+          variant: "destructive",
+          title: "Error Loading Packages",
+          description: errorMessage,
+        })
+        return
+      }
+
+      const packagesData = packagesResponse.data || []
+      console.log("Packages fetched successfully:", packagesData.length)
+
+      // Calculate stats directly from the packages data
+      const totalPackages = packagesData.length
+      const activePackages = packagesData.filter(pkg => pkg?.is_active === true).length
+      const inactivePackages = totalPackages - activePackages
+      const totalValue = packagesData.reduce((sum, pkg) => {
+        const price = typeof pkg?.total_price === 'number' ? pkg.total_price : 0
+        return sum + price
+      }, 0)
+      const averagePrice = totalPackages > 0 ? totalValue / totalPackages : 0
+
+      const transformedStats = {
+        total: totalPackages || 0,
+        active: activePackages || 0,
+        inactive: inactivePackages || 0,
+        averagePrice: isNaN(averagePrice) ? 0 : averagePrice,
+        totalValue: isNaN(totalValue) ? 0 : totalValue,
+      }
+
+      console.log("Stats calculated from packages data:", transformedStats)
+
       setPackages(packagesData)
-      setStats(statsData)
+      setStats(transformedStats)
+      setHasData(packagesData.length > 0)
+      setError(null)
+
+      if (packagesData.length === 0) {
+        uiToast({
+          title: "No Packages Found",
+          description: "No packages are currently configured in the system.",
+        })
+      }
     } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "An unexpected error occurred"
       console.error("Error fetching packages:", error)
-      toast.error("Failed to load packages")
+      setError(errorMessage)
+      uiToast({
+        variant: "destructive",
+        title: "Unexpected Error",
+        description: errorMessage,
+      })
     } finally {
       setIsLoading(false)
     }
@@ -110,6 +221,147 @@ export default function ComprehensivePackageManagement() {
     await fetchPackages()
     setIsRefreshing(false)
     toast.success("Data refreshed successfully")
+  }
+
+  // Handle package creation with optimistic updates
+  const handleCreatePackage = async (packageData: CreatePackageData) => {
+    try {
+      console.log("🔄 Creating package:", packageData)
+
+      // Optimistic update - add temporary package to the list
+      const tempId = `temp-${Date.now()}`
+      const optimisticPackage: PackageType = {
+        id: tempId,
+        name: packageData.name,
+        description: packageData.description || null,
+        total_price: packageData.total_price,
+        expires_months: packageData.expires_months,
+        is_active: packageData.is_active !== false,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        package_treatments: [],
+        package_locations: [],
+      }
+
+      setPackages(prev => [optimisticPackage, ...prev])
+
+      // Create package in database
+      const { data, error } = await createPackage(packageData)
+
+      if (error) {
+        // Revert optimistic update on error
+        setPackages(prev => prev.filter(p => p.id !== tempId))
+        throw error
+      }
+
+      // Replace optimistic package with real data
+      if (data) {
+        setPackages(prev => prev.map(p => p.id === tempId ? data : p))
+        uiToast({
+          title: "Success",
+          description: "Package created successfully",
+        })
+      }
+
+      return { success: true, data }
+    } catch (error) {
+      const errorMessage = error?.message || "Failed to create package"
+      console.error("❌ Error creating package:", error)
+      uiToast({
+        variant: "destructive",
+        title: "Error Creating Package",
+        description: errorMessage,
+      })
+      return { success: false, error: errorMessage }
+    }
+  }
+
+  // Handle package update with optimistic updates
+  const handleUpdatePackage = async (id: string, updates: UpdatePackageData) => {
+    try {
+      console.log("🔄 Updating package:", id, updates)
+
+      // Find the original package for potential rollback
+      const originalPackage = packages.find(p => p.id === id)
+      if (!originalPackage) {
+        throw new Error("Package not found")
+      }
+
+      // Optimistic update
+      const optimisticPackage = { ...originalPackage, ...updates }
+      setPackages(prev => prev.map(p => p.id === id ? optimisticPackage : p))
+
+      // Update package in database
+      const { data, error } = await updatePackage(id, updates)
+
+      if (error) {
+        // Revert optimistic update on error
+        setPackages(prev => prev.map(p => p.id === id ? originalPackage : p))
+        throw error
+      }
+
+      // Update with real data from database
+      if (data) {
+        setPackages(prev => prev.map(p => p.id === id ? data : p))
+        uiToast({
+          title: "Success",
+          description: "Package updated successfully",
+        })
+      }
+
+      return { success: true, data }
+    } catch (error) {
+      const errorMessage = error?.message || "Failed to update package"
+      console.error("❌ Error updating package:", error)
+      uiToast({
+        variant: "destructive",
+        title: "Error Updating Package",
+        description: errorMessage,
+      })
+      return { success: false, error: errorMessage }
+    }
+  }
+
+  // Handle package deletion with optimistic updates
+  const handleDeletePackage = async (id: string) => {
+    try {
+      console.log("🔄 Deleting package:", id)
+
+      // Find the original package for potential rollback
+      const originalPackage = packages.find(p => p.id === id)
+      if (!originalPackage) {
+        throw new Error("Package not found")
+      }
+
+      // Optimistic update - remove from list
+      setPackages(prev => prev.filter(p => p.id !== id))
+
+      // Delete package in database (hard delete)
+      const { data, error } = await deletePackage(id)
+
+      if (error) {
+        // Revert optimistic update on error - add package back
+        setPackages(prev => [originalPackage, ...prev])
+        throw error
+      }
+
+      // Package successfully deleted
+      uiToast({
+        title: "Package Deleted",
+        description: "Package has been permanently removed from the system",
+      })
+
+      return { success: true, data }
+    } catch (error) {
+      const errorMessage = error?.message || "Failed to delete package"
+      console.error("❌ Error deleting package:", error)
+      uiToast({
+        variant: "destructive",
+        title: "Error Deleting Package",
+        description: errorMessage,
+      })
+      return { success: false, error: errorMessage }
+    }
   }
 
   const filterPackages = () => {
@@ -170,10 +422,12 @@ export default function ComprehensivePackageManagement() {
   }
 
   const formatPrice = (price: number) => {
+    // Handle NaN, null, undefined, or invalid numbers
+    const validPrice = typeof price === 'number' && !isNaN(price) ? price : 0
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: "USD",
-    }).format(price)
+    }).format(validPrice)
   }
 
   const formatDate = (dateString: string) => {
@@ -231,7 +485,7 @@ export default function ComprehensivePackageManagement() {
   // Get unique locations for filter
   const availableLocations = Array.from(
     new Set(
-      packages.flatMap(
+      (packages || []).flatMap(
         (pkg) =>
           pkg.locations
             ?.filter((loc) => loc.is_active)
@@ -254,6 +508,41 @@ export default function ComprehensivePackageManagement() {
     )
   }
 
+  // Error state display
+  if (error && !hasData) {
+    return (
+      <div className="space-y-6">
+        <div className="flex justify-between items-center">
+          <div>
+            <h2 className="text-2xl font-bold">Package Management</h2>
+            <p className="text-muted-foreground">Create and manage treatment and product packages</p>
+          </div>
+          <Button variant="outline" onClick={fetchPackages} disabled={isLoading}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
+            Retry
+          </Button>
+        </div>
+
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Error Loading Packages</AlertTitle>
+          <AlertDescription>
+            {error}
+            <br />
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={fetchPackages}
+            >
+              Try Again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
@@ -272,6 +561,25 @@ export default function ComprehensivePackageManagement() {
           </Button>
         </div>
       </div>
+
+      {/* Warning alert for partial errors */}
+      {error && hasData && (
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Warning</AlertTitle>
+          <AlertDescription>
+            Some data may not be up to date: {error}
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-2"
+              onClick={fetchPackages}
+            >
+              Refresh Data
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       <Tabs defaultValue="packages" className="w-full">
         <TabsList className="grid w-full grid-cols-2">
@@ -401,7 +709,7 @@ export default function ComprehensivePackageManagement() {
                       <TableRow>
                         <TableCell colSpan={7} className="text-center py-8">
                           <div className="text-muted-foreground">
-                            {packages.length === 0 ? (
+                            {(packages || []).length === 0 ? (
                               <div>
                                 <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
                                 <p className="text-lg font-medium">No packages found</p>
@@ -667,11 +975,11 @@ export default function ComprehensivePackageManagement() {
               </div>
 
               {/* Raw Package Data */}
-              {packages.length > 0 && (
+              {(packages || []).length > 0 && (
                 <div>
                   <h3 className="text-lg font-semibold mb-4">Raw Package Data (First 3)</h3>
                   <div className="bg-muted p-4 rounded-lg overflow-auto">
-                    <pre className="text-xs">{JSON.stringify(packages.slice(0, 3), null, 2)}</pre>
+                    <pre className="text-xs">{JSON.stringify((packages || []).slice(0, 3), null, 2)}</pre>
                   </div>
                 </div>
               )}
@@ -691,6 +999,9 @@ export default function ComprehensivePackageManagement() {
         onDeleteDialogChange={setShowDeleteDialog}
         showLocationDialog={showLocationDialog}
         onLocationDialogChange={setShowLocationDialog}
+        onCreatePackage={handleCreatePackage}
+        onUpdatePackage={handleUpdatePackage}
+        onDeletePackage={handleDeletePackage}
         onSuccess={fetchPackages}
       />
     </div>

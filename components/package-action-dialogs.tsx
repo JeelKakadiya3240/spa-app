@@ -92,6 +92,11 @@ interface PackageActionDialogsProps {
   showLocationDialog: boolean
   onLocationDialogChange: (open: boolean) => void
 
+  // CRUD Handlers
+  onCreatePackage?: (data: CreatePackageData) => Promise<{ success: boolean; data?: any; error?: string }>
+  onUpdatePackage?: (id: string, data: UpdatePackageData) => Promise<{ success: boolean; data?: any; error?: string }>
+  onDeletePackage?: (id: string) => Promise<{ success: boolean; data?: any; error?: string }>
+
   // Callbacks
   onSuccess?: () => void
 }
@@ -106,6 +111,9 @@ export default function PackageActionDialogs({
   onDeleteDialogChange,
   showLocationDialog,
   onLocationDialogChange,
+  onCreatePackage,
+  onUpdatePackage,
+  onDeletePackage,
   onSuccess,
 }: PackageActionDialogsProps) {
   const [treatments, setTreatments] = useState<Treatment[]>([])
@@ -383,22 +391,26 @@ export default function PackageActionDialogs({
         description: createPackageData.description.trim() || undefined,
         total_price: Number.parseFloat(createCustomPrice),
         expires_months: createPackageData.expires_months,
-        treatments: createPackageItems
-          .filter((item) => item.type === "treatment")
-          .map((item) => ({
-            treatment_id: item.id,
-            quantity: item.quantity,
-          })),
-        products: createPackageItems
-          .filter((item) => item.type === "product")
-          .map((item) => ({
-            product_id: item.id,
-            quantity: item.quantity,
-          })),
-        location_ids: createSelectedLocations,
+        is_active: true,
       }
 
-      await createPackage(packageData)
+      // Use the provided handler or fallback to direct API call
+      let result
+      if (onCreatePackage) {
+        result = await onCreatePackage(packageData)
+      } else {
+        const apiResult = await createPackage(packageData)
+        result = {
+          success: !apiResult.error,
+          data: apiResult.data,
+          error: apiResult.error?.message
+        }
+      }
+
+      if (!result.success) {
+        throw new Error(result.error || "Failed to create package")
+      }
+
       toast.success("Package created successfully!")
 
       // Reset form
@@ -410,7 +422,7 @@ export default function PackageActionDialogs({
       onSuccess?.()
     } catch (error) {
       console.error("Error creating package:", error)
-      toast.error("Failed to create package. Please try again.")
+      toast.error(error instanceof Error ? error.message : "Failed to create package")
     } finally {
       setLoading(false)
     }
@@ -438,14 +450,29 @@ export default function PackageActionDialogs({
         is_active: editPackageData.is_active,
       }
 
-      await updatePackage(selectedPackage.id, updates)
-      toast.success("Package updated successfully!")
+      // Use the provided handler or fallback to direct API call
+      let result
+      if (onUpdatePackage) {
+        result = await onUpdatePackage(selectedPackage.id, updates)
+      } else {
+        const apiResult = await updatePackage(selectedPackage.id, updates)
+        result = {
+          success: !apiResult.error,
+          data: apiResult.data,
+          error: apiResult.error?.message
+        }
+      }
 
+      if (!result.success) {
+        throw new Error(result.error || "Failed to update package")
+      }
+
+      toast.success("Package updated successfully!")
       onEditDialogChange(false)
       onSuccess?.()
     } catch (error) {
       console.error("Error updating package:", error)
-      toast.error("Failed to update package. Please try again.")
+      toast.error(error instanceof Error ? error.message : "Failed to update package")
     } finally {
       setLoading(false)
     }
@@ -457,14 +484,29 @@ export default function PackageActionDialogs({
     setLoading(true)
 
     try {
-      await deletePackage(selectedPackage.id)
-      toast.success("Package deleted successfully!")
+      // Use the provided handler or fallback to direct API call
+      let result
+      if (onDeletePackage) {
+        result = await onDeletePackage(selectedPackage.id)
+      } else {
+        const apiResult = await deletePackage(selectedPackage.id)
+        result = {
+          success: !apiResult.error,
+          data: apiResult.data,
+          error: apiResult.error?.message
+        }
+      }
 
+      if (!result.success) {
+        throw new Error(result.error || "Failed to delete package")
+      }
+
+      toast.success("Package permanently deleted!")
       onDeleteDialogChange(false)
       onSuccess?.()
     } catch (error) {
       console.error("Error deleting package:", error)
-      toast.error("Failed to delete package. Please try again.")
+      toast.error(error instanceof Error ? error.message : "Failed to delete package")
     } finally {
       setLoading(false)
     }

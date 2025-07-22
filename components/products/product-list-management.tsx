@@ -41,7 +41,7 @@ import {
   DollarSign,
   Loader2,
   RefreshCw,
-} from "luc ide-react"
+} from "lucide-react"
 
 interface Product {
   id: string
@@ -64,8 +64,12 @@ interface Product {
     location_id: string
     current_stock: number
     reorder_level: number
-    location_price: number
-    locations: {
+    unit_cost?: number
+    location_price?: number
+    quantity_available: number
+    quantity_reserved: number
+    last_restocked?: string
+    locations?: {
       id: string
       name: string
       slug: string
@@ -83,9 +87,10 @@ interface ProductListManagementProps {
   onEdit?: (product: Product) => void
   onView?: (product: Product) => void
   onCreateNew?: () => void
+  refreshTrigger?: number
 }
 
-export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductListManagementProps) {
+export function ProductListManagement({ onEdit, onView, onCreateNew, refreshTrigger }: ProductListManagementProps) {
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<ProductCategory[]>([])
   const [loading, setLoading] = useState(true)
@@ -129,8 +134,27 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
       if (priceRange.min) params.append("price_min", priceRange.min)
       if (priceRange.max) params.append("price_max", priceRange.max)
 
+      console.log("🔍 Fetching products with filters:", {
+        searchTerm,
+        selectedCategory,
+        selectedBrand,
+        statusFilter,
+        stockFilter,
+        priceRange,
+        currentPage,
+        itemsPerPage
+      })
+
       const response = await fetch(`/api/products?${params}`)
       const data = await response.json()
+
+      console.log("📊 Products API Response:", {
+        status: response.status,
+        success: data.success,
+        total: data.data?.total,
+        productsCount: data.data?.products?.length,
+        products: data.data?.products?.map(p => ({ id: p.id, name: p.name, sku: p.sku }))
+      })
 
       if (!response.ok) {
         throw new Error(data.error || "Failed to fetch products")
@@ -161,11 +185,17 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
       const response = await fetch("/api/products/categories")
       const data = await response.json()
 
-      if (data.success) {
+      console.log("Categories API response:", data)
+
+      if (data.success && Array.isArray(data.data)) {
         setCategories(data.data)
+      } else {
+        console.warn("Categories data is not an array:", data.data)
+        setCategories([])
       }
     } catch (error) {
       console.error("Error fetching categories:", error)
+      setCategories([])
     }
   }
 
@@ -177,6 +207,13 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
     fetchProducts()
   }, [currentPage, searchTerm, selectedCategory, selectedBrand, statusFilter, stockFilter, priceRange])
 
+  // Refresh when refreshTrigger changes
+  useEffect(() => {
+    if (refreshTrigger) {
+      fetchProducts()
+    }
+  }, [refreshTrigger])
+
   const handleSelectProduct = (productId: string, checked: boolean) => {
     if (checked) {
       setSelectedProducts((prev) => [...prev, productId])
@@ -187,7 +224,7 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedProducts(products.map((p) => p.id))
+      setSelectedProducts((products || []).map((p) => p.id))
     } else {
       setSelectedProducts([])
     }
@@ -206,15 +243,15 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
       }
 
       toast({
-        title: "Success",
-        description: `Product "${product.name}" has been deleted.`,
+        title: "Product Deleted",
+        description: `Product "${product.name}" has been permanently deleted from the system.`,
       })
 
       fetchProducts()
       setDeleteDialogOpen(false)
       setProductToDelete(null)
     } catch (error) {
-      console.error("Error deleting product:", error)
+      console.log("📡 Error deleting product:", error)
       toast({
         title: "Error",
         description: error instanceof Error ? error.message : "Failed to delete product",
@@ -243,15 +280,15 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
       }
 
       toast({
-        title: "Success",
-        description: `${selectedProducts.length} product(s) have been deleted.`,
+        title: "Products Deleted",
+        description: `${(selectedProducts || []).length} product(s) have been permanently deleted from the system.`,
       })
 
       fetchProducts()
       setSelectedProducts([])
       setBulkDeleteDialogOpen(false)
     } catch (error) {
-      console.error("Error bulk deleting products:", error)
+      console.log("📡 Error bulk deleting products:", error)
       toast({
         title: "Error",
         description: error instanceof Error ? error.message : "Failed to delete products",
@@ -281,13 +318,13 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
 
       toast({
         title: "Success",
-        description: `${selectedProducts.length} product(s) have been ${isActive ? "activated" : "deactivated"}.`,
+        description: `${(selectedProducts || []).length} product(s) have been ${isActive ? "activated" : "deactivated"}.`,
       })
 
       fetchProducts()
       setSelectedProducts([])
     } catch (error) {
-      console.error("Error updating products:", error)
+      console.log("📡 Error updating products:", error)
       toast({
         title: "Error",
         description: error instanceof Error ? error.message : "Failed to update products",
@@ -308,7 +345,7 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
 
   const getStockStatus = (product: Product) => {
     const totalStock = product.product_inventory?.reduce((sum, inv) => sum + inv.current_stock, 0) || 0
-    const lowStockCount = product.product_inventory?.filter((inv) => inv.current_stock <= inv.reorder_level).length || 0
+    const lowStockCount = (product.product_inventory || []).filter((inv) => inv.current_stock <= inv.reorder_level).length || 0
 
     if (totalStock === 0) {
       return { status: "out_of_stock", label: "Out of Stock", color: "destructive" as const }
@@ -326,9 +363,9 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
     }).format(price)
   }
 
-  const uniqueBrands = Array.from(new Set(products.map((p) => p.brand).filter(Boolean)))
+  const uniqueBrands = Array.from(new Set((products || []).map((p) => p.brand).filter(Boolean)))
 
-  if (loading && products.length === 0) {
+  if (loading && (products || []).length === 0) {
     return (
       <div className="flex items-center justify-center p-8">
         <div className="text-center">
@@ -360,6 +397,20 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
           <Button variant="outline" onClick={fetchProducts} disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Refresh
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setSearchTerm("")
+              setSelectedCategory("")
+              setSelectedBrand("")
+              setStatusFilter("all")
+              setStockFilter("all")
+              setPriceRange({ min: "", max: "" })
+              setCurrentPage(1)
+            }}
+          >
+            Clear Filters
           </Button>
           {onCreateNew && (
             <Button onClick={onCreateNew}>
@@ -400,14 +451,14 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All categories</SelectItem>
-                  {categories.map((category) => (
+                  {Array.isArray(categories) ? categories.map((category) => (
                     <SelectItem key={category.id} value={category.id}>
                       <div className="flex items-center space-x-2">
                         <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
                         <span>{category.name}</span>
                       </div>
                     </SelectItem>
-                  ))}
+                  )) : []}
                 </SelectContent>
               </Select>
             </div>
@@ -419,7 +470,7 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All brands</SelectItem>
-                  {uniqueBrands.map((brand) => (
+                  {(uniqueBrands || []).map((brand) => (
                     <SelectItem key={brand} value={brand!}>
                       {brand}
                     </SelectItem>
@@ -486,12 +537,12 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
       </Card>
 
       {/* Bulk Actions */}
-      {selectedProducts.length > 0 && (
+      {(selectedProducts || []).length > 0 && (
         <Card>
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <p className="text-sm text-muted-foreground">
-                {selectedProducts.length} product{selectedProducts.length !== 1 ? "s" : ""} selected
+                {(selectedProducts || []).length} product{(selectedProducts || []).length !== 1 ? "s" : ""} selected
               </p>
               <div className="flex space-x-2">
                 <Button variant="outline" size="sm" onClick={() => handleBulkStatusChange(true)}>
@@ -520,7 +571,7 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
               <TableRow>
                 <TableHead className="w-12">
                   <Checkbox
-                    checked={selectedProducts.length === products.length && products.length > 0}
+                    checked={selectedProducts.length === (products || []).length && (products || []).length > 0}
                     onCheckedChange={handleSelectAll}
                   />
                 </TableHead>
@@ -534,7 +585,7 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
               </TableRow>
             </TableHeader>
             <TableBody>
-              {products.map((product) => {
+              {(products || []).map((product) => {
                 const stockStatus = getStockStatus(product)
                 const totalStock = product.product_inventory?.reduce((sum, inv) => sum + inv.current_stock, 0) || 0
 
@@ -625,7 +676,7 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
             </TableBody>
           </Table>
 
-          {products.length === 0 && !loading && (
+          {(products || []).length === 0 && !loading && (
             <div className="text-center py-8">
               <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
               <h3 className="text-lg font-medium mb-2">No products found</h3>
@@ -692,9 +743,9 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Product</AlertDialogTitle>
+            <AlertDialogTitle>Delete Product Permanently</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete "{productToDelete?.name}"? This action cannot be undone.
+              Are you sure you want to permanently delete "{productToDelete?.name}"? This action cannot be undone and will permanently remove the product and all its data from the system.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -715,8 +766,8 @@ export function ProductListManagement({ onEdit, onView, onCreateNew }: ProductLi
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Products</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete {selectedProducts.length} product
-              {selectedProducts.length !== 1 ? "s" : ""}? This action cannot be undone.
+              Are you sure you want to delete {(selectedProducts || []).length} product
+              {(selectedProducts || []).length !== 1 ? "s" : ""}? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

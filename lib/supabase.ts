@@ -25,6 +25,22 @@ export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey, {
     storageKey: "jso-spa-auth",
     flowType: "pkce",
   },
+  global: {
+    fetch: (url, options = {}) => {
+      return fetch(url, {
+        ...options,
+        // Add timeout and retry logic
+        signal: AbortSignal.timeout(30000), // 30 second timeout
+      }).catch((error) => {
+        console.error("Supabase fetch error:", error)
+        // If it's a network error, try to handle gracefully
+        if (error.name === 'AbortError' || error.message.includes('Failed to fetch')) {
+          console.warn("Network error detected, will retry on next request")
+        }
+        throw error
+      })
+    },
+  },
 })
 
 // Export createClient function for client-side usage (uses anon key)
@@ -37,6 +53,22 @@ export function createClient() {
       storage: typeof window !== "undefined" ? window.localStorage : undefined,
       storageKey: "jso-spa-auth",
       flowType: "pkce",
+    },
+    global: {
+      fetch: (url, options = {}) => {
+        return fetch(url, {
+          ...options,
+          // Add timeout and retry logic
+          signal: AbortSignal.timeout(30000), // 30 second timeout
+        }).catch((error) => {
+          console.error("Supabase fetch error:", error)
+          // If it's a network error, try to handle gracefully
+          if (error.name === 'AbortError' || error.message.includes('Failed to fetch')) {
+            console.warn("Network error detected, will retry on next request")
+          }
+          throw error
+        })
+      },
     },
   })
 }
@@ -69,6 +101,17 @@ if (typeof window !== "undefined") {
     if (isSettingCookies) return
 
     console.log("Auth state change:", event, session?.user?.id)
+
+    // Handle auth errors gracefully
+    if (event === "TOKEN_REFRESHED" && !session) {
+      console.warn("Token refresh failed, clearing auth state")
+      try {
+        await supabase.auth.signOut()
+      } catch (error) {
+        console.error("Error during signout after failed refresh:", error)
+      }
+      return
+    }
 
     if (event === "SIGNED_IN" && session?.user) {
       isSettingCookies = true
@@ -105,6 +148,53 @@ if (typeof window !== "undefined") {
       }
     }
   })
+}
+
+// Utility function to handle auth errors gracefully
+export async function handleAuthError(error: any) {
+  console.error("Authentication error:", error)
+
+  // If it's a network error or token refresh failure, clear auth state
+  if (
+    error?.message?.includes('Failed to fetch') ||
+    error?.message?.includes('refresh') ||
+    error?.name === 'AbortError'
+  ) {
+    console.warn("Clearing auth state due to network/refresh error")
+    try {
+      // Clear local storage auth data
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem("jso-spa-auth")
+        // Clear auth cookies
+        document.cookie = "jso-auth=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax"
+        document.cookie = "jso-user-id=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax"
+      }
+
+      // Redirect to login if we're not already there
+      if (typeof window !== "undefined" && !window.location.pathname.includes('/login')) {
+        window.location.href = '/login'
+      }
+    } catch (clearError) {
+      console.error("Error clearing auth state:", clearError)
+    }
+  }
+}
+
+// Enhanced auth session getter with error handling
+export async function getAuthSession() {
+  try {
+    const { data: { session }, error } = await supabase.auth.getSession()
+
+    if (error) {
+      await handleAuthError(error)
+      return null
+    }
+
+    return session
+  } catch (error) {
+    await handleAuthError(error)
+    return null
+  }
 }
 
 export default supabase

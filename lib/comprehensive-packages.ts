@@ -1,26 +1,46 @@
-import { createClient } from "@supabase/supabase-js"
+import { createClient } from "@/lib/supabase"
 
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createClient()
 
 export interface Package {
   id: string
   name: string
   description?: string
-  price: number
-  sessions_included: number
-  validity_days: number
+  total_price: number
+  expires_months: number
   is_active: boolean
   created_at: string
   updated_at: string
+  created_by?: string
   package_treatments?: PackageTreatment[]
   package_locations?: PackageLocation[]
+}
+
+// Export PackageType as an alias for Package for compatibility
+export type PackageType = Package
+
+// Form data interfaces for creating/updating packages
+export interface CreatePackageData {
+  name: string
+  description?: string
+  total_price: number
+  expires_months: number
+  is_active?: boolean
+}
+
+export interface UpdatePackageData {
+  name?: string
+  description?: string
+  total_price?: number
+  expires_months?: number
+  is_active?: boolean
 }
 
 export interface PackageTreatment {
   id: string
   package_id: string
   treatment_id: string
-  sessions_included: number
+  quantity: number
   created_at: string
 }
 
@@ -59,12 +79,22 @@ export async function getPackages(filters?: {
   search?: string
 }): Promise<{ data: Package[] | null; error: any }> {
   try {
+    console.log("🔄 Fetching packages from database...")
+
     let query = supabase.from("packages").select(`
-        *,
+        id,
+        name,
+        description,
+        total_price,
+        expires_months,
+        is_active,
+        created_at,
+        updated_at,
+        created_by,
         package_treatments (
           id,
           treatment_id,
-          sessions_included
+          quantity
         ),
         package_locations (
           id,
@@ -87,28 +117,48 @@ export async function getPackages(filters?: {
 
     const { data, error } = await query.order("created_at", { ascending: false })
 
-    return { data, error }
+    if (error) {
+      console.error("❌ Database error:", error)
+      return { data: null, error }
+    }
+
+    console.log("✅ Packages fetched successfully:", data?.length || 0)
+    return { data, error: null }
   } catch (error) {
+    console.error("❌ Unexpected error in getPackages:", error)
     return { data: null, error }
   }
 }
 
 export async function getPackageStats(): Promise<{ data: PackageStats | null; error: any }> {
   try {
+    console.log("🔄 Fetching package stats...")
+
     const { data: packages, error: packagesError } = await supabase
       .from("packages")
-      .select("id, price, is_active, package_locations(location_id)")
+      .select("id, total_price, is_active, package_locations(location_id)")
 
     if (packagesError) {
+      console.error("❌ Error fetching package stats:", packagesError)
       return { data: null, error: packagesError }
     }
+
+    console.log("📊 Raw packages data for stats:", packages)
+
+    const totalValue = packages?.reduce((sum, p) => {
+      const price = p.total_price || 0
+      console.log(`Package ${p.id}: price = ${price}`)
+      return sum + price
+    }, 0) || 0
 
     const stats: PackageStats = {
       total_packages: packages?.length || 0,
       active_packages: packages?.filter((p) => p.is_active).length || 0,
-      total_value: packages?.reduce((sum, p) => sum + p.price, 0) || 0,
+      total_value: totalValue,
       packages_by_location: [],
     }
+
+    console.log("✅ Package stats calculated:", stats)
 
     // Calculate packages by location
     const locationCounts: { [key: string]: number } = {}
@@ -170,64 +220,164 @@ export async function createSamplePackage(): Promise<{ data: Package | null; err
 }
 
 export function calculatePackageValue(pkg: Package): number {
-  return pkg.price * (pkg.sessions_included || 1)
+  // Calculate the total value of treatments and products in the package
+  let totalValue = 0
+
+  // Add treatment values
+  if (pkg.package_treatments) {
+    totalValue += pkg.package_treatments.reduce((sum, treatment) => {
+      // This would need to be enhanced with actual treatment prices
+      // For now, return a base calculation
+      return sum + (treatment.quantity || 1) * 100 // Placeholder price
+    }, 0)
+  }
+
+  // For now, return the package total_price as the value
+  return pkg.total_price || 0
 }
 
 export async function createPackage(
-  packageData: Omit<Package, "id" | "created_at" | "updated_at">,
+  packageData: CreatePackageData
 ): Promise<{ data: Package | null; error: any }> {
   try {
+    console.log("🔄 Creating package:", packageData)
+
+    // Validate required fields
+    if (!packageData.name?.trim()) {
+      return { data: null, error: { message: "Package name is required" } }
+    }
+
+    if (!packageData.total_price || packageData.total_price <= 0) {
+      return { data: null, error: { message: "Package price must be greater than 0" } }
+    }
+
+    if (!packageData.expires_months || packageData.expires_months <= 0) {
+      return { data: null, error: { message: "Expiration months must be greater than 0" } }
+    }
+
+    // Prepare data for insertion
+    const insertData = {
+      name: packageData.name.trim(),
+      description: packageData.description?.trim() || null,
+      total_price: packageData.total_price,
+      expires_months: packageData.expires_months,
+      is_active: packageData.is_active !== false, // Default to true
+    }
+
     const { data, error } = await supabase
       .from("packages")
-      .insert({
-        ...packageData,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
+      .insert([insertData])
       .select()
       .single()
 
-    return { data, error }
+    if (error) {
+      console.error("❌ Error creating package:", error)
+      return { data: null, error }
+    }
+
+    console.log("✅ Package created successfully:", data)
+    return { data, error: null }
   } catch (error) {
+    console.error("❌ Unexpected error creating package:", error)
     return { data: null, error }
   }
 }
 
 export async function updatePackage(
   id: string,
-  updates: Partial<Package>,
+  updates: UpdatePackageData
 ): Promise<{ data: Package | null; error: any }> {
   try {
+    console.log("🔄 Updating package:", id, updates)
+
+    // Validate ID
+    if (!id?.trim()) {
+      return { data: null, error: { message: "Package ID is required" } }
+    }
+
+    // Validate fields if provided
+    if (updates.name !== undefined && !updates.name?.trim()) {
+      return { data: null, error: { message: "Package name cannot be empty" } }
+    }
+
+    if (updates.total_price !== undefined && updates.total_price <= 0) {
+      return { data: null, error: { message: "Package price must be greater than 0" } }
+    }
+
+    if (updates.expires_months !== undefined && updates.expires_months <= 0) {
+      return { data: null, error: { message: "Expiration months must be greater than 0" } }
+    }
+
+    // Prepare update data
+    const updateData: any = {}
+    if (updates.name !== undefined) updateData.name = updates.name.trim()
+    if (updates.description !== undefined) updateData.description = updates.description?.trim() || null
+    if (updates.total_price !== undefined) updateData.total_price = updates.total_price
+    if (updates.expires_months !== undefined) updateData.expires_months = updates.expires_months
+    if (updates.is_active !== undefined) updateData.is_active = updates.is_active
+
     const { data, error } = await supabase
       .from("packages")
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
+      .update(updateData)
       .eq("id", id)
       .select()
       .single()
 
-    return { data, error }
+    if (error) {
+      console.error("❌ Error updating package:", error)
+      return { data: null, error }
+    }
+
+    console.log("✅ Package updated successfully:", data)
+    return { data, error: null }
   } catch (error) {
+    console.error("❌ Unexpected error updating package:", error)
     return { data: null, error }
   }
 }
 
 export async function deletePackage(id: string): Promise<{ data: Package | null; error: any }> {
   try {
+    console.log("🔄 Deleting package (hard delete):", id)
+
+    // Validate ID
+    if (!id?.trim()) {
+      return { data: null, error: { message: "Package ID is required" } }
+    }
+
+    // Check if package exists
+    const { data: existingPackage, error: checkError } = await supabase
+      .from("packages")
+      .select("id, name")
+      .eq("id", id)
+      .single()
+
+    if (checkError) {
+      console.error("❌ Error checking package:", checkError)
+      return { data: null, error: checkError }
+    }
+
+    if (!existingPackage) {
+      return { data: null, error: { message: "Package not found" } }
+    }
+
+    // Hard delete - completely remove from database
     const { data, error } = await supabase
       .from("packages")
-      .update({
-        is_active: false,
-        updated_at: new Date().toISOString(),
-      })
+      .delete()
       .eq("id", id)
       .select()
       .single()
 
-    return { data, error }
+    if (error) {
+      console.error("❌ Error deleting package:", error)
+      return { data: null, error }
+    }
+
+    console.log("✅ Package deleted successfully:", data)
+    return { data, error: null }
   } catch (error) {
+    console.error("❌ Unexpected error deleting package:", error)
     return { data: null, error }
   }
 }

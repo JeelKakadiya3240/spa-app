@@ -1,5 +1,6 @@
-import { supabase } from "./supabase"
+import { supabase, createClient } from "./supabase"
 
+// Use existing interfaces from the project
 export interface Treatment {
   id: string
   name: string
@@ -10,6 +11,8 @@ export interface Treatment {
   is_active: boolean
   created_at: string
   updated_at: string
+  consent_required: boolean | null
+  consent_text: string | null
   // Joined data
   category?: {
     id: string
@@ -17,7 +20,6 @@ export interface Treatment {
     color: string
     icon: string | null
   }
-  // Associated addons
   addons?: TreatmentAddon[]
 }
 
@@ -27,62 +29,96 @@ export interface TreatmentAddon {
   description: string | null
   duration: number
   base_price: number
-  treatment_id: string | null // Related to treatment, not category
+  treatment_id: string | null
   is_active: boolean
   created_at: string
   updated_at: string
-  // Joined data - treatment relationship
+  consent_required: boolean | null
+  consent_text: string | null
+  // Joined data
   treatment?: {
     id: string
     name: string
   }
-  // Association data
-  association?: {
-    id: string
-    is_active: boolean
-  }
+}
+
+export interface TreatmentCategory {
+  id: string
+  name: string
+  description: string | null
+  is_active: boolean
+  display_order: number | null
+  created_at: string
+  updated_at: string
+  color: string | null
+  icon: string | null
 }
 
 export interface CreateTreatmentData {
   name: string
-  description?: string
+  description?: string | null
   duration: number
   base_price: number
-  treatment_categories?: string
+  treatment_categories?: string | null
+  consent_required?: boolean
+  consent_text?: string | null
 }
 
 export interface UpdateTreatmentData {
   name?: string
-  description?: string
+  description?: string | null
   duration?: number
   base_price?: number
-  treatment_categories?: string
+  treatment_categories?: string | null
   is_active?: boolean
-}
-
-export interface CreateAddonData {
-  name: string
-  description?: string
-  duration: number
-  base_price: number
-  treatment_id?: string // Related to treatment, not category
-}
-
-export interface UpdateAddonData {
-  name?: string
-  description?: string
-  duration?: number
-  base_price?: number
-  treatment_id?: string // Related to treatment, not category
-  is_active?: boolean
+  consent_required?: boolean
+  consent_text?: string | null
 }
 
 export interface TreatmentFilters {
+  isActive?: boolean
   categoryId?: string
   locationId?: string
+  searchTerm?: string
+  priceRange?: {
+    min: number
+    max: number
+  }
+  durationRange?: {
+    min: number
+    max: number
+  }
+}
+
+export interface TreatmentAddonFilters {
   isActive?: boolean
-  search?: string
   treatmentId?: string
+  searchTerm?: string
+}
+
+// Utility function to validate UUID format
+function isValidUUID(uuid: string): boolean {
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+  return uuidRegex.test(uuid)
+}
+
+// Utility function to handle Supabase errors
+function handleSupabaseError(error: any, operation: string): string {
+  console.error(`Error in ${operation}:`, error)
+
+  if (error.code === 'PGRST116') {
+    return 'Record not found'
+  }
+
+  if (error.code === '23505') {
+    return 'A record with this information already exists'
+  }
+
+  if (error.code === '23503') {
+    return 'Cannot delete this record as it is referenced by other data'
+  }
+
+  return error.message || `Failed to ${operation}`
 }
 
 export interface Client {

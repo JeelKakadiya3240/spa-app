@@ -2,9 +2,9 @@ import { type NextRequest, NextResponse } from "next/server"
 import { getProduct, updateProduct, deleteProduct, hardDeleteProduct, type UpdateProductData } from "@/lib/products"
 
 // GET - Retrieve single product by ID
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { id } = params
+    const { id } = await params
 
     if (!id) {
       return NextResponse.json({ success: false, error: "Product ID is required" }, { status: 400 })
@@ -34,9 +34,9 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 }
 
 // PUT - Update specific product
-export async function PUT(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { id } = params
+    const { id } = await params
 
     if (!id) {
       return NextResponse.json({ success: false, error: "Product ID is required" }, { status: 400 })
@@ -49,8 +49,8 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
       return NextResponse.json({ success: false, error: "Name must be a non-empty string" }, { status: 400 })
     }
 
-    if (body.description !== undefined && typeof body.description !== "string") {
-      return NextResponse.json({ success: false, error: "Description must be a string" }, { status: 400 })
+    if (body.description !== undefined && body.description !== null && typeof body.description !== "string") {
+      return NextResponse.json({ success: false, error: "Description must be a string or null" }, { status: 400 })
     }
 
     if (body.sku !== undefined && (typeof body.sku !== "string" || body.sku.trim().length === 0)) {
@@ -67,12 +67,12 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
       )
     }
 
-    if (body.brand !== undefined && typeof body.brand !== "string") {
-      return NextResponse.json({ success: false, error: "Brand must be a string" }, { status: 400 })
+    if (body.brand !== undefined && body.brand !== null && typeof body.brand !== "string") {
+      return NextResponse.json({ success: false, error: "Brand must be a string or null" }, { status: 400 })
     }
 
-    if (body.size_volume !== undefined && typeof body.size_volume !== "string") {
-      return NextResponse.json({ success: false, error: "Size/volume must be a string" }, { status: 400 })
+    if (body.size_volume !== undefined && body.size_volume !== null && typeof body.size_volume !== "string") {
+      return NextResponse.json({ success: false, error: "Size/volume must be a string or null" }, { status: 400 })
     }
 
     if (body.unit !== undefined && (typeof body.unit !== "string" || body.unit.trim().length === 0)) {
@@ -108,7 +108,7 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
       data: product,
     })
   } catch (error) {
-    console.error(`PUT /api/products/${params.id} error:`, error)
+    console.log(`📡 PUT /api/products/${(await params).id} error:`, error)
 
     if (error instanceof Error && error.message === "Product not found") {
       return NextResponse.json({ success: false, error: "Product not found" }, { status: 404 })
@@ -125,31 +125,28 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
 }
 
 // DELETE - Delete specific product
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { id } = params
+    const { id } = await params
 
     if (!id) {
       return NextResponse.json({ success: false, error: "Product ID is required" }, { status: 400 })
     }
 
-    const { searchParams } = new URL(request.url)
-    const hard = searchParams.get("hard") === "true"
+    // Always use hard delete (permanent deletion)
+    const result = await hardDeleteProduct(id)
 
-    if (hard) {
-      await hardDeleteProduct(id)
+    if (result.error) {
       return NextResponse.json({
-        success: true,
-        message: "Product permanently deleted",
-      })
-    } else {
-      const product = await deleteProduct(id)
-      return NextResponse.json({
-        success: true,
-        data: product,
-        message: "Product deleted successfully",
-      })
+        success: false,
+        error: result.error.message || "Failed to delete product",
+      }, { status: 500 })
     }
+
+    return NextResponse.json({
+      success: true,
+      message: "Product permanently deleted",
+    })
   } catch (error) {
     console.error(`DELETE /api/products/${params.id} error:`, error)
 

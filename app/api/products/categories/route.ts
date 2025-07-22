@@ -5,11 +5,22 @@ import { getProductCategories } from "@/lib/products"
 // GET /api/products/categories - Get all product categories
 export async function GET(request: NextRequest) {
   try {
-    const categories = await getProductCategories()
+    const { data: categories, error } = await getProductCategories()
+
+    if (error) {
+      console.error("Error from getProductCategories:", error)
+      return NextResponse.json(
+        {
+          success: false,
+          error: error.message || "Failed to fetch product categories",
+        },
+        { status: 500 },
+      )
+    }
 
     return NextResponse.json({
       success: true,
-      data: categories,
+      data: categories || [],
     })
   } catch (error) {
     console.error("GET /api/products/categories error:", error)
