@@ -14,24 +14,31 @@ const supabaseAdmin = createSupabaseClient(
   },
 )
 
-export type Treatment = {
+export interface Treatment {
   id: string
-  created_at: string
   name: string
-  description: string | null
+  description?: string
   base_price: number
   duration: number
-  treatment_categories: string | null
+  treatment_categories?: string
   consent_required: boolean
-  consent_text: string | null
+  consent_text?: string
   is_active: boolean
-  deleted_at?: string | null
+  created_at: string
+  updated_at: string
   category?: {
     id: string
     name: string
     color: string
   }
-  location_settings?: TreatmentLocationSetting[]
+  location_settings?: Array<{
+    id: string
+    location_id: string
+    treatment_id: string
+    is_available: boolean
+    price?: number
+    duration?: number
+  }>
 }
 
 export type TreatmentLocationSetting = {
@@ -117,12 +124,7 @@ export interface FormAnalytics {
 
 // REQUIRED EXPORT: Create Supabase client (now async)
 export async function createClient() {
-  return createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  })
+  return supabaseAdmin
 }
 
 // Helper function to check if table exists and create it if needed
@@ -149,56 +151,36 @@ async function ensureTreatmentLocationSettingsTable() {
 // REQUIRED EXPORT: Get all treatments
 export async function getTreatments(): Promise<Treatment[]> {
   try {
-    // First, try to get the table structure to see what columns exist
-    const { data: testData, error: testError } = await supabaseAdmin.from("treatments").select("*").limit(1)
+    console.log("🔄 Fetching treatments...")
 
-    if (testError) {
-      console.error("Treatments table error:", testError)
-      // If table doesn't exist, return empty array
-      if (testError.message.includes("does not exist") || testError.message.includes("relation")) {
-        console.log("Treatments table doesn't exist yet, returning empty array")
-        return []
-      }
-      throw new Error(testError.message)
-    }
-
-    // Now get all treatments - don't filter by is_active here, let the UI handle it
-    let query = supabaseAdmin.from("treatments").select("*")
-
-    // Check if we have any data to determine column structure
-    if (testData && testData.length > 0) {
-      const firstRow = testData[0]
-      // Only filter by deleted_at if the column exists (soft delete)
-      if ("deleted_at" in firstRow) {
-        query = query.is("deleted_at", null)
-      }
-      // Don't filter by is_active here - we want both active and inactive treatments
-    } else {
-      // If no test data, try without filters first
-      console.log("No test data found, querying without filters")
-    }
-
-    const { data: treatments, error: treatmentsError } = await query.order("name")
+    // First get basic treatments data
+    const { data: treatments, error: treatmentsError } = await supabaseAdmin
+      .from("treatments")
+      .select("*")
+      .eq("is_active", true)
+      .order("created_at", { ascending: false })
 
     if (treatmentsError) {
-      console.error("Error fetching treatments:", treatmentsError)
+      console.error("❌ Error fetching treatments:", treatmentsError)
       throw new Error(treatmentsError.message)
     }
 
     if (!treatments || treatments.length === 0) {
+      console.log("ℹ️ No treatments found")
       return []
     }
 
-    // Get categories for treatments that have them
-    const treatmentIds = treatments.map((t) => t.id)
-    const categoryIds = treatments
-      .filter((t) => t.treatment_categories)
-      .map((t) => t.treatment_categories)
-      .filter(Boolean)
+    console.log(`✅ Fetched ${treatments.length} treatments`)
 
+    // Try to get categories separately if they exist
     let categories: any[] = []
-    if (categoryIds.length > 0) {
-      try {
+    try {
+      const categoryIds = treatments
+        .filter((t) => t.treatment_categories)
+        .map((t) => t.treatment_categories)
+        .filter(Boolean)
+
+      if (categoryIds.length > 0) {
         const { data: categoriesData, error: categoriesError } = await supabaseAdmin
           .from("treatment_categories")
           .select("*")
@@ -206,15 +188,17 @@ export async function getTreatments(): Promise<Treatment[]> {
 
         if (!categoriesError && categoriesData) {
           categories = categoriesData
+          console.log(`✅ Fetched ${categories.length} categories`)
         }
-      } catch (err) {
-        console.log("Categories table doesn't exist yet, skipping...")
       }
+    } catch (err) {
+      console.log("ℹ️ Categories table doesn't exist or error fetching categories:", err)
     }
 
-    // Try to get location settings if the table exists
+    // Try to get location settings separately if they exist
     let locationSettings: any[] = []
     try {
+      const treatmentIds = treatments.map((t) => t.id)
       const { data: settingsData, error: settingsError } = await supabaseAdmin
         .from("treatment_location_settings")
         .select("*")
@@ -222,15 +206,13 @@ export async function getTreatments(): Promise<Treatment[]> {
 
       if (!settingsError && settingsData) {
         locationSettings = settingsData
-        console.log(`📍 Found ${settingsData.length} location settings for ${treatmentIds.length} treatments`)
-      } else {
-        console.log("Location settings table not found or empty, skipping...")
+        console.log(`✅ Fetched ${locationSettings.length} location settings`)
       }
     } catch (err) {
-      console.log("Location settings table doesn't exist yet, skipping...")
+      console.log("ℹ️ Location settings table doesn't exist or error fetching settings:", err)
     }
 
-    // Combine the data
+    // Combine the data manually
     const enrichedTreatments = treatments.map((treatment) => ({
       ...treatment,
       category: categories.find((c) => c.id === treatment.treatment_categories),
@@ -238,250 +220,171 @@ export async function getTreatments(): Promise<Treatment[]> {
     }))
 
     return enrichedTreatments
-  } catch (err) {
-    console.error("Error in getTreatments:", err)
-    // Return empty array instead of throwing to prevent page crashes
-    return []
+  } catch (error) {
+    console.error("❌ Error in getTreatments:", error)
+    throw error
   }
 }
 
 // REQUIRED EXPORT: Create new treatment
-export async function createTreatment(treatmentData: Partial<Treatment>): Promise<Treatment> {
-  const { location_settings, category, locationSettings, ...mainData } = treatmentData as any
-
+export async function createTreatment(treatmentData: any): Promise<Treatment> {
   try {
-    // Clean the data - convert empty strings to null for UUID fields and optional fields
-    const cleanData = {
-      ...mainData,
-      treatment_categories: mainData.treatment_categories?.trim() || null,
-      description: mainData.description?.trim() || null,
-      consent_text: mainData.consent_text?.trim() || null,
-      consent_required: mainData.consent_required || false,
-      is_active: mainData.is_active !== undefined ? mainData.is_active : true,
-    }
+    console.log("🔄 Creating treatment:", treatmentData.name)
 
-    console.log("🔄 Creating treatment with clean data:", cleanData)
-
-    // Create the main treatment record
+    // Create the main treatment
     const { data: treatment, error: treatmentError } = await supabaseAdmin
       .from("treatments")
-      .insert([cleanData])
+      .insert([
+        {
+          name: treatmentData.name,
+          description: treatmentData.description,
+          base_price: treatmentData.base_price,
+          duration: treatmentData.duration,
+          treatment_categories: treatmentData.treatment_categories,
+          consent_required: treatmentData.consent_required || false,
+          consent_text: treatmentData.consent_text,
+          is_active: treatmentData.is_active !== false,
+        },
+      ])
       .select()
       .single()
 
     if (treatmentError) {
-      console.error("Error creating treatment:", treatmentError)
+      console.error("❌ Error creating treatment:", treatmentError)
       throw new Error(treatmentError.message)
     }
 
-    console.log("✅ Treatment created successfully:", treatment.id)
-
-    // Create location settings if provided and table exists
-    const settingsToCreate = locationSettings || location_settings
-    if (settingsToCreate && settingsToCreate.length > 0) {
-      const locationSettingsData = settingsToCreate
-        .filter((setting: any) => setting.is_available === true && setting.location_id?.trim())
+    // Add location settings if provided
+    if (treatmentData.locationSettings && treatmentData.locationSettings.length > 0) {
+      const locationSettings = treatmentData.locationSettings
+        .filter((setting: any) => setting.is_available)
         .map((setting: any) => ({
           treatment_id: treatment.id,
-          location_id: setting.location_id.trim(),
+          location_id: setting.location_id,
           is_available: true,
-          price: setting.price || null,
-          duration: setting.duration || null,
+          price: setting.price,
+          duration: setting.duration,
         }))
 
-      if (locationSettingsData.length > 0) {
-        console.log("📝 Creating location settings for new treatment:", locationSettingsData)
+      if (locationSettings.length > 0) {
+        try {
+          const { error: locationError } = await supabaseAdmin
+            .from("treatment_location_settings")
+            .insert(locationSettings)
 
-        // Check if the table exists first
-        const tableExists = await ensureTreatmentLocationSettingsTable()
-
-        if (tableExists) {
-          try {
-            const { error: settingsError } = await supabaseAdmin
-              .from("treatment_location_settings")
-              .insert(locationSettingsData)
-
-            if (settingsError) {
-              console.error("Error creating treatment location settings:", settingsError)
-              throw new Error(`Failed to save location settings: ${settingsError.message}`)
-            } else {
-              console.log(`✅ Successfully created ${locationSettingsData.length} location settings`)
-            }
-          } catch (err) {
-            console.error("Error inserting location settings:", err)
-            throw new Error("Failed to save location settings")
+          if (locationError) {
+            console.error("❌ Error adding location settings:", locationError)
+            // Don't throw here, treatment was created successfully
+          } else {
+            console.log("✅ Location settings added")
           }
-        } else {
-          console.warn("treatment_location_settings table doesn't exist, skipping location settings")
+        } catch (err) {
+          console.log("ℹ️ Location settings table doesn't exist, skipping")
         }
       }
     }
 
+    console.log("✅ Treatment created successfully")
     return treatment
-  } catch (err) {
-    console.error("Error in createTreatment:", err)
-    throw new Error("Failed to create treatment")
+  } catch (error) {
+    console.error("❌ Error in createTreatment:", error)
+    throw error
   }
 }
 
 // REQUIRED EXPORT: Update treatment
-export async function updateTreatment(id: string, treatmentData: Partial<Treatment>): Promise<Treatment> {
-  const { location_settings, category, locationSettings, ...mainData } = treatmentData as any
-
+export async function updateTreatment(treatmentId: string, updates: any): Promise<Treatment> {
   try {
-    // Clean the data - convert empty strings to null for UUID fields and optional fields
-    const cleanData = {
-      ...mainData,
-      treatment_categories: mainData.treatment_categories?.trim() || null,
-      description: mainData.description?.trim() || null,
-      consent_text: mainData.consent_text?.trim() || null,
-    }
+    console.log(`🔄 Updating treatment: ${treatmentId}`)
 
-    console.log("🔄 Updating treatment with clean data:", cleanData)
-
-    // Update the main treatment record
+    // Update the main treatment
     const { data: treatment, error: treatmentError } = await supabaseAdmin
       .from("treatments")
-      .update(cleanData)
-      .eq("id", id)
+      .update({
+        name: updates.name,
+        description: updates.description,
+        base_price: updates.base_price,
+        duration: updates.duration,
+        treatment_categories: updates.treatment_categories,
+        consent_required: updates.consent_required || false,
+        consent_text: updates.consent_text,
+        is_active: updates.is_active !== false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", treatmentId)
       .select()
       .single()
 
     if (treatmentError) {
-      console.error("Error updating treatment:", treatmentError)
+      console.error("❌ Error updating treatment:", treatmentError)
       throw new Error(treatmentError.message)
     }
 
-    console.log("✅ Treatment updated successfully:", treatment.id)
-
     // Update location settings if provided
-    const settingsToUpdate = locationSettings || location_settings
-    if (settingsToUpdate && Array.isArray(settingsToUpdate)) {
-      console.log("🔄 Processing location settings for treatment:", id)
-      console.log("🔍 Raw settings to update:", settingsToUpdate)
+    if (updates.locationSettings) {
+      try {
+        // Delete existing location settings
+        await supabaseAdmin.from("treatment_location_settings").delete().eq("treatment_id", treatmentId)
 
-      // Check if the table exists first
-      const tableExists = await ensureTreatmentLocationSettingsTable()
-
-      if (tableExists) {
-        try {
-          // First, delete existing location settings for this treatment
-          console.log("🗑️ Deleting existing location settings for treatment:", id)
-          const { error: deleteError } = await supabaseAdmin
-            .from("treatment_location_settings")
-            .delete()
-            .eq("treatment_id", id)
-
-          if (deleteError) {
-            console.error("Error deleting existing treatment location settings:", deleteError)
-            // Continue anyway, don't throw
-          }
-
-          // Filter and prepare new location settings
-          const availableSettings = settingsToUpdate.filter((setting: any) => {
-            const isValid = setting.is_available === true && setting.location_id?.trim()
-            console.log(
-              `🔍 Setting for location ${setting.location_id}: available=${setting.is_available}, valid=${isValid}`,
-            )
-            return isValid
-          })
-
-          console.log("🔍 Filtered available settings:", availableSettings)
-
-          // Then create new ones for locations that are available
-          const locationSettingsData = availableSettings.map((setting: any) => ({
-            treatment_id: id,
-            location_id: setting.location_id.trim(),
+        // Add new location settings
+        const locationSettings = updates.locationSettings
+          .filter((setting: any) => setting.is_available)
+          .map((setting: any) => ({
+            treatment_id: treatmentId,
+            location_id: setting.location_id,
             is_available: true,
-            price: setting.price || null,
-            duration: setting.duration || null,
+            price: setting.price,
+            duration: setting.duration,
           }))
 
-          console.log("📝 Creating new location settings:", locationSettingsData)
+        if (locationSettings.length > 0) {
+          const { error: locationError } = await supabaseAdmin
+            .from("treatment_location_settings")
+            .insert(locationSettings)
 
-          if (locationSettingsData.length > 0) {
-            const { error: insertError } = await supabaseAdmin
-              .from("treatment_location_settings")
-              .insert(locationSettingsData)
-
-            if (insertError) {
-              console.error("Error inserting new treatment location settings:", insertError)
-              throw new Error(`Failed to save location settings: ${insertError.message}`)
-            } else {
-              console.log(
-                `✅ Successfully updated ${locationSettingsData.length} location settings for treatment ${id}`,
-              )
-            }
+          if (locationError) {
+            console.error("❌ Error updating location settings:", locationError)
           } else {
-            console.log(`ℹ️ No location settings to insert for treatment ${id}`)
+            console.log("✅ Location settings updated")
           }
-        } catch (err) {
-          console.error("Error handling location settings:", err)
-          throw new Error(`Failed to update location settings: ${err instanceof Error ? err.message : "Unknown error"}`)
         }
-      } else {
-        console.warn("treatment_location_settings table doesn't exist, skipping location settings update")
+      } catch (err) {
+        console.log("ℹ️ Location settings table doesn't exist, skipping")
       }
-    } else {
-      console.log("ℹ️ No location settings provided for update")
     }
 
+    console.log("✅ Treatment updated successfully")
     return treatment
-  } catch (err) {
-    console.error("Error in updateTreatment:", err)
-    throw new Error("Failed to update treatment")
+  } catch (error) {
+    console.error("❌ Error in updateTreatment:", error)
+    throw error
   }
 }
 
 // REQUIRED EXPORT: Delete treatment
-export async function deleteTreatment(id: string): Promise<boolean> {
+export async function deleteTreatment(treatmentId: string): Promise<boolean> {
   try {
-    // First check if deleted_at column exists
-    const { data: testData, error: testError } = await supabaseAdmin
+    console.log(`🔄 Deleting treatment: ${treatmentId}`)
+
+    // Soft delete the treatment
+    const { error } = await supabaseAdmin
       .from("treatments")
-      .select("*")
-      .eq("id", id)
-      .limit(1)
+      .update({
+        is_active: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", treatmentId)
 
-    if (testError) {
-      console.error("Error checking treatment:", testError)
-      throw new Error(testError.message)
+    if (error) {
+      console.error("❌ Error deleting treatment:", error)
+      throw new Error(error.message)
     }
 
-    if (testData && testData.length > 0) {
-      const firstRow = testData[0]
-      const updateData: any = {}
-
-      // Set is_active to false if column exists
-      if ("is_active" in firstRow) {
-        updateData.is_active = false
-      }
-
-      // Set deleted_at if column exists
-      if ("deleted_at" in firstRow) {
-        updateData.deleted_at = new Date().toISOString()
-      }
-
-      // If no soft delete columns exist, do hard delete
-      if (Object.keys(updateData).length === 0) {
-        const { error } = await supabaseAdmin.from("treatments").delete().eq("id", id)
-        if (error) {
-          console.error("Error hard deleting treatment:", error)
-          throw new Error(error.message)
-        }
-      } else {
-        const { error } = await supabaseAdmin.from("treatments").update(updateData).eq("id", id)
-        if (error) {
-          console.error("Error soft deleting treatment:", error)
-          throw new Error(error.message)
-        }
-      }
-    }
-
+    console.log("✅ Treatment deleted successfully")
     return true
-  } catch (err) {
-    console.error("Error in deleteTreatment:", err)
-    throw new Error("Failed to delete treatment")
+  } catch (error) {
+    console.error("❌ Error in deleteTreatment:", error)
+    throw error
   }
 }
 
