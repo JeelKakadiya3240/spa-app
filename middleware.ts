@@ -1,70 +1,98 @@
-import { NextResponse } from "next/server"
-import type { NextRequest } from "next/server"
+import { createServerClient } from "@supabase/ssr"
+import { NextResponse, type NextRequest } from "next/server"
 
 export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl
+  const response = NextResponse.next({
+    request: {
+      headers: request.headers,
+    },
+  })
 
-  // Allow public routes and API routes
-  const publicRoutes = ["/login", "/"]
-  const isPublicRoute = publicRoutes.includes(pathname)
-  const isApiRoute = pathname.startsWith("/api")
-  const isStaticFile = pathname.startsWith("/_next") || pathname.includes(".")
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        get(name: string) {
+          return request.cookies.get(name)?.value
+        },
+        set(name: string, value: string, options: any) {
+          response.cookies.set({
+            name,
+            value,
+            ...options,
+          })
+        },
+        remove(name: string, options: any) {
+          response.cookies.set({
+            name,
+            value: "",
+            ...options,
+          })
+        },
+      },
+    },
+  )
+
+  const pathname = request.nextUrl.pathname
 
   // Skip middleware for static files and API routes
-  if (isStaticFile || isApiRoute) {
-    return NextResponse.next()
+  if (
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/api") ||
+    pathname.includes(".") ||
+    pathname === "/favicon.ico"
+  ) {
+    return response
   }
 
-  // Always allow access to public routes (including login)
-  // Let the login page handle its own redirect logic
-  if (isPublicRoute) {
-    return NextResponse.next()
-  }
+  console.log(`🔍 [MIDDLEWARE] Processing: ${pathname}`)
 
-  // Check for auth cookies
-  const hasAuthCookie = request.cookies.has("jso-auth")
-  const hasUserIdCookie = request.cookies.has("jso-user-id")
+  // Get all cookies for debugging
+  const allCookies = request.cookies.getAll()
+  const supabaseCookies = allCookies.filter(
+    (cookie) => cookie.name.startsWith("sb-") || cookie.name.includes("supabase") || cookie.name.includes("auth"),
+  )
 
-  // Protected routes that require authentication
-  const protectedRoutes = [
-    "/dashboard",
-    "/users",
-    "/appointments",
-    "/clients",
-    "/treatments",
-    "/reports",
-    "/settings",
-    "/locations",
-    "/first-visit", // Protected route with role-based access control handled in the page
-  ]
+  console.log(`🔍 [MIDDLEWARE] Cookies found:`, {
+    total: allCookies.length,
+    supabase: supabaseCookies.length,
+    names: supabaseCookies.map((c) => c.name),
+  })
 
-  const isProtectedRoute = protectedRoutes.some((route) => pathname.startsWith(route))
+  // Get session
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession()
 
-  // Only redirect to login if accessing protected route without auth
-  if (isProtectedRoute && (!hasAuthCookie || !hasUserIdCookie)) {
-    console.log(`Middleware: Redirecting ${pathname} to login - missing auth cookies`)
+  console.log(`🔍 [MIDDLEWARE] Session check:`, {
+    path: pathname,
+    hasSession: !!session,
+    userId: session?.user?.id,
+    error: error?.message,
+  })
+
+  // Public routes that don't require authentication
+  const publicRoutes = ["/", "/login", "/client-login", "/auth/callback"]
+  const isPublicRoute = publicRoutes.includes(pathname) || pathname.startsWith("/first-visit")
+  const isAuthRoute = pathname === "/login"
+
+  // If no session and trying to access protected route
+  if (!session && !isPublicRoute) {
+    console.log(`🔍 [MIDDLEWARE] Redirecting to login: ${pathname}`)
     return NextResponse.redirect(new URL("/login", request.url))
   }
 
-  // Log successful middleware pass for debugging
-  if (pathname === "/first-visit") {
-    console.log(
-      `Middleware: Allowing access to ${pathname} with auth cookies present - role-based access will be handled by the page`,
-    )
+  // If has session and trying to access login page
+  if (session && isAuthRoute) {
+    console.log(`🔍 [MIDDLEWARE] Redirecting to dashboard: ${pathname}`)
+    return NextResponse.redirect(new URL("/dashboard", request.url))
   }
 
-  return NextResponse.next()
+  return response
 }
 
 export const config = {
-  matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - api (API routes)
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     */
-    "/((?!api|_next/static|_next/image|favicon.ico).*)",
-  ],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 }

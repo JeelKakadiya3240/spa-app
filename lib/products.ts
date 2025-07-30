@@ -1,604 +1,270 @@
-import { createServerClient } from "@/lib/supabase"
+import { createClient } from "@/lib/supabase"
 
-// Create supabase client when needed to avoid issues with environment variables
-function getSupabaseClient() {
-  try {
-    console.log("🔧 Creating Supabase server client...")
-    const client = createServerClient()
-    console.log("✅ Supabase server client created successfully")
-    return client
-  } catch (error) {
-    console.error("❌ Failed to create Supabase server client:", error)
-    throw error
-  }
-}
+const supabase = createClient()
 
-export interface Product {
+export type Product = {
   id: string
   name: string
-  description?: string
-  sku: string
-  category_id?: string
+  brand: string | null
+  category_id: string | null
   base_retail_price: number
-  brand?: string
-  size_volume?: string
+  description: string | null
+  sku: string | null
+  size_volume: string | null
   unit: string
-  is_taxable: boolean
   is_active: boolean
   created_at: string
   updated_at: string
-  product_inventory?: ProductInventory[]
-  product_categories?: ProductCategory
+  location_inventory?: ProductInventory[]
 }
 
-export interface ProductInventory {
+export type ProductInventory = {
   id: string
   product_id: string
   location_id: string
   current_stock: number
   reorder_level: number
-  unit_cost?: number
-  location_price?: number
-  quantity_available: number
-  quantity_reserved: number
-  last_restocked?: string
+  location_price: number | null
   created_at: string
   updated_at: string
-  locations?: {
-    id: string
-    name: string
-    slug: string
-  }
 }
 
-export interface ProductCategory {
+export type ProductCategory = {
   id: string
   name: string
-  description?: string
-  color?: string
+  description: string | null
+  color: string
   is_active: boolean
   created_at: string
   updated_at: string
 }
 
-export interface ProductFilters {
-  search?: string
-  category_id?: string
-  brand?: string
-  is_active?: boolean
-  price_min?: number
-  price_max?: number
-  in_stock_only?: boolean
-  location_id?: string
-  page?: number
-  limit?: number
-}
-
-export interface CreateProductData {
-  name: string
-  description?: string
-  sku: string
-  category_id?: string
-  base_retail_price: number
-  brand?: string
-  size_volume?: string
-  unit: string
-  is_taxable?: boolean
-  is_active?: boolean
-  location_inventory?: Array<{
-    location_id: string
-    initial_stock: number
-    reorder_level: number
-    location_price: number
-  }>
-}
-
-export interface InventoryTransaction {
-  id: string
-  product_id: string
-  location_id: string
-  transaction_type: "adjustment" | "sale" | "restock" | "transfer"
-  quantity_change: number
-  previous_stock: number
-  new_stock: number
-  reason?: string
-  user_id?: string
-  created_at: string
-}
-
-export async function getProducts(filters?: ProductFilters): Promise<{
-  data: Product[] | null;
-  error: any;
-  total?: number;
-  totalPages?: number;
-}> {
+export async function getProducts(): Promise<Product[]> {
   try {
-    const supabase = getSupabaseClient()
-    let query = supabase.from("products").select(`
-        *,
-        product_categories (id, name, color),
-        product_inventory (
-          id,
-          location_id,
-          current_stock,
-          reorder_level,
-          unit_cost,
-          location_price,
-          quantity_available,
-          quantity_reserved,
-          last_restocked,
-          locations (id, name, slug)
-        )
-      `)
-
-    // Apply filters
-    if (filters?.is_active !== undefined) {
-      query = query.eq("is_active", filters.is_active)
-    }
-
-    if (filters?.category_id) {
-      query = query.eq("category_id", filters.category_id)
-    }
-
-    if (filters?.brand) {
-      query = query.eq("brand", filters.brand)
-    }
-
-    if (filters?.search) {
-      query = query.or(`name.ilike.%${filters.search}%,sku.ilike.%${filters.search}%,brand.ilike.%${filters.search}%`)
-    }
-
-    // Price filters
-    if (filters?.price_min !== undefined) {
-      query = query.gte("base_retail_price", filters.price_min)
-    }
-
-    if (filters?.price_max !== undefined) {
-      query = query.lte("base_retail_price", filters.price_max)
-    }
-
-    // Get total count for pagination
-    const { count } = await supabase
-      .from("products")
-      .select("*", { count: "exact", head: true })
-
-    // Apply pagination
-    const page = filters?.page || 1
-    const limit = filters?.limit || 25
-    const offset = (page - 1) * limit
-
-    query = query.range(offset, offset + limit - 1)
-
-    const { data, error } = await query.order("created_at", { ascending: false })
-
-    if (error) {
-      return { data: null, error }
-    }
-
-    let filteredData = data
-
-    // Filter by location if specified
-    if (filters?.location_id && data) {
-      filteredData = data.filter((product) =>
-        product.product_inventory?.some((inv) => inv.location_id === filters.location_id),
-      )
-    }
-
-    // Filter by stock if specified
-    if (filters?.in_stock_only && filteredData) {
-      filteredData = filteredData.filter((product) => {
-        const totalStock = product.product_inventory?.reduce((sum, inv) => sum + inv.current_stock, 0) || 0
-        return totalStock > 0
-      })
-    }
-
-    const totalPages = Math.ceil((count || 0) / limit)
-
-    return {
-      data: filteredData,
-      error: null,
-      total: count || 0,
-      totalPages
-    }
-  } catch (error) {
-    return { data: null, error }
-  }
-}
-
-export async function getProduct(id: string): Promise<{ data: Product | null; error: any }> {
-  try {
-    const supabase = getSupabaseClient()
     const { data, error } = await supabase
       .from("products")
       .select(`
         *,
-        product_categories (id, name, color),
-        product_inventory (
-          id,
-          location_id,
-          current_stock,
-          reorder_level,
-          unit_cost,
-          location_price,
-          quantity_available,
-          quantity_reserved,
-          last_restocked,
-          locations (id, name, slug)
-        )
+        location_inventory:product_inventory(*)
       `)
-      .eq("id", id)
-      .single()
+      .eq("is_active", true)
+      .order("name")
 
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
+    if (error) {
+      console.error("Error fetching products:", error)
+      if (error.message.includes("does not exist") || error.message.includes("relation")) {
+        console.log("Products table doesn't exist yet, returning empty array")
+        return []
+      }
+      throw new Error(error.message)
+    }
+
+    return data || []
+  } catch (err) {
+    console.error("Error in getProducts:", err)
+    return []
   }
 }
 
-export async function createProduct(
-  productData: CreateProductData,
-): Promise<{ data: Product | null; error: any }> {
+export async function createProduct(productData: Partial<Product & { location_inventory: any[] }>) {
   try {
-    console.log("🏭 createProduct called with:", productData)
+    const { location_inventory, ...mainData } = productData
 
-    const supabase = getSupabaseClient()
+    const cleanData = {
+      name: mainData.name?.trim() || "",
+      brand: mainData.brand?.trim() || null,
+      category_id: mainData.category_id?.trim() || null,
+      base_retail_price: mainData.base_retail_price || 0,
+      description: mainData.description?.trim() || null,
+      sku: mainData.sku?.trim() || null,
+      size_volume: mainData.size_volume?.trim() || null,
+      unit: mainData.unit || "piece",
+      is_active: mainData.is_active !== undefined ? mainData.is_active : true,
+    }
 
-    // Extract location_inventory from productData
-    const { location_inventory, ...productFields } = productData
-    console.log("📦 Product fields:", productFields)
-    console.log("📍 Location inventory:", location_inventory)
+    const { data: product, error: productError } = await supabase.from("products").insert([cleanData]).select().single()
 
-    // Create the product first
-    const { data: product, error: productError } = await supabase
-      .from("products")
-      .insert({
-        ...productFields,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .select()
-      .single()
-
-    console.log("🎯 Product creation result:", { product, productError })
-
-    if (productError || !product) {
-      console.error("❌ Failed to create product:", productError)
-      return { data: null, error: productError }
+    if (productError) {
+      console.error("Error creating product:", productError)
+      throw new Error(productError.message)
     }
 
     // Create inventory records if provided
     if (location_inventory && location_inventory.length > 0) {
-      console.log("📦 Creating inventory records for", location_inventory.length, "locations")
-
-      const inventoryRecords = location_inventory.map(inv => ({
+      const inventoryData = location_inventory.map((inv) => ({
         product_id: product.id,
         location_id: inv.location_id,
-        current_stock: inv.initial_stock,
-        reorder_level: inv.reorder_level,
-        location_price: inv.location_price,
-        quantity_available: inv.initial_stock,
-        quantity_reserved: 0,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        current_stock: inv.current_stock || 0,
+        reorder_level: inv.reorder_level || 5,
+        location_price: inv.location_price || null,
       }))
 
-      console.log("📋 Inventory records to insert:", inventoryRecords)
-
-      const { error: inventoryError } = await supabase
-        .from("product_inventory")
-        .insert(inventoryRecords)
+      const { error: inventoryError } = await supabase.from("product_inventory").insert(inventoryData)
 
       if (inventoryError) {
-        console.error("❌ Failed to create inventory records:", inventoryError)
-        // If inventory creation fails, we should probably delete the product
-        // But for now, let's just log the error and return the product
-      } else {
-        console.log("✅ Inventory records created successfully")
+        console.error("Error creating product inventory:", inventoryError)
+        // Don't throw here, product was created successfully
       }
     }
 
-    console.log("🎉 Product creation completed successfully:", product.id)
-    return { data: product, error: null }
-  } catch (error) {
-    console.error("💥 createProduct error:", error)
-    return { data: null, error }
+    return product
+  } catch (err) {
+    console.error("Error in createProduct:", err)
+    throw new Error("Failed to create product")
   }
 }
 
-export async function updateProduct(
-  id: string,
-  updates: Partial<Product>,
-): Promise<{ data: Product | null; error: any }> {
+export async function updateProduct(id: string, productData: Partial<Product & { location_inventory: any[] }>) {
   try {
-    const supabase = getSupabaseClient()
-    const { data, error } = await supabase
+    const { location_inventory, ...mainData } = productData
+
+    const cleanData = {
+      name: mainData.name?.trim() || "",
+      brand: mainData.brand?.trim() || null,
+      category_id: mainData.category_id?.trim() || null,
+      base_retail_price: mainData.base_retail_price || 0,
+      description: mainData.description?.trim() || null,
+      sku: mainData.sku?.trim() || null,
+      size_volume: mainData.size_volume?.trim() || null,
+      unit: mainData.unit || "piece",
+      is_active: mainData.is_active !== undefined ? mainData.is_active : true,
+    }
+
+    const { data: product, error: productError } = await supabase
       .from("products")
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
+      .update(cleanData)
       .eq("id", id)
       .select()
       .single()
 
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
-  }
-}
-
-export async function deleteProduct(id: string): Promise<{ data: Product | null; error: any }> {
-  try {
-    const supabase = getSupabaseClient()
-    const { data, error } = await supabase
-      .from("products")
-      .update({
-        is_active: false,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .select()
-      .single()
-
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
-  }
-}
-
-export async function hardDeleteProduct(id: string): Promise<{ data: any; error: any }> {
-  try {
-    const supabase = getSupabaseClient()
-
-    // First delete inventory records
-    const { error: inventoryError } = await supabase.from("product_inventory").delete().eq("product_id", id)
-
-    if (inventoryError) {
-      return { data: null, error: inventoryError }
+    if (productError) {
+      console.error("Error updating product:", productError)
+      throw new Error(productError.message)
     }
 
-    // Then delete the product
-    const { data, error } = await supabase.from("products").delete().eq("id", id)
+    // Update inventory records if provided
+    if (location_inventory && location_inventory.length > 0) {
+      // Delete existing inventory
+      await supabase.from("product_inventory").delete().eq("product_id", id)
 
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
-  }
-}
+      // Create new inventory records
+      const inventoryData = location_inventory.map((inv) => ({
+        product_id: id,
+        location_id: inv.location_id,
+        current_stock: inv.current_stock || 0,
+        reorder_level: inv.reorder_level || 5,
+        location_price: inv.location_price || null,
+      }))
 
-export async function bulkUpdateProducts(
-  updates: { id: string; data: Partial<Product> }[],
-): Promise<{ data: any; error: any }> {
-  try {
-    const supabase = getSupabaseClient()
-    const results = []
+      const { error: inventoryError } = await supabase.from("product_inventory").insert(inventoryData)
 
-    for (const update of updates) {
-      const { data, error } = await supabase
-        .from("products")
-        .update({
-          ...update.data,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", update.id)
-        .select()
-        .single()
-
-      if (error) {
-        return { data: null, error }
+      if (inventoryError) {
+        console.error("Error updating product inventory:", inventoryError)
+        // Don't throw here, product was updated successfully
       }
-
-      results.push(data)
     }
 
-    return { data: results, error: null }
-  } catch (error) {
-    return { data: null, error }
+    return product
+  } catch (err) {
+    console.error("Error in updateProduct:", err)
+    throw new Error("Failed to update product")
   }
 }
 
-export async function bulkDeleteProducts(ids: string[]): Promise<{ data: any; error: any }> {
+export async function deleteProduct(id: string) {
   try {
-    const supabase = getSupabaseClient()
+    const { error } = await supabase.from("products").update({ is_active: false }).eq("id", id)
 
-    // Delete inventory records first for all products
-    const { error: inventoryError } = await supabase
-      .from("product_inventory")
-      .delete()
-      .in("product_id", ids)
-
-    if (inventoryError) {
-      return { data: null, error: inventoryError }
+    if (error) {
+      console.error("Error deleting product:", error)
+      throw new Error(error.message)
     }
 
-    // Then delete the products permanently
-    const { data, error } = await supabase
-      .from("products")
-      .delete()
-      .in("id", ids)
-
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
+    return true
+  } catch (err) {
+    console.error("Error in deleteProduct:", err)
+    throw new Error("Failed to delete product")
   }
 }
 
-export async function getLocationInventory(
-  locationId: string,
-): Promise<{ data: ProductInventory[] | null; error: any }> {
+export async function getProductCategories(): Promise<ProductCategory[]> {
   try {
-    const supabase = getSupabaseClient()
-    const { data, error } = await supabase
-      .from("product_inventory")
-      .select(`
-        *,
-        products (id, name, sku, base_retail_price)
-      `)
-      .eq("location_id", locationId)
-      .order("created_at", { ascending: false })
-
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
-  }
-}
-
-export async function adjustInventory(
-  productId: string,
-  locationId: string,
-  quantityChange: number,
-  reason?: string,
-  userId?: string,
-): Promise<{ data: any; error: any }> {
-  try {
-    const supabase = getSupabaseClient()
-
-    // Get current inventory
-    const { data: currentInventory, error: inventoryError } = await supabase
-      .from("product_inventory")
-      .select("current_stock")
-      .eq("product_id", productId)
-      .eq("location_id", locationId)
-      .single()
-
-    if (inventoryError) {
-      return { data: null, error: inventoryError }
-    }
-
-    const previousStock = currentInventory.current_stock
-    const newStock = previousStock + quantityChange
-
-    if (newStock < 0) {
-      return { data: null, error: { message: "Insufficient stock for adjustment" } }
-    }
-
-    // Update inventory
-    const { data: updatedInventory, error: updateError } = await supabase
-      .from("product_inventory")
-      .update({
-        current_stock: newStock,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("product_id", productId)
-      .eq("location_id", locationId)
-      .select()
-      .single()
-
-    if (updateError) {
-      return { data: null, error: updateError }
-    }
-
-    // Log transaction
-    const { error: transactionError } = await supabase.from("inventory_transactions").insert({
-      product_id: productId,
-      location_id: locationId,
-      transaction_type: "adjustment",
-      quantity_change: quantityChange,
-      previous_stock: previousStock,
-      new_stock: newStock,
-      reason,
-      user_id: userId,
-      created_at: new Date().toISOString(),
-    })
-
-    if (transactionError) {
-      console.warn("Failed to log inventory transaction:", transactionError)
-    }
-
-    return { data: updatedInventory, error: null }
-  } catch (error) {
-    return { data: null, error }
-  }
-}
-
-export async function createProductCategory(
-  categoryData: Omit<ProductCategory, "id" | "created_at" | "updated_at">,
-): Promise<{ data: ProductCategory | null; error: any }> {
-  try {
-    const supabase = getSupabaseClient()
-
-    // Check if category name already exists
-    const { data: existingCategory } = await supabase
-      .from("categories")
-      .select("id")
-      .eq("name", categoryData.name)
-      .single()
-
-    if (existingCategory) {
-      return { data: null, error: { message: "Category name already exists" } }
-    }
-
-    const { data, error } = await supabase
-      .from("categories")
-      .insert({
-        ...categoryData,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .select()
-      .single()
-
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
-  }
-}
-
-export async function getProductCategories(): Promise<{ data: ProductCategory[] | null; error: any }> {
-  try {
-    const supabase = getSupabaseClient()
     const { data, error } = await supabase.from("product_categories").select("*").eq("is_active", true).order("name")
 
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
+    if (error) {
+      console.error("Error fetching product categories:", error)
+      if (error.message.includes("does not exist") || error.message.includes("relation")) {
+        console.log("Product categories table doesn't exist yet, returning empty array")
+        return []
+      }
+      throw new Error(error.message)
+    }
+
+    return data || []
+  } catch (err) {
+    console.error("Error in getProductCategories:", err)
+    return []
   }
 }
 
-export async function getInventoryTransactions(
-  productId?: string,
-  locationId?: string,
-  limit = 50,
-): Promise<{ data: InventoryTransaction[] | null; error: any }> {
+export async function createProductCategory(categoryData: Partial<ProductCategory>) {
   try {
-    let query = supabase
-      .from("inventory_transactions")
-      .select(`
-        *,
-        products (name, sku),
-        locations (name)
-      `)
-      .order("created_at", { ascending: false })
-      .limit(limit)
-
-    if (productId) {
-      query = query.eq("product_id", productId)
+    const cleanData = {
+      name: categoryData.name?.trim() || "",
+      description: categoryData.description?.trim() || null,
+      color: categoryData.color || "#3b82f6",
+      is_active: categoryData.is_active !== undefined ? categoryData.is_active : true,
     }
 
-    if (locationId) {
-      query = query.eq("location_id", locationId)
+    const { data, error } = await supabase.from("product_categories").insert([cleanData]).select().single()
+
+    if (error) {
+      console.error("Error creating product category:", error)
+      throw new Error(error.message)
     }
 
-    const { data, error } = await query
-
-    return { data, error }
-  } catch (error) {
-    return { data: null, error }
+    return data
+  } catch (err) {
+    console.error("Error in createProductCategory:", err)
+    throw new Error("Failed to create product category")
   }
 }
 
-export function getStockStatus(inventory: ProductInventory): "in_stock" | "low_stock" | "out_of_stock" {
-  if (inventory.current_stock === 0) {
-    return "out_of_stock"
-  } else if (inventory.current_stock <= inventory.reorder_level) {
-    return "low_stock"
+export async function updateProductCategory(id: string, categoryData: Partial<ProductCategory>) {
+  try {
+    const cleanData = {
+      name: categoryData.name?.trim() || "",
+      description: categoryData.description?.trim() || null,
+      color: categoryData.color || "#3b82f6",
+      is_active: categoryData.is_active !== undefined ? categoryData.is_active : true,
+    }
+
+    const { data, error } = await supabase.from("product_categories").update(cleanData).eq("id", id).select().single()
+
+    if (error) {
+      console.error("Error updating product category:", error)
+      throw new Error(error.message)
+    }
+
+    return data
+  } catch (err) {
+    console.error("Error in updateProductCategory:", err)
+    throw new Error("Failed to update product category")
   }
-  return "in_stock"
 }
 
-export function calculateFinalPrice(product: Product, locationInventory?: ProductInventory): number {
-  if (locationInventory?.location_price) {
-    return locationInventory.location_price
+export async function deleteProductCategory(id: string) {
+  try {
+    const { error } = await supabase.from("product_categories").update({ is_active: false }).eq("id", id)
+
+    if (error) {
+      console.error("Error deleting product category:", error)
+      throw new Error(error.message)
+    }
+
+    return true
+  } catch (err) {
+    console.error("Error in deleteProductCategory:", err)
+    throw new Error("Failed to delete product category")
   }
-  return product.retail_price
 }

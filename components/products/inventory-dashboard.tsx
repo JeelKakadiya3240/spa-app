@@ -1,223 +1,225 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
-import { Package, Plus, Minus, Edit, AlertTriangle, TrendingUp, TrendingDown } from "lucide-react"
-import { getLocationInventory, adjustInventory } from "@/lib/products"
+import { AlertTriangle, Package, Plus, Minus, Search, Filter, DollarSign, AlertCircle, CheckCircle } from "lucide-react"
 
-interface InventoryItem {
+interface Product {
+  id: string
+  name: string
+  sku: string
+  brand: string | null
+  size_volume: string
+  unit: string
+  base_retail_price: number
+  is_active: boolean
+}
+
+interface ProductInventory {
   id: string
   product_id: string
+  location_id: string
   current_stock: number
-  reorder_level: number
-  unit_cost?: number
-  location_price?: number
-  last_restocked?: string | null
-  products?: {
+  last_restocked: string | null
+  created_at: string
+  updated_at: string
+  product?: Product
+  location?: {
     id: string
     name: string
-    sku?: string
-    brand?: string
-    base_retail_price: number
-    size_volume?: string
-    unit?: string
-    product_categories?: {
-      id: string
-      name: string
-      color: string
-    }
   }
-  locations?: {
-    id: string
-    name: string
-    slug: string
-  }
+}
+
+interface StockAdjustment {
+  product_id: string
+  location_id: string
+  adjustment_type: "restock" | "sale" | "damage" | "transfer" | "correction"
+  quantity_change: number
+  reason: string
+  reference_number?: string
 }
 
 interface InventoryDashboardProps {
-  currentLocationId: string
-  locationName: string
-  onStockAdjustment?: (inventoryId: string, adjustment: number, type: string, notes?: string) => Promise<void>
+  locationId?: string
+  onLocationChange?: (locationId: string) => void
 }
 
-export function InventoryDashboard({ currentLocationId, locationName, onStockAdjustment }: InventoryDashboardProps) {
-  const [inventory, setInventory] = useState<InventoryItem[]>([])
-  const [filteredInventory, setFilteredInventory] = useState<InventoryItem[]>([])
+export function InventoryDashboard({ locationId, onLocationChange }: InventoryDashboardProps) {
+  const [inventory, setInventory] = useState<ProductInventory[]>([])
+  const [filteredInventory, setFilteredInventory] = useState<ProductInventory[]>([])
+  const [locations, setLocations] = useState<Array<{ id: string; name: string }>>([])
+  const [selectedLocation, setSelectedLocation] = useState<string>(locationId || "")
   const [searchTerm, setSearchTerm] = useState("")
-  const [categoryFilter, setCategoryFilter] = useState("all")
-  const [statusFilter, setStatusFilter] = useState("all")
+  const [stockFilter, setStockFilter] = useState("all")
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [adjustmentDialog, setAdjustmentDialog] = useState<{
-    isOpen: boolean
-    item: InventoryItem | null
-  }>({
-    isOpen: false,
-    item: null,
-  })
-  const [adjustmentForm, setAdjustmentForm] = useState({
-    type: "manual",
-    quantity: "",
-    notes: "",
+
+  // Stock adjustment dialog state
+  const [showAdjustmentDialog, setShowAdjustmentDialog] = useState(false)
+  const [selectedProduct, setSelectedProduct] = useState<ProductInventory | null>(null)
+  const [adjustmentData, setAdjustmentData] = useState<StockAdjustment>({
+    product_id: "",
+    location_id: "",
+    adjustment_type: "restock",
+    quantity_change: 0,
+    reason: "",
+    reference_number: "",
   })
 
   useEffect(() => {
-    const fetchInventory = async () => {
-      if (!currentLocationId) return
+    fetchLocations()
+  }, [])
 
-      setIsLoading(true)
-      setError(null)
-
-      try {
-        console.log("Fetching inventory for location:", currentLocationId)
-        const inventoryData = await getLocationInventory(currentLocationId)
-        console.log("Inventory data received:", inventoryData.length, "items")
-        setInventory(inventoryData)
-      } catch (error) {
-        console.error("Error fetching inventory:", error)
-        setError(error instanceof Error ? error.message : "Failed to fetch inventory")
-      } finally {
-        setIsLoading(false)
-      }
+  useEffect(() => {
+    if (selectedLocation) {
+      fetchInventory()
     }
+  }, [selectedLocation])
 
-    fetchInventory()
-  }, [currentLocationId])
-
-  // Filter inventory
   useEffect(() => {
+    filterInventory()
+  }, [inventory, searchTerm, stockFilter])
+
+  const fetchLocations = async () => {
+    try {
+      const response = await fetch("/api/locations")
+      if (!response.ok) throw new Error("Failed to fetch locations")
+      const data = await response.json()
+      setLocations(data)
+
+      // Set first location as default if none selected
+      if (!selectedLocation && data.length > 0) {
+        setSelectedLocation(data[0].id)
+      }
+    } catch (error) {
+      console.error("Error fetching locations:", error)
+      setError("Failed to load locations")
+    }
+  }
+
+  const fetchInventory = async () => {
+    if (!selectedLocation) return
+
+    setIsLoading(true)
+    setError(null)
+
+    try {
+      const response = await fetch(`/api/products/inventory?location_id=${selectedLocation}`)
+      if (!response.ok) throw new Error("Failed to fetch inventory")
+      const data = await response.json()
+      setInventory(data)
+    } catch (error) {
+      console.error("Error fetching inventory:", error)
+      setError("Failed to load inventory data")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const filterInventory = () => {
     let filtered = inventory
 
+    // Search filter
     if (searchTerm) {
       filtered = filtered.filter(
         (item) =>
-          item.products?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          item.products?.brand?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          item.products?.sku?.toLowerCase().includes(searchTerm.toLowerCase()),
+          item.product?.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          item.product?.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          item.product?.brand?.toLowerCase().includes(searchTerm.toLowerCase()),
       )
     }
 
-    if (categoryFilter !== "all") {
-      filtered = filtered.filter((item) => item.products?.product_categories?.name === categoryFilter)
-    }
-
-    if (statusFilter !== "all") {
+    // Stock level filter
+    if (stockFilter !== "all") {
       filtered = filtered.filter((item) => {
-        const stockStatus = getStockStatus(item.current_stock, item.reorder_level)
-        return stockStatus === statusFilter
+        switch (stockFilter) {
+          case "in-stock":
+            return item.current_stock > 10
+          case "low-stock":
+            return item.current_stock > 0 && item.current_stock <= 10
+          case "out-of-stock":
+            return item.current_stock === 0
+          default:
+            return true
+        }
       })
     }
 
     setFilteredInventory(filtered)
-  }, [inventory, searchTerm, categoryFilter, statusFilter])
-
-  const getStockStatus = (currentStock: number, reorderLevel: number) => {
-    if (currentStock === 0) return "out_of_stock"
-    if (currentStock <= reorderLevel) return "low_stock"
-    return "in_stock"
   }
 
-  const openAdjustmentDialog = (item: InventoryItem) => {
-    setAdjustmentDialog({ isOpen: true, item })
-    setAdjustmentForm({
-      type: "manual",
-      quantity: "",
-      notes: "",
+  const handleLocationChange = (newLocationId: string) => {
+    setSelectedLocation(newLocationId)
+    onLocationChange?.(newLocationId)
+  }
+
+  const openAdjustmentDialog = (inventoryItem: ProductInventory) => {
+    setSelectedProduct(inventoryItem)
+    setAdjustmentData({
+      product_id: inventoryItem.product_id,
+      location_id: inventoryItem.location_id,
+      adjustment_type: "restock",
+      quantity_change: 0,
+      reason: "",
+      reference_number: "",
     })
+    setShowAdjustmentDialog(true)
   }
 
-  const closeAdjustmentDialog = () => {
-    setAdjustmentDialog({ isOpen: false, item: null })
-    setAdjustmentForm({
-      type: "manual",
-      quantity: "",
-      notes: "",
-    })
-  }
-
-  const handleStockAdjustmentSubmit = async () => {
-    if (!adjustmentDialog.item || !adjustmentForm.quantity) return
+  const handleStockAdjustment = async () => {
+    if (!selectedProduct || adjustmentData.quantity_change === 0) return
 
     try {
-      const adjustment = Number.parseInt(adjustmentForm.quantity) || 0
-      await adjustInventory(
-        adjustmentDialog.item.id,
-        adjustment,
-        adjustmentForm.type,
-        adjustmentForm.notes || undefined,
-      )
+      const response = await fetch("/api/products/inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(adjustmentData),
+      })
 
-      // Update local state
-      setInventory((prev) =>
-        prev.map((item) =>
-          item.id === adjustmentDialog.item!.id
-            ? {
-                ...item,
-                current_stock: Math.max(0, item.current_stock + adjustment),
-                last_restocked: adjustment > 0 ? new Date().toISOString() : item.last_restocked,
-              }
-            : item,
-        ),
-      )
+      if (!response.ok) throw new Error("Failed to adjust stock")
 
-      closeAdjustmentDialog()
+      // Refresh inventory
+      await fetchInventory()
+      setShowAdjustmentDialog(false)
+      setSelectedProduct(null)
     } catch (error) {
       console.error("Error adjusting stock:", error)
-      alert("Failed to adjust stock. Please try again.")
+      alert("Failed to adjust stock")
     }
   }
 
-  const getStockStatusBadge = (currentStock: number, reorderLevel: number) => {
-    const status = getStockStatus(currentStock, reorderLevel)
-    switch (status) {
-      case "out_of_stock":
-        return <Badge variant="destructive">Out of Stock</Badge>
-      case "low_stock":
-        return (
-          <Badge variant="secondary" className="bg-yellow-100 text-yellow-800">
-            Low Stock
-          </Badge>
-        )
-      case "in_stock":
-        return <Badge variant="default">In Stock</Badge>
-      default:
-        return <Badge variant="outline">Unknown</Badge>
-    }
+  const getStockStatus = (stock: number) => {
+    if (stock === 0) return { status: "Out of Stock", color: "destructive", icon: AlertCircle }
+    if (stock <= 10) return { status: "Low Stock", color: "warning", icon: AlertTriangle }
+    return { status: "In Stock", color: "success", icon: CheckCircle }
   }
 
-  const getStockIcon = (currentStock: number, reorderLevel: number) => {
-    if (currentStock === 0) {
-      return <AlertTriangle className="h-4 w-4 text-red-500" />
-    } else if (currentStock <= reorderLevel) {
-      return <TrendingDown className="h-4 w-4 text-yellow-500" />
-    } else {
-      return <TrendingUp className="h-4 w-4 text-green-500" />
-    }
+  const getInventoryStats = () => {
+    const totalProducts = inventory.length
+    const inStock = inventory.filter((item) => item.current_stock > 10).length
+    const lowStock = inventory.filter((item) => item.current_stock > 0 && item.current_stock <= 10).length
+    const outOfStock = inventory.filter((item) => item.current_stock === 0).length
+    const totalValue = inventory.reduce(
+      (sum, item) => sum + item.current_stock * (item.product?.base_retail_price || 0),
+      0,
+    )
+
+    return { totalProducts, inStock, lowStock, outOfStock, totalValue }
   }
 
-  const categories = Array.from(
-    new Set(inventory.map((item) => item.products?.product_categories?.name).filter(Boolean)),
-  )
-  const totalProducts = inventory.length
-  const lowStockCount = inventory.filter(
-    (item) => getStockStatus(item.current_stock, item.reorder_level) === "low_stock",
-  ).length
-  const outOfStockCount = inventory.filter(
-    (item) => getStockStatus(item.current_stock, item.reorder_level) === "out_of_stock",
-  ).length
-  const totalValue = inventory.reduce((sum, item) => sum + item.current_stock * (item.unit_cost || 0), 0)
+  const stats = getInventoryStats()
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
+      <div className="flex items-center justify-center h-64">
         <div className="text-center">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
           <p className="text-muted-foreground">Loading inventory...</p>
@@ -226,77 +228,85 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
     )
   }
 
-  if (error) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="text-center">
-          <AlertTriangle className="h-12 w-12 text-red-500 mx-auto mb-4" />
-          <h3 className="text-lg font-semibold mb-2">Error Loading Inventory</h3>
-          <p className="text-muted-foreground mb-4">{error}</p>
-          <Button onClick={() => window.location.reload()}>Try Again</Button>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold">Inventory Dashboard</h2>
-          <p className="text-muted-foreground">
-            Current inventory for <span className="font-medium">{locationName}</span>
-          </p>
+          <h2 className="text-2xl font-bold tracking-tight">Inventory Dashboard</h2>
+          <p className="text-muted-foreground">Monitor and manage product inventory levels</p>
+        </div>
+        <div className="flex items-center gap-4">
+          <Select value={selectedLocation} onValueChange={handleLocationChange}>
+            <SelectTrigger className="w-[200px]">
+              <SelectValue placeholder="Select location" />
+            </SelectTrigger>
+            <SelectContent>
+              {locations.map((location) => (
+                <SelectItem key={location.id} value={location.id}>
+                  {location.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      {/* Stats Cards */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-2">
-              <Package className="h-4 w-4 text-blue-500" />
-              <div>
-                <p className="text-sm font-medium">Total Products</p>
-                <p className="text-2xl font-bold">{totalProducts}</p>
-              </div>
-            </div>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Products</CardTitle>
+            <Package className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{stats.totalProducts}</div>
+            <p className="text-xs text-muted-foreground">Products tracked</p>
           </CardContent>
         </Card>
-
         <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-2">
-              <TrendingDown className="h-4 w-4 text-yellow-500" />
-              <div>
-                <p className="text-sm font-medium">Low Stock</p>
-                <p className="text-2xl font-bold text-yellow-600">{lowStockCount}</p>
-              </div>
-            </div>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">In Stock</CardTitle>
+            <CheckCircle className="h-4 w-4 text-green-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-600">{stats.inStock}</div>
+            <p className="text-xs text-muted-foreground">Well stocked</p>
           </CardContent>
         </Card>
-
         <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-2">
-              <AlertTriangle className="h-4 w-4 text-red-500" />
-              <div>
-                <p className="text-sm font-medium">Out of Stock</p>
-                <p className="text-2xl font-bold text-red-600">{outOfStockCount}</p>
-              </div>
-            </div>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Low Stock</CardTitle>
+            <AlertTriangle className="h-4 w-4 text-yellow-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-yellow-600">{stats.lowStock}</div>
+            <p className="text-xs text-muted-foreground">Need restocking</p>
           </CardContent>
         </Card>
-
         <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-2">
-              <TrendingUp className="h-4 w-4 text-green-500" />
-              <div>
-                <p className="text-sm font-medium">Total Value</p>
-                <p className="text-2xl font-bold text-green-600">${totalValue.toFixed(2)}</p>
-              </div>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Out of Stock</CardTitle>
+            <AlertCircle className="h-4 w-4 text-red-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-red-600">{stats.outOfStock}</div>
+            <p className="text-xs text-muted-foreground">Urgent restock</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Value</CardTitle>
+            <DollarSign className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {new Intl.NumberFormat("en-US", {
+                style: "currency",
+                currency: "USD",
+              }).format(stats.totalValue)}
             </div>
+            <p className="text-xs text-muted-foreground">Inventory value</p>
           </CardContent>
         </Card>
       </div>
@@ -305,35 +315,25 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
       <Card>
         <CardContent className="p-4">
           <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex-1">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
               <Input
                 placeholder="Search products..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-10"
               />
             </div>
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="All Categories" />
+            <Select value={stockFilter} onValueChange={setStockFilter}>
+              <SelectTrigger className="w-full sm:w-[180px]">
+                <Filter className="h-4 w-4 mr-2" />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                {categories.map((category) => (
-                  <SelectItem key={category} value={category!}>
-                    {category}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="All Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="in_stock">In Stock</SelectItem>
-                <SelectItem value="low_stock">Low Stock</SelectItem>
-                <SelectItem value="out_of_stock">Out of Stock</SelectItem>
+                <SelectItem value="all">All Stock Levels</SelectItem>
+                <SelectItem value="in-stock">In Stock</SelectItem>
+                <SelectItem value="low-stock">Low Stock</SelectItem>
+                <SelectItem value="out-of-stock">Out of Stock</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -343,196 +343,227 @@ export function InventoryDashboard({ currentLocationId, locationName, onStockAdj
       {/* Inventory Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Current Inventory ({filteredInventory.length} products)</CardTitle>
+          <CardTitle>Product Inventory ({filteredInventory.length})</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="rounded-md border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Product</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Current Stock</TableHead>
-                  <TableHead>Reorder Level</TableHead>
-                  <TableHead>Unit Cost</TableHead>
-                  <TableHead>Retail Price</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Last Restocked</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredInventory.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>
-                      <div className="flex items-center space-x-3">
-                        <Package className="h-8 w-8 text-muted-foreground" />
-                        <div>
-                          <p className="font-medium">{item.products?.name || "Unknown Product"}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {item.products?.brand && `${item.products.brand} • `}
-                            {item.products?.sku || "No SKU"}
-                          </p>
-                          {item.products?.size_volume && item.products?.unit && (
-                            <p className="text-xs text-muted-foreground">
-                              {item.products.size_volume} {item.products.unit}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {item.products?.product_categories ? (
-                        <div className="flex items-center space-x-2">
-                          <div
-                            className="w-3 h-3 rounded-full"
-                            style={{ backgroundColor: item.products.product_categories.color }}
-                          />
-                          <span>{item.products.product_categories.name}</span>
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">No Category</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center space-x-2">
-                        {getStockIcon(item.current_stock, item.reorder_level)}
-                        <span className="font-medium">{item.current_stock}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>{item.reorder_level}</TableCell>
-                    <TableCell>${(item.unit_cost || 0).toFixed(2)}</TableCell>
-                    <TableCell>${(item.location_price || item.products?.base_retail_price || 0).toFixed(2)}</TableCell>
-                    <TableCell>{getStockStatusBadge(item.current_stock, item.reorder_level)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {item.last_restocked ? new Date(item.last_restocked).toLocaleDateString() : "Never"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button size="sm" variant="outline" onClick={() => openAdjustmentDialog(item)}>
-                        <Edit className="h-3 w-3 mr-1" />
-                        Adjust
-                      </Button>
-                    </TableCell>
+          {error ? (
+            <div className="text-center py-8">
+              <p className="text-destructive mb-4">{error}</p>
+              <Button onClick={fetchInventory}>Try Again</Button>
+            </div>
+          ) : (
+            <div className="rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Product</TableHead>
+                    <TableHead>SKU</TableHead>
+                    <TableHead>Brand</TableHead>
+                    <TableHead>Size</TableHead>
+                    <TableHead>Current Stock</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Unit Price</TableHead>
+                    <TableHead>Total Value</TableHead>
+                    <TableHead>Last Restocked</TableHead>
+                    <TableHead className="w-[100px]">Actions</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {filteredInventory.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={10} className="text-center py-8">
+                        <div className="text-muted-foreground">
+                          {inventory.length === 0 ? "No inventory data found" : "No products match your criteria"}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredInventory.map((item) => {
+                      const stockStatus = getStockStatus(item.current_stock)
+                      const StatusIcon = stockStatus.icon
+                      const totalValue = item.current_stock * (item.product?.base_retail_price || 0)
 
-          {filteredInventory.length === 0 && (
-            <div className="text-center py-8 text-muted-foreground">
-              {inventory.length === 0
-                ? "No inventory items found for this location."
-                : "No inventory items found matching your criteria."}
+                      return (
+                        <TableRow key={item.id}>
+                          <TableCell>
+                            <div>
+                              <div className="font-medium">{item.product?.name || "Unknown Product"}</div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-mono text-sm">{item.product?.sku}</TableCell>
+                          <TableCell>{item.product?.brand || "—"}</TableCell>
+                          <TableCell>
+                            {item.product?.size_volume} {item.product?.unit}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium">{item.current_stock}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                stockStatus.color === "destructive"
+                                  ? "destructive"
+                                  : stockStatus.color === "warning"
+                                    ? "secondary"
+                                    : "default"
+                              }
+                              className={
+                                stockStatus.color === "warning"
+                                  ? "bg-yellow-100 text-yellow-800 border-yellow-200"
+                                  : stockStatus.color === "success"
+                                    ? "bg-green-100 text-green-800 border-green-200"
+                                    : ""
+                              }
+                            >
+                              <StatusIcon className="h-3 w-3 mr-1" />
+                              {stockStatus.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {new Intl.NumberFormat("en-US", {
+                              style: "currency",
+                              currency: "USD",
+                            }).format(item.product?.base_retail_price || 0)}
+                          </TableCell>
+                          <TableCell>
+                            {new Intl.NumberFormat("en-US", {
+                              style: "currency",
+                              currency: "USD",
+                            }).format(totalValue)}
+                          </TableCell>
+                          <TableCell>
+                            {item.last_restocked ? new Date(item.last_restocked).toLocaleDateString() : "Never"}
+                          </TableCell>
+                          <TableCell>
+                            <Button variant="outline" size="sm" onClick={() => openAdjustmentDialog(item)}>
+                              Adjust
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
             </div>
           )}
         </CardContent>
       </Card>
 
       {/* Stock Adjustment Dialog */}
-      <Dialog open={adjustmentDialog.isOpen} onOpenChange={(open) => !open && closeAdjustmentDialog()}>
-        <DialogContent>
+      <Dialog open={showAdjustmentDialog} onOpenChange={setShowAdjustmentDialog}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Adjust Stock - {adjustmentDialog.item?.products?.name}</DialogTitle>
+            <DialogTitle>Adjust Stock Level</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label>Current Stock</Label>
-              <p className="text-2xl font-bold">{adjustmentDialog.item?.current_stock || 0}</p>
-            </div>
-
-            <div>
-              <Label htmlFor="adjustment_type">Adjustment Type</Label>
-              <Select
-                value={adjustmentForm.type}
-                onValueChange={(value) => setAdjustmentForm((prev) => ({ ...prev, type: value }))}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="manual">Manual Adjustment</SelectItem>
-                  <SelectItem value="restock">Restock</SelectItem>
-                  <SelectItem value="sale">Sale</SelectItem>
-                  <SelectItem value="damage">Damage/Loss</SelectItem>
-                  <SelectItem value="return">Return</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="quantity">Quantity Change</Label>
-              <div className="flex items-center space-x-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setAdjustmentForm((prev) => ({
-                      ...prev,
-                      quantity: String(Math.max(-999, (Number.parseInt(prev.quantity) || 0) - 1)),
-                    }))
-                  }
-                >
-                  <Minus className="h-3 w-3" />
-                </Button>
-                <Input
-                  id="quantity"
-                  type="number"
-                  value={adjustmentForm.quantity}
-                  onChange={(e) => setAdjustmentForm((prev) => ({ ...prev, quantity: e.target.value }))}
-                  placeholder="0"
-                  className="text-center"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setAdjustmentForm((prev) => ({
-                      ...prev,
-                      quantity: String((Number.parseInt(prev.quantity) || 0) + 1),
-                    }))
-                  }
-                >
-                  <Plus className="h-3 w-3" />
-                </Button>
+          {selectedProduct && (
+            <div className="space-y-4">
+              <div>
+                <Label className="text-sm font-medium text-muted-foreground">Product</Label>
+                <p className="font-medium">{selectedProduct.product?.name}</p>
+                <p className="text-sm text-muted-foreground">Current stock: {selectedProduct.current_stock}</p>
               </div>
-              <p className="text-sm text-muted-foreground mt-1">
-                Use positive numbers to add stock, negative to remove
-              </p>
-            </div>
 
-            <div>
-              <Label htmlFor="notes">Notes (optional)</Label>
-              <Textarea
-                id="notes"
-                value={adjustmentForm.notes}
-                onChange={(e) => setAdjustmentForm((prev) => ({ ...prev, notes: e.target.value }))}
-                placeholder="Reason for adjustment..."
-                rows={3}
-              />
-            </div>
+              <div className="space-y-2">
+                <Label htmlFor="adjustment-type">Adjustment Type</Label>
+                <Select
+                  value={adjustmentData.adjustment_type}
+                  onValueChange={(value: any) => setAdjustmentData({ ...adjustmentData, adjustment_type: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="restock">Restock</SelectItem>
+                    <SelectItem value="sale">Sale</SelectItem>
+                    <SelectItem value="damage">Damage/Loss</SelectItem>
+                    <SelectItem value="transfer">Transfer</SelectItem>
+                    <SelectItem value="correction">Correction</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-            {adjustmentForm.quantity && adjustmentDialog.item && (
-              <div className="p-3 bg-muted rounded-lg">
-                <p className="text-sm font-medium">Preview:</p>
+              <div className="space-y-2">
+                <Label htmlFor="quantity-change">Quantity Change</Label>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setAdjustmentData({
+                        ...adjustmentData,
+                        quantity_change: Math.max(adjustmentData.quantity_change - 1, -selectedProduct.current_stock),
+                      })
+                    }
+                  >
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                  <Input
+                    type="number"
+                    value={adjustmentData.quantity_change}
+                    onChange={(e) =>
+                      setAdjustmentData({
+                        ...adjustmentData,
+                        quantity_change: Number.parseInt(e.target.value) || 0,
+                      })
+                    }
+                    className="text-center"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setAdjustmentData({
+                        ...adjustmentData,
+                        quantity_change: adjustmentData.quantity_change + 1,
+                      })
+                    }
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
                 <p className="text-sm text-muted-foreground">
-                  {adjustmentDialog.item.current_stock} →{" "}
-                  {Math.max(0, adjustmentDialog.item.current_stock + (Number.parseInt(adjustmentForm.quantity) || 0))}
+                  New stock level: {selectedProduct.current_stock + adjustmentData.quantity_change}
                 </p>
               </div>
-            )}
 
-            <div className="flex justify-end space-x-2">
-              <Button variant="outline" onClick={closeAdjustmentDialog}>
-                Cancel
-              </Button>
-              <Button onClick={handleStockAdjustmentSubmit} disabled={!adjustmentForm.quantity}>
-                Apply Adjustment
-              </Button>
+              <div className="space-y-2">
+                <Label htmlFor="reason">Reason</Label>
+                <Textarea
+                  id="reason"
+                  placeholder="Enter reason for adjustment..."
+                  value={adjustmentData.reason}
+                  onChange={(e) => setAdjustmentData({ ...adjustmentData, reason: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="reference">Reference Number (Optional)</Label>
+                <Input
+                  id="reference"
+                  placeholder="PO#, Invoice#, etc."
+                  value={adjustmentData.reference_number}
+                  onChange={(e) => setAdjustmentData({ ...adjustmentData, reference_number: e.target.value })}
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-4">
+                <Button variant="outline" onClick={() => setShowAdjustmentDialog(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleStockAdjustment}
+                  disabled={adjustmentData.quantity_change === 0 || !adjustmentData.reason.trim()}
+                >
+                  Apply Adjustment
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

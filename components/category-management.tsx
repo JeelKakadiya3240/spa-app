@@ -1,21 +1,18 @@
 "use client"
 
+import type React from "react"
+
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Badge } from "@/components/ui/badge"
+import { Switch } from "@/components/ui/switch"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,670 +23,462 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Edit, Trash2, Tag, Loader2, AlertTriangle, Info } from "lucide-react"
-import { toast } from "@/hooks/use-toast"
 import {
-  type TreatmentCategory,
-  type CategoryDeletionImpact,
-  getCategories,
-  createCategory,
-  updateCategory,
-  deleteCategory,
-  getCategoryDeletionImpact,
-  getCategoriesForReassignment,
-  reassignTreatmentsToCategory,
-  CATEGORY_COLORS,
-  getRandomCategoryColor,
-  validateCategoryData,
-} from "@/lib/categories"
-
-interface CategoryFormData {
-  name: string
-  description: string
-  color: string
-  icon: string
-}
+  Plus,
+  Search,
+  MoreHorizontal,
+  Edit,
+  Trash2,
+  Loader2,
+  AlertCircle,
+  Tags,
+  Palette,
+  Eye,
+  EyeOff,
+} from "lucide-react"
+import { toast } from "@/hooks/use-toast"
+import { getCategories, createCategory, updateCategory, deleteCategory, type Category } from "@/lib/categories"
 
 export function CategoryManagement() {
-  const [categories, setCategories] = useState<TreatmentCategory[]>([])
-  const [loading, setLoading] = useState(true)
-  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
-  const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false)
-  const [editingCategory, setEditingCategory] = useState<TreatmentCategory | null>(null)
-  const [deletingCategory, setDeletingCategory] = useState<TreatmentCategory | null>(null)
-  const [deletionImpact, setDeletionImpact] = useState<CategoryDeletionImpact | null>(null)
-  const [reassignmentCategories, setReassignmentCategories] = useState<TreatmentCategory[]>([])
-  const [selectedReassignCategory, setSelectedReassignCategory] = useState<string>("")
-  const [formData, setFormData] = useState<CategoryFormData>({
+  const [categories, setCategories] = useState<Category[]>([])
+  const [filteredCategories, setFilteredCategories] = useState<Category[]>([])
+  const [searchTerm, setSearchTerm] = useState("")
+  const [showInactive, setShowInactive] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  // Dialog states
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [editDialogOpen, setEditDialogOpen] = useState(false)
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [selectedCategory, setSelectedCategory] = useState<Category | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Form state
+  const [formData, setFormData] = useState({
     name: "",
     description: "",
-    color: CATEGORY_COLORS[0],
+    color: "#3b82f6",
     icon: "",
+    is_active: true,
   })
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [analyzing, setAnalyzing] = useState(false)
 
   useEffect(() => {
-    loadCategories()
+    fetchCategories()
   }, [])
 
-  const loadCategories = async () => {
+  useEffect(() => {
+    filterCategories()
+  }, [categories, searchTerm, showInactive])
+
+  const fetchCategories = async () => {
+    setIsLoading(true)
+    setError(null)
     try {
-      setLoading(true)
-      setError(null)
-      console.log("Loading categories...")
-
-      const data = await getCategories(true) // Include usage stats
-      console.log("Categories loaded:", data)
-
+      const data = await getCategories()
       setCategories(data || [])
-    } catch (error) {
-      console.error("Error loading categories:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to load categories"
-      setError(errorMessage)
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      })
+    } catch (err) {
+      console.error("Error fetching categories:", err)
+      setError("Failed to load categories")
     } finally {
-      setLoading(false)
+      setIsLoading(false)
     }
   }
 
-  const handleCreateCategory = async () => {
-    try {
-      setSubmitting(true)
+  const filterCategories = () => {
+    let filtered = categories
 
-      const errors = await validateCategoryData(formData)
-      if (errors.length > 0) {
-        toast({
-          title: "Validation Error",
-          description: errors.join(", "),
-          variant: "destructive",
-        })
-        return
-      }
-
-      await createCategory({
-        name: formData.name,
-        description: formData.description,
-        color: formData.color,
-        icon: formData.icon,
-        is_active: true,
-      })
-
-      toast({
-        title: "Success",
-        description: "Category created successfully",
-      })
-
-      setIsCreateDialogOpen(false)
-      resetForm()
-      loadCategories()
-    } catch (error) {
-      console.error("Error creating category:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to create category"
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      })
-    } finally {
-      setSubmitting(false)
+    if (searchTerm) {
+      filtered = filtered.filter(
+        (category) =>
+          category.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          category.description?.toLowerCase().includes(searchTerm.toLowerCase()),
+      )
     }
-  }
 
-  const handleEditCategory = async () => {
-    if (!editingCategory) return
-
-    try {
-      setSubmitting(true)
-
-      const errors = await validateCategoryData(formData, editingCategory.id)
-      if (errors.length > 0) {
-        toast({
-          title: "Validation Error",
-          description: errors.join(", "),
-          variant: "destructive",
-        })
-        return
-      }
-
-      await updateCategory(editingCategory.id, {
-        name: formData.name,
-        description: formData.description,
-        color: formData.color,
-        icon: formData.icon,
-      })
-
-      toast({
-        title: "Success",
-        description: "Category updated successfully",
-      })
-
-      setIsEditDialogOpen(false)
-      setEditingCategory(null)
-      resetForm()
-      loadCategories()
-    } catch (error) {
-      console.error("Error updating category:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to update category"
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      })
-    } finally {
-      setSubmitting(false)
+    if (!showInactive) {
+      filtered = filtered.filter((category) => category.is_active)
     }
-  }
 
-  const handleDeleteClick = async (category: TreatmentCategory) => {
-    try {
-      setAnalyzing(true)
-      setDeletingCategory(category)
-
-      console.log("Analyzing deletion impact for category:", category.name)
-      const impact = await getCategoryDeletionImpact(category.id)
-      setDeletionImpact(impact)
-
-      if (impact.canDelete) {
-        setIsDeleteDialogOpen(true)
-      } else {
-        // Show reassignment dialog if treatments need to be reassigned
-        const availableCategories = await getCategoriesForReassignment(category.id)
-        setReassignmentCategories(availableCategories)
-        setIsReassignDialogOpen(true)
-      }
-    } catch (error) {
-      console.error("Error analyzing deletion impact:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to analyze deletion impact"
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      })
-    } finally {
-      setAnalyzing(false)
-    }
-  }
-
-  const handleConfirmDelete = async () => {
-    if (!deletingCategory || !deletionImpact) return
-
-    try {
-      setSubmitting(true)
-
-      await deleteCategory(deletingCategory.id)
-
-      toast({
-        title: "Success",
-        description: `Category "${deletingCategory.name}" deleted successfully`,
-      })
-
-      setIsDeleteDialogOpen(false)
-      setDeletingCategory(null)
-      setDeletionImpact(null)
-      loadCategories()
-    } catch (error) {
-      console.error("Error deleting category:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to delete category"
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      })
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const handleReassignAndDelete = async () => {
-    if (!deletingCategory || !deletionImpact || !selectedReassignCategory) return
-
-    try {
-      setSubmitting(true)
-
-      // First reassign all treatments to the new category
-      const treatmentIds = deletionImpact.affectedTreatments.map((t) => t.id)
-      await reassignTreatmentsToCategory(treatmentIds, selectedReassignCategory)
-
-      // Then delete the category
-      await deleteCategory(deletingCategory.id)
-
-      const newCategoryName =
-        reassignmentCategories.find((c) => c.id === selectedReassignCategory)?.name || "selected category"
-
-      toast({
-        title: "Success",
-        description: `${treatmentIds.length} treatment(s) reassigned to "${newCategoryName}" and category "${deletingCategory.name}" deleted successfully`,
-      })
-
-      setIsReassignDialogOpen(false)
-      setDeletingCategory(null)
-      setDeletionImpact(null)
-      setSelectedReassignCategory("")
-      loadCategories()
-    } catch (error) {
-      console.error("Error reassigning and deleting category:", error)
-      const errorMessage = error instanceof Error ? error.message : "Failed to reassign treatments and delete category"
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      })
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const openEditDialog = (category: TreatmentCategory) => {
-    setEditingCategory(category)
-    setFormData({
-      name: category.name,
-      description: category.description || "",
-      color: category.color,
-      icon: category.icon || "",
-    })
-    setIsEditDialogOpen(true)
+    setFilteredCategories(filtered)
   }
 
   const resetForm = () => {
     setFormData({
       name: "",
       description: "",
-      color: CATEGORY_COLORS[0],
+      color: "#3b82f6",
       icon: "",
+      is_active: true,
     })
   }
 
-  const handleCreateDialogOpen = () => {
-    const randomColor = getRandomCategoryColor()
+  const handleCreate = () => {
+    resetForm()
+    setSelectedCategory(null)
+    setCreateDialogOpen(true)
+  }
+
+  const handleEdit = (category: Category) => {
+    setSelectedCategory(category)
     setFormData({
-      name: "",
-      description: "",
-      color: randomColor,
-      icon: "",
+      name: category.name,
+      description: category.description || "",
+      color: category.color || "#3b82f6",
+      icon: category.icon || "",
+      is_active: category.is_active,
     })
-    setIsCreateDialogOpen(true)
+    setEditDialogOpen(true)
   }
 
-  if (loading) {
+  const handleDelete = (category: Category) => {
+    setSelectedCategory(category)
+    setDeleteDialogOpen(true)
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setIsSubmitting(true)
+
+    try {
+      if (selectedCategory) {
+        await updateCategory(selectedCategory.id, formData)
+        toast({ title: "Success", description: "Category updated successfully" })
+        setEditDialogOpen(false)
+      } else {
+        await createCategory(formData)
+        toast({ title: "Success", description: "Category created successfully" })
+        setCreateDialogOpen(false)
+      }
+      await fetchCategories()
+    } catch (error: any) {
+      console.error("Error saving category:", error)
+      toast({
+        title: "Error",
+        description: error.message || "Failed to save category",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleDeleteConfirm = async () => {
+    if (!selectedCategory) return
+    setIsSubmitting(true)
+
+    try {
+      await deleteCategory(selectedCategory.id)
+      toast({ title: "Success", description: "Category deleted successfully" })
+      setDeleteDialogOpen(false)
+      await fetchCategories()
+    } catch (error: any) {
+      console.error("Error deleting category:", error)
+      toast({
+        title: "Error",
+        description: error.message || "Failed to delete category",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const activeCategories = categories.filter((c) => c.is_active)
+  const inactiveCategories = categories.filter((c) => !c.is_active)
+
+  if (isLoading) {
     return (
-      <div className="flex items-center justify-center p-8">
-        <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
-          <p className="text-muted-foreground">Loading categories...</p>
-        </div>
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     )
   }
 
   if (error) {
     return (
-      <div className="flex items-center justify-center p-8">
-        <div className="text-center">
-          <div className="text-red-500 mb-4">
-            <Tag className="h-12 w-12 mx-auto mb-2" />
-            <h3 className="text-lg font-semibold">Error Loading Categories</h3>
-            <p className="text-sm text-muted-foreground">{error}</p>
-          </div>
-          <Button onClick={loadCategories} variant="outline">
-            Try Again
-          </Button>
-        </div>
-      </div>
+      <Card>
+        <CardContent className="p-8 text-center">
+          <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
+          <p className="text-destructive mb-4">{error}</p>
+          <Button onClick={fetchCategories}>Try Again</Button>
+        </CardContent>
+      </Card>
     )
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">Treatment Categories</h2>
-          <p className="text-muted-foreground">Organize your treatments with categories</p>
-        </div>
-        <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={handleCreateDialogOpen}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Category
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[425px]">
-            <DialogHeader>
-              <DialogTitle>Create New Category</DialogTitle>
-              <DialogDescription>Add a new category to organize your treatments.</DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid gap-2">
-                <Label htmlFor="name">Name</Label>
-                <Input
-                  id="name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Category name"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="description">Description</Label>
-                <Textarea
-                  id="description"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Category description (optional)"
-                  rows={3}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label>Color</Label>
-                <div className="flex flex-wrap gap-2">
-                  {CATEGORY_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      className={`w-8 h-8 rounded-full border-2 ${
-                        formData.color === color ? "border-foreground" : "border-muted"
-                      }`}
-                      style={{ backgroundColor: color }}
-                      onClick={() => setFormData({ ...formData, color })}
-                    />
-                  ))}
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="icon">Icon (optional)</Label>
-                <Input
-                  id="icon"
-                  value={formData.icon}
-                  onChange={(e) => setFormData({ ...formData, icon: e.target.value })}
-                  placeholder="Icon name or emoji"
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsCreateDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleCreateCategory} disabled={submitting}>
-                {submitting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Creating...
-                  </>
-                ) : (
-                  "Create Category"
-                )}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {categories.map((category) => (
-          <Card key={category.id} className="relative">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 rounded-full" style={{ backgroundColor: category.color }} />
-                  <CardTitle className="text-lg">{category.name}</CardTitle>
-                  {category.icon && <span className="text-lg">{category.icon}</span>}
-                </div>
-                <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => openEditDialog(category)}>
-                    <Edit className="h-4 w-4" />
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => handleDeleteClick(category)} disabled={analyzing}>
-                    {analyzing && deletingCategory?.id === category.id ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-4 w-4" />
-                    )}
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {category.description && <CardDescription className="mb-3">{category.description}</CardDescription>}
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant={category.is_active ? "default" : "secondary"}>
-                  {category.is_active ? "Active" : "Inactive"}
-                </Badge>
-                {category.treatment_count !== undefined && (
-                  <Badge variant="outline">{category.treatment_count} treatments</Badge>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {categories.length === 0 && (
+      {/* Stats Cards */}
+      <div className="grid gap-4 md:grid-cols-3">
         <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12">
-            <Tag className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No categories yet</h3>
-            <p className="text-muted-foreground text-center mb-4">
-              Create your first category to start organizing your treatments.
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Categories</CardTitle>
+            <Tags className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{categories.length}</div>
+            <p className="text-xs text-muted-foreground">
+              {activeCategories.length} active, {inactiveCategories.length} inactive
             </p>
-            <Button onClick={handleCreateDialogOpen}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Category
-            </Button>
           </CardContent>
         </Card>
-      )}
 
-      {/* Edit Dialog */}
-      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="sm:max-w-[425px]">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Active Categories</CardTitle>
+            <Eye className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{activeCategories.length}</div>
+            <p className="text-xs text-muted-foreground">Currently in use</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Color Themes</CardTitle>
+            <Palette className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{new Set(categories.map((c) => c.color).filter(Boolean)).size}</div>
+            <p className="text-xs text-muted-foreground">Unique colors used</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col sm:flex-row gap-4 flex-1">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+            <Input
+              placeholder="Search categories..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10"
+            />
+          </div>
+          <div className="flex items-center space-x-2">
+            <Switch id="show-inactive" checked={showInactive} onCheckedChange={setShowInactive} />
+            <Label htmlFor="show-inactive" className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+              {showInactive ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+              Show inactive
+            </Label>
+            {showInactive && inactiveCategories.length > 0 && (
+              <Badge variant="secondary" className="ml-2">
+                {inactiveCategories.length} inactive
+              </Badge>
+            )}
+          </div>
+        </div>
+        <Button onClick={handleCreate}>
+          <Plus className="mr-2 h-4 w-4" />
+          Add Category
+        </Button>
+      </div>
+
+      {/* Categories Table */}
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Color</TableHead>
+                <TableHead>Description</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-[70px]">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredCategories.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center py-8">
+                    <div className="text-muted-foreground">
+                      {categories.length === 0 ? "No categories found" : "No categories match your search"}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filteredCategories.map((category) => (
+                  <TableRow key={category.id} className={!category.is_active ? "opacity-60" : ""}>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        {category.icon && <span className="text-lg">{category.icon}</span>}
+                        <div>
+                          <div className="font-medium">{category.name}</div>
+                          {!category.is_active && (
+                            <Badge variant="outline" className="text-xs mt-1">
+                              Inactive
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="h-4 w-4 rounded-full border"
+                          style={{ backgroundColor: category.color || "#3b82f6" }}
+                        />
+                        <span className="text-sm text-muted-foreground font-mono">{category.color || "#3b82f6"}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="max-w-xs truncate text-sm text-muted-foreground">
+                        {category.description || "—"}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={category.is_active ? "default" : "secondary"}>
+                        {category.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" className="h-8 w-8 p-0">
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => handleEdit(category)}>
+                            <Edit className="mr-2 h-4 w-4" />
+                            Edit
+                          </DropdownMenuItem>
+                          <DropdownMenuItem className="text-destructive" onClick={() => handleDelete(category)}>
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      {/* Create/Edit Dialog */}
+      <Dialog
+        open={createDialogOpen || editDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCreateDialogOpen(false)
+            setEditDialogOpen(false)
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Edit Category</DialogTitle>
-            <DialogDescription>Update the category information.</DialogDescription>
+            <DialogTitle>{selectedCategory ? "Edit Category" : "Create Category"}</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="edit-name">Name</Label>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="name">Name *</Label>
               <Input
-                id="edit-name"
+                id="name"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                placeholder="Category name"
+                required
               />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="edit-description">Description</Label>
+
+            <div className="space-y-2">
+              <Label htmlFor="description">Description</Label>
               <Textarea
-                id="edit-description"
+                id="description"
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Category description (optional)"
                 rows={3}
               />
             </div>
-            <div className="grid gap-2">
-              <Label>Color</Label>
-              <div className="flex flex-wrap gap-2">
-                {CATEGORY_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    className={`w-8 h-8 rounded-full border-2 ${
-                      formData.color === color ? "border-foreground" : "border-muted"
-                    }`}
-                    style={{ backgroundColor: color }}
-                    onClick={() => setFormData({ ...formData, color })}
-                  />
-                ))}
+
+            <div className="space-y-2">
+              <Label htmlFor="color">Color</Label>
+              <div className="flex items-center gap-3">
+                <input
+                  type="color"
+                  id="color"
+                  value={formData.color}
+                  onChange={(e) => setFormData({ ...formData, color: e.target.value })}
+                  className="w-12 h-10 rounded border cursor-pointer"
+                />
+                <Input
+                  value={formData.color}
+                  onChange={(e) => setFormData({ ...formData, color: e.target.value })}
+                  placeholder="#3b82f6"
+                  className="font-mono"
+                />
               </div>
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="edit-icon">Icon (optional)</Label>
+
+            <div className="space-y-2">
+              <Label htmlFor="icon">Icon (optional)</Label>
               <Input
-                id="edit-icon"
+                id="icon"
                 value={formData.icon}
                 onChange={(e) => setFormData({ ...formData, icon: e.target.value })}
-                placeholder="Icon name or emoji"
+                placeholder="e.g., ✨ 🌟 💆"
               />
+              <p className="text-xs text-muted-foreground">Use an emoji or symbol to represent this category</p>
             </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleEditCategory} disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Updating...
-                </>
-              ) : (
-                "Update Category"
-              )}
-            </Button>
-          </DialogFooter>
+
+            <div className="flex items-center space-x-2">
+              <Switch
+                id="is_active"
+                checked={formData.is_active}
+                onCheckedChange={(checked) => setFormData({ ...formData, is_active: checked })}
+              />
+              <Label htmlFor="is_active">Active</Label>
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setCreateDialogOpen(false)
+                  setEditDialogOpen(false)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {selectedCategory ? "Update" : "Create"}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
 
-      {/* Simple Delete Confirmation Dialog */}
-      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+      {/* Delete Dialog */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <Info className="h-5 w-5 text-green-600" />
-              Delete Category
-            </AlertDialogTitle>
-            <AlertDialogDescription className="space-y-2">
-              <p>Are you sure you want to delete "{deletingCategory?.name}"?</p>
-              <p className="text-green-600 font-medium">
-                ✓ Safe to delete: No treatments are assigned to this category
-              </p>
-              <p className="text-sm text-muted-foreground">This action cannot be undone.</p>
+            <AlertDialogTitle>Delete Category</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete "{selectedCategory?.name}"? This action cannot be undone and may affect
+              treatments using this category.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleConfirmDelete}
-              disabled={submitting}
+              onClick={handleDeleteConfirm}
+              disabled={isSubmitting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {submitting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Deleting...
-                </>
-              ) : (
-                "Delete Category"
-              )}
+              {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Delete
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* Reassignment Dialog */}
-      <Dialog open={isReassignDialogOpen} onOpenChange={setIsReassignDialogOpen}>
-        <DialogContent className="sm:max-w-[600px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-amber-600" />
-              Cannot Delete Category
-            </DialogTitle>
-            <DialogDescription>
-              This category has treatments assigned to it. You must reassign them first.
-            </DialogDescription>
-          </DialogHeader>
-
-          {deletionImpact && (
-            <div className="space-y-4">
-              {/* Impact Summary */}
-              <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
-                <h4 className="font-semibold text-amber-800 mb-2">Deletion Impact</h4>
-                <div className="space-y-1 text-sm text-amber-700">
-                  <p>• {deletionImpact.totalTreatments} treatment(s) assigned to this category</p>
-                  <p>
-                    • {deletionImpact.activeTreatments} active, {deletionImpact.inactiveTreatments} inactive
-                  </p>
-                  {deletionImpact.visitHistory.totalVisits > 0 && (
-                    <p>
-                      • {deletionImpact.visitHistory.totalVisits} client visit(s) in history reference these treatments
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Affected Treatments */}
-              <div>
-                <h4 className="font-semibold mb-2">Affected Treatments</h4>
-                <div className="max-h-32 overflow-y-auto border rounded-lg">
-                  {deletionImpact.affectedTreatments.map((treatment) => (
-                    <div key={treatment.id} className="flex items-center justify-between p-2 border-b last:border-b-0">
-                      <span className="text-sm">{treatment.name}</span>
-                      <Badge variant={treatment.is_active ? "default" : "secondary"}>
-                        {treatment.is_active ? "Active" : "Inactive"}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Reassignment Selection */}
-              <div>
-                <Label htmlFor="reassign-category">Reassign treatments to:</Label>
-                <Select value={selectedReassignCategory} onValueChange={setSelectedReassignCategory}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {reassignmentCategories.map((category) => (
-                      <SelectItem key={category.id} value={category.id}>
-                        <div className="flex items-center gap-2">
-                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                          {category.name}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Historical Data Notice */}
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                <p className="text-sm text-blue-700">
-                  <Info className="h-4 w-4 inline mr-1" />
-                  Historical client visit data will be preserved regardless of category changes.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsReassignDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleReassignAndDelete}
-              disabled={!selectedReassignCategory || submitting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Processing...
-                </>
-              ) : (
-                "Reassign & Delete"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

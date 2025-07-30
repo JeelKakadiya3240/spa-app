@@ -28,6 +28,36 @@ export interface ClientSession {
   last_used_at: string
 }
 
+export interface ClientPackage {
+  id: string
+  client_id: string
+  package_id: string
+  purchase_date: string
+  expiry_date?: string
+  sessions_total: number
+  sessions_used: number
+  sessions_remaining: number
+  amount_paid: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface ClientAppointment {
+  id: string
+  client_id: string
+  location_id: string
+  treatment_id?: string
+  package_session_id?: string
+  appointment_date: string
+  duration: number
+  status: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
+  notes?: string
+  staff_id?: string
+  created_at: string
+  updated_at: string
+}
+
 export interface ClientAuthResult {
   success: boolean
   client?: ClientProfile
@@ -186,7 +216,54 @@ export async function updateClientProfile(id: string, updates: Partial<ClientPro
   }
 }
 
-// Get client session
+// Get client packages
+export async function getClientPackages(clientId: string): Promise<ClientPackage[]> {
+  const supabase = createClient()
+
+  try {
+    const { data, error } = await supabase
+      .from("client_packages")
+      .select("*")
+      .eq("client_id", clientId)
+      .order("purchase_date", { ascending: false })
+
+    if (error) {
+      console.error("Error fetching client packages:", error)
+      throw new Error(error.message || "Failed to fetch client packages")
+    }
+
+    return data || []
+  } catch (error) {
+    console.error("Error in getClientPackages:", error)
+    throw error
+  }
+}
+
+// Get client appointments
+export async function getClientAppointments(clientId: string): Promise<ClientAppointment[]> {
+  const supabase = createClient()
+
+  try {
+    const { data, error } = await supabase
+      .from("client_appointments")
+      .select("*")
+      .eq("client_id", clientId)
+      .order("appointment_date", { ascending: false })
+      .limit(20)
+
+    if (error) {
+      console.error("Error fetching client appointments:", error)
+      throw new Error(error.message || "Failed to fetch client appointments")
+    }
+
+    return data || []
+  } catch (error) {
+    console.error("Error in getClientAppointments:", error)
+    throw error
+  }
+}
+
+// Create client session
 export async function createClientSession(
   clientId: string,
   loginMethod: "credentials" | "qr_code" = "credentials",

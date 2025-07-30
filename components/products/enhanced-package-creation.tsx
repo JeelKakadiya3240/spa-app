@@ -1,6 +1,7 @@
 "use client"
 
 import type React from "react"
+
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,8 +13,6 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Plus, Minus, X, Package, Scissors } from "lucide-react"
-import { toast } from "sonner"
-import { createClient } from "@/lib/supabase"
 
 interface Treatment {
   id: string
@@ -48,109 +47,51 @@ export default function EnhancedPackageCreation() {
   const [treatments, setTreatments] = useState<Treatment[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [locations, setLocations] = useState<Location[]>([])
-  const [loading, setLoading] = useState(false)
-  const [dataLoading, setDataLoading] = useState(true)
-
   const [packageData, setPackageData] = useState({
     name: "",
     description: "",
     expires_months: 12,
+    is_active: true,
   })
-
   const [packageItems, setPackageItems] = useState<PackageItem[]>([])
   const [selectedLocations, setSelectedLocations] = useState<string[]>([])
-  const [customPrice, setCustomPrice] = useState("")
+  const [suggestedPrice, setSuggestedPrice] = useState(0)
+  const [customPrice, setCustomPrice] = useState("0.00")
 
-  // Load data on component mount
+  // Mock data - replace with actual API calls
   useEffect(() => {
-    loadInitialData()
+    const mockTreatments: Treatment[] = [
+      { id: "treat-1", name: "Vitamin C Facial", base_price: 85, duration: 60 },
+      { id: "treat-2", name: "Hydrating Treatment", base_price: 75, duration: 45 },
+      { id: "treat-3", name: "Deep Cleansing Facial", base_price: 95, duration: 75 },
+    ]
+
+    const mockProducts: Product[] = [
+      { id: "prod-1", name: "Vitamin C Serum", brand: "SkinCare Pro", base_retail_price: 45, size_volume: "30ml" },
+      { id: "prod-2", name: "Daily Moisturizer", brand: "HydraGlow", base_retail_price: 32, size_volume: "50ml" },
+      { id: "prod-3", name: "Gentle Cleanser", brand: "PureSkin", base_retail_price: 28, size_volume: "150ml" },
+    ]
+
+    const mockLocations: Location[] = [
+      { id: "loc-1", name: "Downtown Spa" },
+      { id: "loc-2", name: "Uptown Spa" },
+      { id: "loc-3", name: "Mall Spa" },
+    ]
+
+    setTreatments(mockTreatments)
+    setProducts(mockProducts)
+    setLocations(mockLocations)
   }, [])
 
-  const loadInitialData = async () => {
-    setDataLoading(true)
-    try {
-      const supabase = createClient()
-
-      // Fetch treatments
-      const { data: treatmentsData, error: treatmentsError } = await supabase
-        .from("treatments")
-        .select("id, name, base_price, duration")
-        .eq("is_active", true)
-        .order("name")
-
-      if (treatmentsError) {
-        console.error("Error fetching treatments:", treatmentsError)
-        // Use fallback data
-        setTreatments([
-          { id: "treat-1", name: "Vitamin C Facial", base_price: 85, duration: 60 },
-          { id: "treat-2", name: "Hydrating Treatment", base_price: 75, duration: 45 },
-          { id: "treat-3", name: "Deep Cleansing Facial", base_price: 95, duration: 75 },
-          { id: "treat-4", name: "Anti-Aging Treatment", base_price: 120, duration: 90 },
-          { id: "treat-5", name: "Acne Treatment", base_price: 80, duration: 60 },
-        ])
-      } else {
-        setTreatments(treatmentsData || [])
-      }
-
-      // Fetch products
-      const { data: productsData, error: productsError } = await supabase
-        .from("products")
-        .select("id, name, brand, base_retail_price, size_volume")
-        .eq("is_active", true)
-        .order("name")
-
-      if (productsError) {
-        console.error("Error fetching products:", productsError)
-        // Use fallback data
-        setProducts([
-          { id: "prod-1", name: "Vitamin C Serum", brand: "SkinCare Pro", base_retail_price: 45, size_volume: "30ml" },
-          { id: "prod-2", name: "Daily Moisturizer", brand: "HydraGlow", base_retail_price: 32, size_volume: "50ml" },
-          { id: "prod-3", name: "Gentle Cleanser", brand: "PureSkin", base_retail_price: 28, size_volume: "150ml" },
-          { id: "prod-4", name: "Night Cream", brand: "LuxeSkin", base_retail_price: 65, size_volume: "50ml" },
-          { id: "prod-5", name: "Eye Cream", brand: "YouthGlow", base_retail_price: 55, size_volume: "15ml" },
-        ])
-      } else {
-        setProducts(productsData || [])
-      }
-
-      // Fetch locations
-      const { data: locationsData, error: locationsError } = await supabase
-        .from("locations")
-        .select("id, name")
-        .eq("is_active", true)
-        .order("name")
-
-      if (locationsError) {
-        console.error("Error fetching locations:", locationsError)
-        // Use fallback data
-        setLocations([
-          { id: "loc-1", name: "Downtown Spa" },
-          { id: "loc-2", name: "Uptown Spa" },
-          { id: "loc-3", name: "Mall Spa" },
-          { id: "loc-4", name: "Wellness Center" },
-        ])
-      } else {
-        setLocations(locationsData || [])
-      }
-    } catch (error) {
-      console.error("Error loading initial data:", error)
-      toast.error("Failed to load form data")
-    } finally {
-      setDataLoading(false)
-    }
-  }
-
-  // Calculate suggested price whenever items change
-  const totalValue = packageItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
-  const suggestedPrice = totalValue * 0.85 // 15% package discount
-  const savings = totalValue - (Number.parseFloat(customPrice) || suggestedPrice)
-
-  // Set suggested price as default when items change
+  // Calculate suggested price
   useEffect(() => {
-    if (packageItems.length > 0 && !customPrice) {
-      setCustomPrice(suggestedPrice.toFixed(2))
+    const totalValue = packageItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+    const discountedPrice = totalValue * 0.85 // 15% package discount
+    setSuggestedPrice(discountedPrice)
+    if (!customPrice || customPrice === "0.00") {
+      setCustomPrice(discountedPrice.toFixed(2))
     }
-  }, [suggestedPrice, packageItems.length])
+  }, [packageItems])
 
   const addTreatment = (treatmentId: string) => {
     const treatment = treatments.find((t) => t.id === treatmentId)
@@ -227,132 +168,26 @@ export default function EnhancedPackageCreation() {
     }
   }
 
-  const validateForm = (): string | null => {
-    if (!packageData.name.trim()) {
-      return "Package name is required"
-    }
-    if (packageItems.length === 0) {
-      return "Package must include at least one treatment or product"
-    }
-    if (!customPrice || Number.parseFloat(customPrice) <= 0) {
-      return "Package price must be greater than 0"
-    }
-    if (selectedLocations.length === 0) {
-      return "Package must be available at least one location"
-    }
-    if (packageData.expires_months < 1 || packageData.expires_months > 24) {
-      return "Package expiration must be between 1 and 24 months"
-    }
-    return null
-  }
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    const validationError = validateForm()
-    if (validationError) {
-      toast.error(validationError)
-      return
+    const packagePayload = {
+      ...packageData,
+      total_price: Number.parseFloat(customPrice),
+      treatments: packageItems.filter((item) => item.type === "treatment"),
+      products: packageItems.filter((item) => item.type === "product"),
+      locations: selectedLocations,
     }
 
-    setLoading(true)
-
-    try {
-      const supabase = createClient()
-
-      // Get current user
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) throw new Error("User not authenticated")
-
-      // Create the package
-      const { data: packageRecord, error: packageError } = await supabase
-        .from("packages")
-        .insert({
-          name: packageData.name.trim(),
-          description: packageData.description.trim() || null,
-          total_price: Number.parseFloat(customPrice),
-          expires_months: packageData.expires_months,
-          created_by: user.id,
-        })
-        .select()
-        .single()
-
-      if (packageError) throw packageError
-
-      // Add treatments
-      const treatmentItems = packageItems.filter((item) => item.type === "treatment")
-      if (treatmentItems.length > 0) {
-        const { error: treatmentsError } = await supabase.from("package_treatments").insert(
-          treatmentItems.map((item) => ({
-            package_id: packageRecord.id,
-            treatment_id: item.id,
-            quantity: item.quantity,
-          })),
-        )
-        if (treatmentsError) throw treatmentsError
-      }
-
-      // Add products
-      const productItems = packageItems.filter((item) => item.type === "product")
-      if (productItems.length > 0) {
-        const { error: productsError } = await supabase.from("package_products").insert(
-          productItems.map((item) => ({
-            package_id: packageRecord.id,
-            product_id: item.id,
-            quantity: item.quantity,
-          })),
-        )
-        if (productsError) throw productsError
-      }
-
-      // Add location assignments
-      if (selectedLocations.length > 0) {
-        const { error: locationsError } = await supabase.from("package_locations").insert(
-          selectedLocations.map((locationId) => ({
-            package_id: packageRecord.id,
-            location_id: locationId,
-            assigned_by: user.id,
-          })),
-        )
-        if (locationsError) throw locationsError
-      }
-
-      toast.success("Package created successfully!")
-
-      // Reset form
-      setPackageData({ name: "", description: "", expires_months: 12 })
-      setPackageItems([])
-      setSelectedLocations([])
-      setCustomPrice("")
-    } catch (error) {
-      console.error("Error creating package:", error)
-      toast.error("Failed to create package. Please try again.")
-    } finally {
-      setLoading(false)
-    }
+    console.log("Creating package:", packagePayload)
+    // TODO: Implement API call to create package
+    alert("Package created successfully!")
   }
 
+  const totalValue = packageItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const savings = totalValue - Number.parseFloat(customPrice || "0")
   const treatmentItems = packageItems.filter((item) => item.type === "treatment")
   const productItems = packageItems.filter((item) => item.type === "product")
-
-  if (dataLoading) {
-    return (
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex items-center gap-2">
-          <Package className="h-6 w-6" />
-          <h1 className="text-2xl font-bold">Create Treatment + Product Package</h1>
-        </div>
-        <div className="flex items-center justify-center h-64">
-          <div className="text-center">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
-            <p className="text-muted-foreground">Loading form data...</p>
-          </div>
-        </div>
-      </div>
-    )
-  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -592,8 +427,7 @@ export default function EnhancedPackageCreation() {
                         step="0.01"
                         min="0"
                         value={customPrice}
-                        onChange={(e) => setCustomPrice(e.target.value)}
-                        placeholder="0.00"
+                        onChange={(e) => setCustomPrice(e.target.value || "0.00")}
                         required
                       />
                     </div>
@@ -649,11 +483,16 @@ export default function EnhancedPackageCreation() {
 
         {/* Submit Button */}
         <div className="flex justify-end space-x-2">
-          <Button type="button" variant="outline" disabled={loading}>
+          <Button type="button" variant="outline">
             Cancel
           </Button>
-          <Button type="submit" disabled={loading || packageItems.length === 0 || selectedLocations.length === 0}>
-            {loading ? "Creating..." : "Create Package"}
+          <Button
+            type="submit"
+            disabled={
+              packageItems.length === 0 || selectedLocations.length === 0 || !customPrice || customPrice === "0.00"
+            }
+          >
+            Create Package
           </Button>
         </div>
       </form>

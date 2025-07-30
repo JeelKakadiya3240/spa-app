@@ -1,36 +1,25 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase"
-import { getProductCategories } from "@/lib/products"
 
-// GET /api/products/categories - Get all product categories
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
-    const { data: categories, error } = await getProductCategories()
+    const supabase = createClient()
+
+    const { data: categories, error } = await supabase
+      .from("product_categories")
+      .select("*")
+      .eq("is_active", true)
+      .order("name")
 
     if (error) {
-      console.error("Error from getProductCategories:", error)
-      return NextResponse.json(
-        {
-          success: false,
-          error: error.message || "Failed to fetch product categories",
-        },
-        { status: 500 },
-      )
+      console.error("Error fetching categories:", error)
+      return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    return NextResponse.json({
-      success: true,
-      data: categories || [],
-    })
+    return NextResponse.json({ success: true, categories })
   } catch (error) {
-    console.error("GET /api/products/categories error:", error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: error instanceof Error ? error.message : "Failed to fetch product categories",
-      },
-      { status: 500 },
-    )
+    console.error("API Error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
 

@@ -88,94 +88,12 @@ function LocationTreatmentPageContent() {
   // Debug state
   const [debugInfo, setDebugInfo] = useState<any>(null)
 
-  // Helper function to update stats
-  const updateStats = (treatments: LocationTreatment[]) => {
-    const totalTreatments = treatments.length
-    const activeTreatments = treatments.filter(t => t.is_active).length
-    const inactiveTreatments = totalTreatments - activeTreatments
-    const avgPrice = treatments.length > 0
-      ? treatments.reduce((sum, t) => sum + (t.price || t.treatment?.base_price || 0), 0) / treatments.length
-      : 0
-
-    setStats({
-      totalTreatments,
-      activeTreatments,
-      inactiveTreatments,
-      avgPrice
-    })
-  }
-
   useEffect(() => {
     if (locationSlug) {
       console.log("🔍 [DEBUG] LocationSlug changed:", locationSlug)
       loadLocationData()
     }
   }, [locationSlug])
-
-  // Set up real-time subscriptions for location treatments
-  useEffect(() => {
-    if (!location?.id) return
-
-    const { createClient } = require("@/lib/supabase")
-    const supabase = createClient()
-
-    const subscription = supabase
-      .channel(`location-treatments-${location.id}`)
-      .on('postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'location_treatments',
-          filter: `location_id=eq.${location.id}`
-        },
-        (payload) => {
-          console.log('🔄 Real-time location treatment change:', payload)
-          // Reload location treatments when changes occur
-          loadLocationTreatments()
-        }
-      )
-      .on('postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'location_treatment_price_history',
-          filter: `location_id=eq.${location.id}`
-        },
-        (payload) => {
-          console.log('🔄 Real-time price history change:', payload)
-          // Reload price history when changes occur
-          loadPriceHistory()
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(subscription)
-    }
-  }, [location?.id])
-
-  const loadLocationTreatments = async () => {
-    if (!location?.id) return
-
-    try {
-      const treatments = await getLocationTreatments(location.id)
-      setLocationTreatments(treatments)
-      updateStats(treatments)
-    } catch (err) {
-      console.error("Error loading location treatments:", err)
-    }
-  }
-
-  const loadPriceHistory = async () => {
-    if (!location?.id) return
-
-    try {
-      const history = await getLocationTreatmentPriceHistory(location.id)
-      setPriceHistory(history)
-    } catch (err) {
-      console.error("Error loading price history:", err)
-    }
-  }
 
   const loadLocationData = async () => {
     if (!locationSlug) {
@@ -975,7 +893,7 @@ function LocationTreatmentPageContent() {
 
 export default function LocationTreatmentPage() {
   return (
-    <DashboardLayout currentPath="/locations">
+    <DashboardLayout>
       <LocationTreatmentPageContent />
     </DashboardLayout>
   )

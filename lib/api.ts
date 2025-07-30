@@ -39,6 +39,24 @@ interface UpdateLocationData {
   email?: string
 }
 
+interface Client {
+  id: string
+  first_name: string
+  last_name: string
+  full_name: string
+  email: string
+  phone: string
+  membership_number: string
+  qr_code: string
+  date_of_birth?: string
+  preferred_location_id?: string
+  created_at: string
+  updated_at: string
+  last_visit?: string
+  total_visits: number
+  is_active: boolean
+}
+
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
   auth: {
     autoRefreshToken: false,
@@ -275,6 +293,155 @@ export async function getLocationStats(locationId: string, days = 30) {
     console.error("Error fetching location stats:", error)
     return { error: "Failed to fetch location stats" }
   }
+}
+
+// Client management functions
+export async function getAllClients(): Promise<Client[]> {
+  try {
+    console.log("🔄 Fetching all clients from client_profiles table...")
+
+    const { data: clients, error } = await supabaseAdmin
+      .from("client_profiles")
+      .select("*")
+      .order("created_at", { ascending: false })
+
+    if (error) {
+      console.error("❌ Error fetching clients:", error)
+      throw new Error(error.message || "Failed to fetch clients")
+    }
+
+    console.log(`✅ Successfully fetched ${clients?.length || 0} clients`)
+    return clients || []
+  } catch (error) {
+    console.error("❌ Error in getAllClients:", error)
+    throw error
+  }
+}
+
+export async function getClientById(clientId: string): Promise<Client | null> {
+  try {
+    console.log(`🔄 Fetching client by ID: ${clientId}`)
+
+    const { data: client, error } = await supabaseAdmin.from("client_profiles").select("*").eq("id", clientId).single()
+
+    if (error) {
+      if (error.code === "PGRST116") {
+        console.log("ℹ️ Client not found")
+        return null
+      }
+      console.error("❌ Error fetching client:", error)
+      throw new Error(error.message || "Failed to fetch client")
+    }
+
+    console.log("✅ Client fetched successfully")
+    return client
+  } catch (error) {
+    console.error("❌ Error in getClientById:", error)
+    throw error
+  }
+}
+
+export async function createNewClient(clientData: Partial<Client>): Promise<Client> {
+  try {
+    console.log("🔄 Creating new client...")
+
+    const newClient = {
+      ...clientData,
+      full_name:
+        clientData.first_name && clientData.last_name
+          ? `${clientData.first_name} ${clientData.last_name}`.trim()
+          : clientData.full_name || clientData.email || "",
+      membership_number: clientData.membership_number || generateMembershipNumber(),
+      qr_code: clientData.qr_code || generateQRCode(),
+      is_active: clientData.is_active !== undefined ? clientData.is_active : true,
+      total_visits: clientData.total_visits || 0,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+
+    const { data: client, error } = await supabaseAdmin.from("client_profiles").insert([newClient]).select().single()
+
+    if (error) {
+      console.error("❌ Error creating client:", error)
+      throw new Error(error.message || "Failed to create client")
+    }
+
+    console.log("✅ Client created successfully")
+    return client
+  } catch (error) {
+    console.error("❌ Error in createNewClient:", error)
+    throw error
+  }
+}
+
+export async function updateClient(clientId: string, updates: Partial<Client>): Promise<Client> {
+  try {
+    console.log(`🔄 Updating client: ${clientId}`)
+
+    // Calculate full_name if first_name or last_name changed
+    if (updates.first_name || updates.last_name) {
+      const current = await getClientById(clientId)
+      if (current) {
+        const firstName = updates.first_name || current.first_name
+        const lastName = updates.last_name || current.last_name
+        updates.full_name = `${firstName || ""} ${lastName || ""}`.trim() || updates.email || current.email
+      }
+    }
+
+    const { data: client, error } = await supabaseAdmin
+      .from("client_profiles")
+      .update({
+        ...updates,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", clientId)
+      .select()
+      .single()
+
+    if (error) {
+      console.error("❌ Error updating client:", error)
+      throw new Error(error.message || "Failed to update client")
+    }
+
+    console.log("✅ Client updated successfully")
+    return client
+  } catch (error) {
+    console.error("❌ Error in updateClient:", error)
+    throw error
+  }
+}
+
+export async function deleteClient(clientId: string): Promise<boolean> {
+  try {
+    console.log(`🔄 Deleting client: ${clientId}`)
+
+    const { error } = await supabaseAdmin.from("client_profiles").delete().eq("id", clientId)
+
+    if (error) {
+      console.error("❌ Error deleting client:", error)
+      throw new Error(error.message || "Failed to delete client")
+    }
+
+    console.log("✅ Client deleted successfully")
+    return true
+  } catch (error) {
+    console.error("❌ Error in deleteClient:", error)
+    throw error
+  }
+}
+
+// Helper functions
+function generateMembershipNumber(): string {
+  const prefix = "JSO"
+  const timestamp = Date.now().toString().slice(-6)
+  const random = Math.floor(Math.random() * 1000)
+    .toString()
+    .padStart(3, "0")
+  return `${prefix}${timestamp}${random}`
+}
+
+function generateQRCode(): string {
+  return `QR${Date.now()}${Math.floor(Math.random() * 10000)}`
 }
 
 async function validateLocationSlug(slug: string, excludeLocationId?: string) {

@@ -4,13 +4,13 @@ import type { LocationTreatmentPriceHistory } from "@/lib/types" // Declare the 
 export interface Location {
   id: string
   name: string
-  slug?: string | null
-  address?: string | null
-  city?: string | null
-  state?: string | null
-  zip_code?: string | null
-  phone?: string | null
-  email?: string | null
+  slug: string
+  address?: string
+  city: string
+  state: string
+  zip_code?: string
+  phone?: string
+  email?: string
   is_active: boolean
   created_at: string
   updated_at: string
@@ -1037,82 +1037,20 @@ export async function createLocation(locationData: Omit<Location, "id" | "create
 
     const supabase = createClient()
 
-    // Check authentication
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    console.log("🔍 [DEBUG] Current user:", user?.id, user?.email)
-    if (authError) {
-      console.error("🔍 [DEBUG] Auth error:", authError)
-      return { success: false, error: "Authentication error: " + authError.message }
-    }
-    if (!user) {
-      return { success: false, error: "User not authenticated" }
-    }
-
-    // Ensure required fields are present
-    if (!locationData.name?.trim()) {
-      return { success: false, error: "Location name is required" }
-    }
-
-    // Prepare data for insertion, ensuring all fields match database schema
-    const insertData = {
-      name: locationData.name.trim(),
-      slug: locationData.slug || null,
-      address: locationData.address || null,
-      city: locationData.city || null,
-      state: locationData.state || null,
-      zip_code: locationData.zip_code || null,
-      phone: locationData.phone || null,
-      email: locationData.email || null,
-      is_active: locationData.is_active ?? true,
-    }
-
-    console.log("🔍 [DEBUG] Prepared insert data:", insertData)
-
-    const { data, error } = await supabase.from("locations").insert(insertData).select().single()
+    const { data, error } = await supabase.from("locations").insert(locationData).select().single()
 
     if (error) {
       console.error("❌ [DEBUG] Error creating location:", error)
-      console.error("❌ [DEBUG] Error details:", {
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-        code: error.code
-      })
-
-      // Provide more specific error messages based on error codes
-      let errorMessage = error.message || "Unknown database error"
-
-      if (error.code === "23505") {
-        errorMessage = "A location with this name or slug already exists"
-      } else if (error.code === "23502") {
-        errorMessage = "Required field is missing"
-      } else if (error.code === "42501") {
-        errorMessage = "Permission denied. You may not have access to create locations"
-      }
-
-      return { success: false, error: errorMessage }
+      return { success: false, error: error.message }
     }
 
     console.log("✅ [DEBUG] Location created successfully:", data.id)
     return { success: true, location: data }
   } catch (error) {
     console.error("❌ [DEBUG] Error in createLocation:", error)
-    console.error("❌ [DEBUG] Error type:", typeof error)
-    console.error("❌ [DEBUG] Error constructor:", error?.constructor?.name)
-
-    let errorMessage = "Unknown error occurred"
-
-    if (error instanceof Error) {
-      errorMessage = error.message
-    } else if (typeof error === "string") {
-      errorMessage = error
-    } else if (error && typeof error === "object") {
-      errorMessage = JSON.stringify(error)
-    }
-
     return {
       success: false,
-      error: errorMessage,
+      error: error instanceof Error ? error.message : "Unknown error",
     }
   }
 }
