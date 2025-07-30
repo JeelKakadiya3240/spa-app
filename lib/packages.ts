@@ -10,693 +10,232 @@ const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, proces
   },
 })
 
-export type Package = {
+export interface Package {
   id: string
+  created_at: string
   name: string
   description: string | null
-  total_price: number
-  expires_months: number
-  location_ids: string[]
-  treatments: string[]
-  products: string[]
+  base_price: number
+  sessions_included: number
+  validity_days: number
   is_active: boolean
-  created_at: string
-  updated_at: string
-  // Add location data for editing
-  locations?: PackageLocation[]
+  deleted_at?: string | null
+  package_type: "treatment" | "service" | "membership"
+  treatment_ids?: string[]
+  location_settings?: PackageLocationSetting[]
 }
 
-export interface PackageTreatment {
-  id: string
-  package_id: string
-  treatment_id: string
-  quantity: number
-  created_at: string
-  // Joined treatment data
-  treatment?: {
-    id: string
-    name: string
-    description: string | null
-    duration: number
-    base_price: number
-    category?: {
-      id: string
-      name: string
-      color: string
-    }
-  }
-}
-
-export interface PackageProduct {
-  id: string
-  package_id: string
-  product_id: string
-  quantity: number
-  created_at: string
-  // Joined product data
-  product?: {
-    id: string
-    name: string
-    brand: string | null
-    base_retail_price: number
-    size_volume: string | null
-    unit: string | null
-    description: string | null
-  }
-}
-
-export interface PackageLocation {
+export interface PackageLocationSetting {
   id: string
   package_id: string
   location_id: string
-  is_active: boolean
-  custom_price?: number | null // Add custom price field
+  is_available: boolean
+  price: number | null
   created_at: string
-  updated_at: string
-  assigned_by: string | null
-  // Joined location data
-  location?: {
-    id: string
-    name: string
-    city: string
-    state: string
-    slug: string
-  }
 }
 
-export interface SimplePackage {
+export interface ClientPackage {
   id: string
-  name: string
-  description?: string
-  price: number
-  sessions: number
-  expires_months: number
-  is_active: boolean
+  client_id: string
+  package_id: string
+  purchase_date: string
+  expiry_date: string
+  sessions_remaining: number
+  sessions_used: number
+  total_sessions: number
+  status: "active" | "expired" | "used" | "cancelled"
+  purchase_price: number
+  location_id?: string
   created_at: string
   updated_at: string
+  package?: Package
 }
 
 export interface PackageSession {
   id: string
-  package_id: string
-  client_id: string
+  client_package_id: string
+  appointment_id?: string
+  treatment_id?: string
+  used_date: string
   location_id: string
-  sessions_remaining: number
-  sessions_used: number
-  total_paid: number
-  purchase_date: string
-  expires_at: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
-export interface CreatePackageData {
-  name: string
-  description?: string
-  total_price: number
-  expires_months: number
-  treatments: Array<{
-    treatment_id: string
-    quantity: number
-  }>
-  products: Array<{
-    product_id: string
-    quantity: number
-  }>
-  location_ids?: string[]
-  location_prices?: { [locationId: string]: number }
-}
-
-export interface UpdatePackageData {
-  name?: string
-  description?: string
-  total_price?: number
-  expires_months?: number
-  is_active?: boolean
-  treatments?: Array<{
-    treatment_id: string
-    quantity: number
-  }>
-  products?: Array<{
-    product_id: string
-    quantity: number
-  }>
-  location_ids?: string[]
-  location_prices?: { [locationId: string]: number }
-}
-
-export interface CreatePackageSessionData {
-  client_id: string
-  package_id: string
-  location_id: string
-  total_paid: number
-  payment_method?: string
-  payment_reference?: string
+  staff_id?: string
   notes?: string
-}
-
-export interface PackageSessionUsage {
-  id: string
-  package_session_id: string
-  treatment_id: string
-  appointment_id: string | null
-  used_at: string
-  location_id: string
-  notes: string | null
   created_at: string
-  // Joined data
-  treatment?: {
-    id: string
-    name: string
-    duration: number
-  }
-  location?: {
-    id: string
-    name: string
-  }
 }
 
-// Helper function to validate UUID format
-function isValidUUID(uuid: string): boolean {
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-  return uuidRegex.test(uuid)
-}
-
-// Helper function to deduplicate treatments/products by ID
-function deduplicateById<T extends { treatment_id?: string; product_id?: string }>(items: T[]): T[] {
-  const seen = new Set<string>()
-  return items.filter((item) => {
-    const id = item.treatment_id || item.product_id
-    if (!id || seen.has(id)) {
-      return false
-    }
-    seen.add(id)
-    return true
-  })
-}
-
-// Helper function to safely update package relationships
-async function safelyUpdateRelationships(
-  tableName: string,
-  packageId: string,
-  newItems: any[],
-  itemIdField: string,
-): Promise<void> {
+// REQUIRED EXPORT: Validate package for location
+export async function validatePackageForLocation(packageId: string, locationId: string): Promise<boolean> {
   try {
-    console.log(`🔄 Safely updating ${tableName} for package ${packageId}`)
+    console.log(`🔍 Validating package ${packageId} for location ${locationId}`)
 
-    // Step 1: Get existing items
-    const { data: existingItems, error: fetchError } = await supabaseAdmin
-      .from(tableName)
-      .select("*")
-      .eq("package_id", packageId)
-
-    if (fetchError) {
-      console.error(`Error fetching existing ${tableName}:`, fetchError)
-      throw new Error(`Failed to fetch existing ${tableName}: ${fetchError.message}`)
-    }
-
-    const existingIds = new Set(existingItems?.map((item) => item[itemIdField]) || [])
-    const newIds = new Set(newItems.map((item) => item[itemIdField]))
-
-    console.log(`📊 ${tableName}: ${existingIds.size} existing, ${newIds.size} new`)
-
-    // Step 2: Delete items that are no longer needed
-    const toDelete = existingItems?.filter((item) => !newIds.has(item[itemIdField])) || []
-    if (toDelete.length > 0) {
-      console.log(`🗑️ Deleting ${toDelete.length} ${tableName} items`)
-
-      for (const item of toDelete) {
-        const { error: deleteError } = await supabaseAdmin.from(tableName).delete().eq("id", item.id)
-
-        if (deleteError) {
-          console.error(`Error deleting ${tableName} item:`, deleteError)
-          // Continue with other deletions instead of failing completely
-        }
-      }
-    }
-
-    // Step 3: Insert new items that don't exist yet
-    const toInsert = newItems.filter((item) => !existingIds.has(item[itemIdField]))
-    if (toInsert.length > 0) {
-      console.log(`➕ Inserting ${toInsert.length} new ${tableName} items`)
-
-      // Insert items one by one to avoid batch conflicts
-      for (const item of toInsert) {
-        const { error: insertError } = await supabaseAdmin.from(tableName).insert(item)
-
-        if (insertError) {
-          console.error(`Error inserting ${tableName} item:`, insertError)
-          // If it's a duplicate key error, it might already exist, so continue
-          if (!insertError.message.includes("duplicate key")) {
-            throw new Error(`Failed to insert ${tableName} item: ${insertError.message}`)
-          }
-        }
-      }
-    }
-
-    // Step 4: Update existing items if needed
-    if (tableName === "package_treatments" || tableName === "package_products") {
-      const toUpdate = newItems.filter((item) => existingIds.has(item[itemIdField]))
-      for (const newItem of toUpdate) {
-        const existingItem = existingItems?.find((item) => item[itemIdField] === newItem[itemIdField])
-        if (existingItem && existingItem.quantity !== newItem.quantity) {
-          console.log(`🔄 Updating quantity for ${tableName} item`)
-
-          const updateData: any = { quantity: newItem.quantity }
-
-          const { error: updateError } = await supabaseAdmin
-            .from(tableName)
-            .update(updateData)
-            .eq("id", existingItem.id)
-
-          if (updateError) {
-            console.error(`Error updating ${tableName} item:`, updateError)
-            // Don't throw here, just log the error and continue
-          }
-        }
-      }
-    } else if (tableName === "package_locations") {
-      // Special handling for package_locations to update custom_price
-      const toUpdate = newItems.filter((item) => existingIds.has(item[itemIdField]))
-      for (const newItem of toUpdate) {
-        const existingItem = existingItems?.find((item) => item[itemIdField] === newItem[itemIdField])
-        if (existingItem) {
-          // Check if custom_price has changed
-          const existingPrice = existingItem.custom_price
-          const newPrice = newItem.custom_price
-
-          if (existingPrice !== newPrice) {
-            console.log(`🔄 Updating custom_price for location ${newItem.location_id}: ${existingPrice} -> ${newPrice}`)
-
-            const updateData: any = {
-              custom_price: newPrice,
-              updated_at: new Date().toISOString(),
-            }
-
-            const { error: updateError } = await supabaseAdmin
-              .from(tableName)
-              .update(updateData)
-              .eq("id", existingItem.id)
-
-            if (updateError) {
-              console.error(`Error updating ${tableName} item:`, updateError)
-              // Don't throw here, just log the error and continue
-            }
-          }
-        }
-      }
-    }
-
-    console.log(`✅ Successfully updated ${tableName}`)
-  } catch (error) {
-    console.error(`Error in safelyUpdateRelationships for ${tableName}:`, error)
-    throw error
-  }
-}
-
-// Manual join for package treatments to avoid relationship issues
-async function getPackageTreatmentsManual(packageId: string): Promise<PackageTreatment[]> {
-  try {
-    // Get package treatments
-    const { data: packageTreatments, error: ptError } = await supabaseAdmin
-      .from("package_treatments")
-      .select("*")
-      .eq("package_id", packageId)
-      .order("created_at", { ascending: true })
-
-    if (ptError) {
-      console.error("Error fetching package treatments:", ptError)
-      return []
-    }
-
-    if (!packageTreatments || packageTreatments.length === 0) {
-      return []
-    }
-
-    // Get treatment details
-    const treatmentIds = packageTreatments.map((pt) => pt.treatment_id)
-    const { data: treatments, error: treatmentsError } = await supabaseAdmin
-      .from("treatments")
-      .select(`
-        id,
-        name,
-        description,
-        duration,
-        base_price,
-        treatment_categories,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        )
-      `)
-      .in("id", treatmentIds)
-
-    if (treatmentsError) {
-      console.error("Error fetching treatments:", treatmentsError)
-      return packageTreatments.map((pt) => ({ ...pt, treatment: undefined }))
-    }
-
-    // Manually join the data
-    return packageTreatments.map((pt) => {
-      const treatment = treatments?.find((t) => t.id === pt.treatment_id)
-      return {
-        ...pt,
-        treatment: treatment || undefined,
-      }
-    })
-  } catch (error) {
-    console.error("Error in getPackageTreatmentsManual:", error)
-    return []
-  }
-}
-
-// Manual join for package products to avoid relationship issues
-async function getPackageProductsManual(packageId: string): Promise<PackageProduct[]> {
-  try {
-    // Get package products
-    const { data: packageProducts, error: ppError } = await supabaseAdmin
-      .from("package_products")
-      .select("*")
-      .eq("package_id", packageId)
-      .order("created_at", { ascending: true })
-
-    if (ppError) {
-      console.error("Error fetching package products:", ppError)
-      return []
-    }
-
-    if (!packageProducts || packageProducts.length === 0) {
-      return []
-    }
-
-    // Get product details
-    const productIds = packageProducts.map((pp) => pp.product_id)
-    const { data: products, error: productsError } = await supabaseAdmin
-      .from("products")
-      .select(`
-        id,
-        name,
-        brand,
-        base_retail_price,
-        size_volume,
-        unit,
-        description
-      `)
-      .in("id", productIds)
-
-    if (productsError) {
-      console.error("Error fetching products:", productsError)
-      return packageProducts.map((pp) => ({ ...pp, product: undefined }))
-    }
-
-    // Manually join the data
-    return packageProducts.map((pp) => {
-      const product = products?.find((p) => p.id === pp.product_id)
-      return {
-        ...pp,
-        product: product || undefined,
-      }
-    })
-  } catch (error) {
-    console.error("Error in getPackageProductsManual:", error)
-    return []
-  }
-}
-
-// Manual join for package locations to avoid relationship issues
-async function getPackageLocationsManual(packageId: string): Promise<PackageLocation[]> {
-  try {
-    // Get package locations (including custom_price)
-    const { data: packageLocations, error: plError } = await supabaseAdmin
-      .from("package_locations")
-      .select("*") // This will now include custom_price
-      .eq("package_id", packageId)
-      .eq("is_active", true)
-      .order("created_at", { ascending: true })
-
-    if (plError) {
-      console.error("Error fetching package locations:", plError)
-      return []
-    }
-
-    if (!packageLocations || packageLocations.length === 0) {
-      return []
-    }
-
-    // Get location details
-    const locationIds = packageLocations.map((pl) => pl.location_id)
-    const { data: locations, error: locationsError } = await supabaseAdmin
-      .from("locations")
-      .select(`
-        id,
-        name,
-        city,
-        state,
-        slug
-      `)
-      .in("id", locationIds)
-
-    if (locationsError) {
-      console.error("Error fetching locations:", locationsError)
-      return packageLocations.map((pl) => ({ ...pl, location: undefined }))
-    }
-
-    // Manually join the data
-    return packageLocations.map((pl) => {
-      const location = locations?.find((l) => l.id === pl.location_id)
-      return {
-        ...pl,
-        location: location || undefined,
-      }
-    })
-  } catch (error) {
-    console.error("Error in getPackageLocationsManual:", error)
-    return []
-  }
-}
-
-// REQUIRED EXPORT: Get all packages (alias for getPackagesWithDetails)
-export async function getPackages(): Promise<Package[]> {
-  return getPackagesWithDetails()
-}
-
-// Get all packages with manual joins to avoid relationship issues
-export async function getPackagesWithDetails(): Promise<Package[]> {
-  try {
-    console.log("🔄 getPackagesWithDetails called")
-
-    // Get basic packages first
-    const { data: packages, error: packagesError } = await supabaseAdmin
+    // First check if the package exists and is active
+    const { data: packageData, error: packageError } = await supabaseAdmin
       .from("packages")
       .select("*")
+      .eq("id", packageId)
       .eq("is_active", true)
-      .order("name")
+      .is("deleted_at", null)
+      .single()
 
-    if (packagesError) {
-      console.error("Error fetching packages:", packagesError)
-      if (packagesError.message.includes("does not exist")) {
+    if (packageError) {
+      if (packageError.code === "PGRST116") {
+        console.log(`❌ Package ${packageId} not found or inactive`)
+        return false
+      }
+      console.error("Error checking package:", packageError)
+      return false
+    }
+
+    if (!packageData) {
+      console.log(`❌ Package ${packageId} not found`)
+      return false
+    }
+
+    // Try to check package location settings if the table exists
+    try {
+      const { data: locationSettings, error: settingsError } = await supabaseAdmin
+        .from("package_location_settings")
+        .select("*")
+        .eq("package_id", packageId)
+        .eq("location_id", locationId)
+        .eq("is_available", true)
+        .single()
+
+      if (settingsError) {
+        if (settingsError.code === "PGRST116") {
+          // No specific location setting found, but package exists
+          console.log(
+            `ℹ️ No specific location setting for package ${packageId} at location ${locationId}, assuming valid`,
+          )
+          return true
+        }
+
+        if (settingsError.message.includes("does not exist") || settingsError.message.includes("relation")) {
+          // Table doesn't exist, assume package is valid for all locations
+          console.log(
+            `ℹ️ Package location settings table doesn't exist, assuming package ${packageId} is valid for location ${locationId}`,
+          )
+          return true
+        }
+
+        console.error("Error checking package location settings:", settingsError)
+        return false
+      }
+
+      if (locationSettings) {
+        console.log(`✅ Package ${packageId} is valid for location ${locationId}`)
+        return true
+      }
+
+      return false
+    } catch (err) {
+      // If there's any error with location settings, assume package is valid
+      console.log(`ℹ️ Could not check location settings for package ${packageId}, assuming valid:`, err)
+      return true
+    }
+  } catch (error) {
+    console.error("Error in validatePackageForLocation:", error)
+    return false
+  }
+}
+
+// Get all packages
+export async function getPackages(): Promise<Package[]> {
+  try {
+    // First, try to get the table structure to see what columns exist
+    const { data: testData, error: testError } = await supabaseAdmin.from("packages").select("*").limit(1)
+
+    if (testError) {
+      console.error("Packages table error:", testError)
+      // If table doesn't exist, return empty array
+      if (testError.message.includes("does not exist") || testError.message.includes("relation")) {
         console.log("Packages table doesn't exist yet, returning empty array")
         return []
       }
+      throw new Error(testError.message)
+    }
+
+    // Now get all packages
+    let query = supabaseAdmin.from("packages").select("*")
+
+    // Check if we have any data to determine column structure
+    if (testData && testData.length > 0) {
+      const firstRow = testData[0]
+      // Only filter by deleted_at if the column exists (soft delete)
+      if ("deleted_at" in firstRow) {
+        query = query.is("deleted_at", null)
+      }
+      // Only filter by is_active if the column exists
+      if ("is_active" in firstRow) {
+        query = query.eq("is_active", true)
+      }
+    }
+
+    const { data: packages, error: packagesError } = await query.order("name")
+
+    if (packagesError) {
+      console.error("Error fetching packages:", packagesError)
       throw new Error(packagesError.message)
     }
 
     if (!packages || packages.length === 0) {
-      console.log("No packages found")
       return []
     }
 
-    // Enhance each package with related data using separate queries
-    const enhancedPackages = await Promise.all(
-      packages.map(async (pkg) => {
-        const packageData: Package = {
-          ...pkg,
-          treatments: [],
-          products: [],
-          location_ids: [],
-          locations: [], // Add locations array for editing
-        }
+    // Try to get location settings if the table exists
+    const packageIds = packages.map((p) => p.id)
+    let locationSettings: any[] = []
 
-        try {
-          // Get package treatments with manual join
-          const treatments = await getPackageTreatmentsManual(pkg.id)
-          packageData.treatments = treatments
+    try {
+      const { data: settingsData, error: settingsError } = await supabaseAdmin
+        .from("package_location_settings")
+        .select("*")
+        .in("package_id", packageIds)
 
-          // Get package products with manual join
-          const products = await getPackageProductsManual(pkg.id)
-          packageData.products = products
+      if (!settingsError && settingsData) {
+        locationSettings = settingsData
+        console.log(`📍 Found ${settingsData.length} location settings for ${packageIds.length} packages`)
+      } else {
+        console.log("Package location settings table not found or empty, skipping...")
+      }
+    } catch (err) {
+      console.log("Package location settings table doesn't exist yet, skipping...")
+    }
 
-          // Get package locations with manual join (including custom prices)
-          const locations = await getPackageLocationsManual(pkg.id)
-          packageData.location_ids = locations.map((loc) => loc.location_id)
-          packageData.locations = locations // Store full location data for editing
-        } catch (error) {
-          console.warn(`Warning: Could not load related data for package ${pkg.id}:`, error)
-        }
+    // Combine the data
+    const enrichedPackages = packages.map((pkg) => ({
+      ...pkg,
+      location_settings: locationSettings.filter((ls) => ls.package_id === pkg.id),
+    }))
 
-        return packageData
-      }),
-    )
-
-    console.log(`✅ Packages fetched: ${enhancedPackages.length}`)
-    return enhancedPackages
+    return enrichedPackages
   } catch (err) {
-    console.error("Error in getPackagesWithDetails:", err)
+    console.error("Error in getPackages:", err)
+    // Return empty array instead of throwing to prevent page crashes
     return []
   }
 }
 
-// Get package by ID
-export async function getPackageById(id: string): Promise<Package | null> {
-  try {
-    if (!isValidUUID(id)) {
-      throw new Error("Invalid package ID format")
-    }
-
-    const { data, error } = await supabaseAdmin.from("packages").select("*").eq("id", id).single()
-
-    if (error) {
-      if (error.code === "PGRST116") {
-        return null // Not found
-      }
-      console.error("Error fetching package:", error)
-      throw error
-    }
-
-    // Transform the data to match the expected format
-    const packageData: Package = {
-      ...data,
-      location_ids: [],
-      treatments: [],
-      products: [],
-      locations: [],
-    }
-
-    try {
-      // Get treatments
-      const treatments = await getPackageTreatmentsManual(id)
-      packageData.treatments = treatments
-    } catch (error) {
-      console.warn("Could not load package treatments:", error)
-      packageData.treatments = []
-    }
-
-    try {
-      // Get products
-      const products = await getPackageProductsManual(id)
-      packageData.products = products
-    } catch (error) {
-      console.warn("Could not load package products:", error)
-      packageData.products = []
-    }
-
-    try {
-      // Get locations (including custom prices)
-      const locations = await getPackageLocationsManual(id)
-      packageData.location_ids = locations.map((loc) => loc.location_id)
-      packageData.locations = locations // Store full location data
-    } catch (error) {
-      console.warn("Could not load package locations:", error)
-      packageData.location_ids = []
-      packageData.locations = []
-    }
-
-    return packageData
-  } catch (error) {
-    console.error("Error in getPackageById:", error)
-    throw error
-  }
-}
-
-// Get package treatments (using manual join)
-export async function getPackageTreatments(packageId: string): Promise<PackageTreatment[]> {
-  return getPackageTreatmentsManual(packageId)
-}
-
-// Get package products (using manual join)
-export async function getPackageProducts(packageId: string): Promise<PackageProduct[]> {
-  return getPackageProductsManual(packageId)
-}
-
-// Get package locations (using manual join)
-export async function getPackageLocations(packageId: string): Promise<PackageLocation[]> {
-  return getPackageLocationsManual(packageId)
-}
-
-// Get package statistics
-export async function getPackageStats(packageId: string): Promise<{
-  total_sessions: number
-  active_sessions: number
-  expired_sessions: number
-  completed_sessions: number
-  total_revenue: number
-}> {
-  try {
-    if (!isValidUUID(packageId)) {
-      throw new Error("Invalid package ID format")
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from("package_sessions")
-      .select("status, total_paid")
-      .eq("package_id", packageId)
-
-    if (error) {
-      console.error("Error fetching package stats:", error)
-      if (error.message.includes("does not exist")) {
-        return {
-          total_sessions: 0,
-          active_sessions: 0,
-          expired_sessions: 0,
-          completed_sessions: 0,
-          total_revenue: 0,
-        }
-      }
-      throw error
-    }
-
-    const sessions = data || []
-    const stats = {
-      total_sessions: sessions.length,
-      active_sessions: sessions.filter((s) => s.status === "active").length,
-      expired_sessions: sessions.filter((s) => s.status === "expired").length,
-      completed_sessions: sessions.filter((s) => s.status === "completed").length,
-      total_revenue: sessions.reduce((sum, s) => sum + s.total_paid, 0),
-    }
-
-    return stats
-  } catch (error) {
-    console.error("Error in getPackageStats:", error)
-    return {
-      total_sessions: 0,
-      active_sessions: 0,
-      expired_sessions: 0,
-      completed_sessions: 0,
-      total_revenue: 0,
-    }
-  }
-}
-
 // Create new package
-export async function createPackage(packageData: CreatePackageData): Promise<Package> {
+export async function createPackage(packageData: Partial<Package>): Promise<Package> {
+  const { location_settings, locationSettings, ...mainData } = packageData as any
+
   try {
-    console.log("🔄 Creating package:", packageData.name)
+    // Clean the data
+    const cleanData = {
+      ...mainData,
+      description: mainData.description?.trim() || null,
+      is_active: mainData.is_active !== undefined ? mainData.is_active : true,
+      package_type: mainData.package_type || "treatment",
+      treatment_ids: mainData.treatment_ids || [],
+    }
+
+    console.log("🔄 Creating package with clean data:", cleanData)
 
     // Create the main package record
-    const { data: newPackage, error: packageError } = await supabaseAdmin
+    const { data: package_, error: packageError } = await supabaseAdmin
       .from("packages")
-      .insert([
-        {
-          name: packageData.name?.trim() || "",
-          description: packageData.description?.trim() || null,
-          total_price: packageData.total_price || 0,
-          expires_months: packageData.expires_months || 6,
-          is_active: true,
-        },
-      ])
+      .insert([cleanData])
       .select()
       .single()
 
@@ -705,76 +244,43 @@ export async function createPackage(packageData: CreatePackageData): Promise<Pac
       throw new Error(packageError.message)
     }
 
-    console.log("✅ Package created:", newPackage.id)
+    console.log("✅ Package created successfully:", package_.id)
 
-    // Add treatments if provided (deduplicate first)
-    if (packageData.treatments && packageData.treatments.length > 0) {
-      try {
-        const uniqueTreatments = deduplicateById(packageData.treatments)
-        const treatmentInserts = uniqueTreatments.map((treatment) => ({
-          package_id: newPackage.id,
-          treatment_id: treatment.treatment_id,
-          quantity: treatment.quantity,
+    // Create location settings if provided
+    const settingsToCreate = locationSettings || location_settings
+    if (settingsToCreate && settingsToCreate.length > 0) {
+      const locationSettingsData = settingsToCreate
+        .filter((setting: any) => setting.is_available === true && setting.location_id?.trim())
+        .map((setting: any) => ({
+          package_id: package_.id,
+          location_id: setting.location_id.trim(),
+          is_available: true,
+          price: setting.price || null,
         }))
 
-        const { error: treatmentError } = await supabaseAdmin.from("package_treatments").insert(treatmentInserts)
+      if (locationSettingsData.length > 0) {
+        console.log("📝 Creating location settings for new package:", locationSettingsData)
 
-        if (treatmentError) {
-          console.error("Error adding package treatments:", treatmentError)
-        } else {
-          console.log("✅ Package treatments added")
+        try {
+          const { error: settingsError } = await supabaseAdmin
+            .from("package_location_settings")
+            .insert(locationSettingsData)
+
+          if (settingsError) {
+            console.error("Error creating package location settings:", settingsError)
+            // Don't throw, just warn
+            console.warn(`Failed to save location settings: ${settingsError.message}`)
+          } else {
+            console.log(`✅ Successfully created ${locationSettingsData.length} location settings`)
+          }
+        } catch (err) {
+          console.error("Error inserting location settings:", err)
+          console.warn("Failed to save location settings")
         }
-      } catch (error) {
-        console.warn("Could not add package treatments:", error)
       }
     }
 
-    // Add products if provided (deduplicate first)
-    if (packageData.products && packageData.products.length > 0) {
-      try {
-        const uniqueProducts = deduplicateById(packageData.products)
-        const productInserts = uniqueProducts.map((product) => ({
-          package_id: newPackage.id,
-          product_id: product.product_id,
-          quantity: product.quantity,
-        }))
-
-        const { error: productError } = await supabaseAdmin.from("package_products").insert(productInserts)
-
-        if (productError) {
-          console.error("Error adding package products:", productError)
-        } else {
-          console.log("✅ Package products added")
-        }
-      } catch (error) {
-        console.warn("Could not add package products:", error)
-      }
-    }
-
-    // Add location assignments if provided (deduplicate first)
-    if (packageData.location_ids && packageData.location_ids.length > 0) {
-      try {
-        const uniqueLocationIds = [...new Set(packageData.location_ids)]
-        const locationInserts = uniqueLocationIds.map((locationId) => ({
-          package_id: newPackage.id,
-          location_id: locationId,
-          is_active: true,
-          custom_price: packageData.location_prices?.[locationId] || null, // Add custom price
-        }))
-
-        const { error: locationError } = await supabaseAdmin.from("package_locations").insert(locationInserts)
-
-        if (locationError) {
-          console.error("Error adding package locations:", locationError)
-        } else {
-          console.log("✅ Package locations added")
-        }
-      } catch (error) {
-        console.warn("Could not add package locations:", error)
-      }
-    }
-
-    return newPackage
+    return package_
   } catch (err) {
     console.error("Error in createPackage:", err)
     throw new Error("Failed to create package")
@@ -782,118 +288,136 @@ export async function createPackage(packageData: CreatePackageData): Promise<Pac
 }
 
 // Update package
-export async function updatePackage(id: string, packageData: UpdatePackageData): Promise<Package> {
+export async function updatePackage(id: string, packageData: Partial<Package>): Promise<Package> {
+  const { location_settings, locationSettings, ...mainData } = packageData as any
+
   try {
-    console.log(`🔄 Updating package: ${id}`)
-    console.log("🔄 Package data:", packageData)
+    // Clean the data
+    const cleanData = {
+      ...mainData,
+      description: mainData.description?.trim() || null,
+    }
 
-    // Update basic package info
-    const updateData: any = {}
-    if (packageData.name !== undefined) updateData.name = packageData.name?.trim() || ""
-    if (packageData.description !== undefined) updateData.description = packageData.description?.trim() || null
-    if (packageData.total_price !== undefined) updateData.total_price = packageData.total_price || 0
-    if (packageData.expires_months !== undefined) updateData.expires_months = packageData.expires_months || 6
-    if (packageData.is_active !== undefined) updateData.is_active = packageData.is_active
-    updateData.updated_at = new Date().toISOString()
+    console.log("🔄 Updating package with clean data:", cleanData)
 
-    const { data: updatedPackage, error } = await supabaseAdmin
+    // Update the main package record
+    const { data: package_, error: packageError } = await supabaseAdmin
       .from("packages")
-      .update(updateData)
+      .update(cleanData)
       .eq("id", id)
       .select()
       .single()
 
-    if (error) {
-      console.error("Error updating package:", error)
-      throw new Error(error.message)
+    if (packageError) {
+      console.error("Error updating package:", packageError)
+      throw new Error(packageError.message)
     }
 
-    console.log("✅ Package basic info updated")
+    console.log("✅ Package updated successfully:", package_.id)
 
-    // Update treatments if provided
-    if (packageData.treatments !== undefined) {
+    // Update location settings if provided
+    const settingsToUpdate = locationSettings || location_settings
+    if (settingsToUpdate && Array.isArray(settingsToUpdate)) {
+      console.log("🔄 Processing location settings for package:", id)
+
       try {
-        // Deduplicate treatments to avoid unique constraint violations
-        const uniqueTreatments = deduplicateById(packageData.treatments)
+        // First, delete existing location settings for this package
+        console.log("🗑️ Deleting existing location settings for package:", id)
+        const { error: deleteError } = await supabaseAdmin
+          .from("package_location_settings")
+          .delete()
+          .eq("package_id", id)
 
-        const treatmentInserts = uniqueTreatments.map((treatment) => ({
+        if (deleteError) {
+          console.error("Error deleting existing package location settings:", deleteError)
+          // Continue anyway, don't throw
+        }
+
+        // Filter and prepare new location settings
+        const availableSettings = settingsToUpdate.filter((setting: any) => {
+          return setting.is_available === true && setting.location_id?.trim()
+        })
+
+        // Then create new ones for locations that are available
+        const locationSettingsData = availableSettings.map((setting: any) => ({
           package_id: id,
-          treatment_id: treatment.treatment_id,
-          quantity: treatment.quantity,
+          location_id: setting.location_id.trim(),
+          is_available: true,
+          price: setting.price || null,
         }))
 
-        await safelyUpdateRelationships("package_treatments", id, treatmentInserts, "treatment_id")
-      } catch (error) {
-        console.error("Error updating package treatments:", error)
-        throw error
+        console.log("📝 Creating new location settings:", locationSettingsData)
+
+        if (locationSettingsData.length > 0) {
+          const { error: insertError } = await supabaseAdmin
+            .from("package_location_settings")
+            .insert(locationSettingsData)
+
+          if (insertError) {
+            console.error("Error inserting new package location settings:", insertError)
+            console.warn(`Failed to save location settings: ${insertError.message}`)
+          } else {
+            console.log(`✅ Successfully updated ${locationSettingsData.length} location settings for package ${id}`)
+          }
+        } else {
+          console.log(`ℹ️ No location settings to insert for package ${id}`)
+        }
+      } catch (err) {
+        console.error("Error handling location settings:", err)
+        console.warn(`Failed to update location settings: ${err instanceof Error ? err.message : "Unknown error"}`)
       }
+    } else {
+      console.log("ℹ️ No location settings provided for update")
     }
 
-    // Update products if provided
-    if (packageData.products !== undefined) {
-      try {
-        // Deduplicate products to avoid unique constraint violations
-        const uniqueProducts = deduplicateById(packageData.products)
-
-        const productInserts = uniqueProducts.map((product) => ({
-          package_id: id,
-          product_id: product.product_id,
-          quantity: product.quantity,
-        }))
-
-        await safelyUpdateRelationships("package_products", id, productInserts, "product_id")
-      } catch (error) {
-        console.error("Error updating package products:", error)
-        throw error
-      }
-    }
-
-    // Update locations if provided
-    if (packageData.location_ids !== undefined) {
-      try {
-        console.log("🔄 Updating package locations...")
-        console.log("🔄 Location IDs:", packageData.location_ids)
-        console.log("🔄 Location prices:", packageData.location_prices)
-
-        // Deduplicate location IDs to avoid unique constraint violations
-        const uniqueLocationIds = [...new Set(packageData.location_ids)]
-
-        const locationInserts = uniqueLocationIds.map((locationId) => ({
-          package_id: id,
-          location_id: locationId,
-          is_active: true,
-          custom_price: packageData.location_prices?.[locationId] || null, // Add custom price
-        }))
-
-        console.log("🔄 Location inserts:", locationInserts)
-
-        await safelyUpdateRelationships("package_locations", id, locationInserts, "location_id")
-      } catch (error) {
-        console.error("Error updating package locations:", error)
-        throw error
-      }
-    }
-
-    return updatedPackage
+    return package_
   } catch (err) {
     console.error("Error in updatePackage:", err)
-    throw err
+    throw new Error("Failed to update package")
   }
 }
 
 // Delete package (soft delete)
 export async function deletePackage(id: string): Promise<boolean> {
   try {
-    console.log(`🔄 Deleting package: ${id}`)
+    // First check if deleted_at column exists
+    const { data: testData, error: testError } = await supabaseAdmin.from("packages").select("*").eq("id", id).limit(1)
 
-    const { error } = await supabaseAdmin.from("packages").update({ is_active: false }).eq("id", id)
-
-    if (error) {
-      console.error("Error deleting package:", error)
-      throw new Error(error.message)
+    if (testError) {
+      console.error("Error checking package:", testError)
+      throw new Error(testError.message)
     }
 
-    console.log("✅ Package deleted successfully")
+    if (testData && testData.length > 0) {
+      const firstRow = testData[0]
+      const updateData: any = {}
+
+      // Set is_active to false if column exists
+      if ("is_active" in firstRow) {
+        updateData.is_active = false
+      }
+
+      // Set deleted_at if column exists
+      if ("deleted_at" in firstRow) {
+        updateData.deleted_at = new Date().toISOString()
+      }
+
+      // If no soft delete columns exist, do hard delete
+      if (Object.keys(updateData).length === 0) {
+        const { error } = await supabaseAdmin.from("packages").delete().eq("id", id)
+        if (error) {
+          console.error("Error hard deleting package:", error)
+          throw new Error(error.message)
+        }
+      } else {
+        const { error } = await supabaseAdmin.from("packages").update(updateData).eq("id", id)
+        if (error) {
+          console.error("Error soft deleting package:", error)
+          throw new Error(error.message)
+        }
+      }
+    }
+
     return true
   } catch (err) {
     console.error("Error in deletePackage:", err)
@@ -901,374 +425,321 @@ export async function deletePackage(id: string): Promise<boolean> {
   }
 }
 
-// Purchase package (create package session)
-export async function purchasePackage(sessionData: CreatePackageSessionData): Promise<PackageSession> {
+// Get client packages
+export async function getClientPackages(clientId: string): Promise<ClientPackage[]> {
   try {
-    console.log("🔄 Creating package session:", sessionData)
-
-    // Validate required fields
-    if (!isValidUUID(sessionData.client_id)) {
-      throw new Error("Invalid client ID format")
-    }
-    if (!isValidUUID(sessionData.package_id)) {
-      throw new Error("Invalid package ID format")
-    }
-    if (!isValidUUID(sessionData.location_id)) {
-      throw new Error("Invalid location ID format")
-    }
-    if (sessionData.total_paid < 0) {
-      throw new Error("Payment amount cannot be negative")
-    }
-
-    // Get package details to calculate total sessions and expiration
-    const packageDetails = await getPackageById(sessionData.package_id)
-    if (!packageDetails) {
-      throw new Error("Package not found")
-    }
-
-    // Calculate total sessions from package treatments
-    const totalSessions = packageDetails.treatments?.reduce((sum, pt) => sum + pt.quantity, 0) || 0
-    if (totalSessions === 0) {
-      throw new Error("Package has no treatments configured")
-    }
-
-    // Calculate expiration date
-    const expiresAt = new Date()
-    expiresAt.setMonth(expiresAt.getMonth() + packageDetails.expires_months)
-
     const { data, error } = await supabaseAdmin
-      .from("package_sessions")
-      .insert({
-        client_id: sessionData.client_id,
-        package_id: sessionData.package_id,
-        location_id: sessionData.location_id,
-        total_paid: sessionData.total_paid,
-        sessions_remaining: totalSessions,
-        total_sessions: totalSessions,
-        expires_at: expiresAt.toISOString(),
-        status: "active",
-        payment_method: sessionData.payment_method || null,
-        payment_reference: sessionData.payment_reference || null,
-        notes: sessionData.notes || null,
-      })
-      .select("*")
-      .single()
+      .from("client_packages")
+      .select(`
+        *,
+        package:packages(*)
+      `)
+      .eq("client_id", clientId)
+      .order("created_at", { ascending: false })
 
     if (error) {
-      console.error("Error creating package session:", error)
-      throw new Error(`Failed to purchase package: ${error.message}`)
-    }
-
-    console.log("✅ Package session created successfully:", data.id)
-    return data as PackageSession
-  } catch (error) {
-    console.error("❌ Error in purchasePackage:", error)
-    throw error
-  }
-}
-
-// Get client package sessions
-export async function getClientPackageSessions(
-  clientId: string,
-  filters: {
-    status?: "active" | "expired" | "cancelled" | "completed"
-    locationId?: string
-  } = {},
-): Promise<PackageSession[]> {
-  try {
-    if (!isValidUUID(clientId)) {
-      throw new Error("Invalid client ID format")
-    }
-
-    let query = supabaseAdmin.from("package_sessions").select("*").eq("client_id", clientId)
-
-    if (filters.status) {
-      query = query.eq("status", filters.status)
-    }
-
-    if (filters.locationId) {
-      query = query.eq("location_id", filters.locationId)
-    }
-
-    const { data, error } = await query.order("purchased_at", { ascending: false })
-
-    if (error) {
-      console.error("Error fetching client package sessions:", error)
-      return []
+      console.error("Error fetching client packages:", error)
+      throw new Error(error.message)
     }
 
     return data || []
   } catch (error) {
-    console.error("Error in getClientPackageSessions:", error)
-    return []
+    console.error("Error in getClientPackages:", error)
+    throw error
   }
 }
 
-// Use package session (decrement remaining sessions)
-export async function usePackageSession(
-  sessionId: string,
-  treatmentId: string,
-  locationId: string,
-  appointmentId?: string,
-  notes?: string,
-): Promise<void> {
+// Purchase package for client
+export async function purchasePackageForClient(
+  clientId: string,
+  packageId: string,
+  locationId?: string,
+  customPrice?: number,
+): Promise<ClientPackage> {
   try {
-    if (!isValidUUID(sessionId) || !isValidUUID(treatmentId) || !isValidUUID(locationId)) {
-      throw new Error("Invalid ID format")
+    // Get package details
+    const { data: packageData, error: packageError } = await supabaseAdmin
+      .from("packages")
+      .select("*")
+      .eq("id", packageId)
+      .single()
+
+    if (packageError) {
+      console.error("Error fetching package:", packageError)
+      throw new Error("Package not found")
     }
 
-    // Get current session
+    // Calculate expiry date
+    const purchaseDate = new Date()
+    const expiryDate = new Date(purchaseDate)
+    expiryDate.setDate(expiryDate.getDate() + packageData.validity_days)
+
+    // Get custom price from location settings if available
+    let finalPrice = customPrice || packageData.base_price
+
+    if (locationId && !customPrice) {
+      try {
+        const { data: locationSetting } = await supabaseAdmin
+          .from("package_location_settings")
+          .select("price")
+          .eq("package_id", packageId)
+          .eq("location_id", locationId)
+          .single()
+
+        if (locationSetting && locationSetting.price) {
+          finalPrice = locationSetting.price
+        }
+      } catch (err) {
+        console.log("No location-specific pricing found, using base price")
+      }
+    }
+
+    const clientPackageData = {
+      client_id: clientId,
+      package_id: packageId,
+      purchase_date: purchaseDate.toISOString(),
+      expiry_date: expiryDate.toISOString(),
+      sessions_remaining: packageData.sessions_included,
+      sessions_used: 0,
+      total_sessions: packageData.sessions_included,
+      status: "active" as const,
+      purchase_price: finalPrice,
+      location_id: locationId || null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from("client_packages")
+      .insert([clientPackageData])
+      .select(`
+        *,
+        package:packages(*)
+      `)
+      .single()
+
+    if (error) {
+      console.error("Error purchasing package:", error)
+      throw new Error(error.message)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error in purchasePackageForClient:", error)
+    throw error
+  }
+}
+
+// Use package session
+export async function usePackageSession(
+  clientPackageId: string,
+  appointmentId?: string,
+  treatmentId?: string,
+  locationId?: string,
+  staffId?: string,
+  notes?: string,
+): Promise<PackageSession> {
+  try {
+    // First, get the client package and check if sessions are available
+    const { data: clientPackage, error: packageError } = await supabaseAdmin
+      .from("client_packages")
+      .select("*")
+      .eq("id", clientPackageId)
+      .single()
+
+    if (packageError) {
+      console.error("Error fetching client package:", packageError)
+      throw new Error("Client package not found")
+    }
+
+    if (clientPackage.sessions_remaining <= 0) {
+      throw new Error("No sessions remaining in this package")
+    }
+
+    if (clientPackage.status !== "active") {
+      throw new Error("Package is not active")
+    }
+
+    // Check if package has expired
+    if (new Date(clientPackage.expiry_date) < new Date()) {
+      throw new Error("Package has expired")
+    }
+
+    // Create package session record
+    const sessionData = {
+      client_package_id: clientPackageId,
+      appointment_id: appointmentId || null,
+      treatment_id: treatmentId || null,
+      used_date: new Date().toISOString(),
+      location_id: locationId || clientPackage.location_id || null,
+      staff_id: staffId || null,
+      notes: notes || null,
+      created_at: new Date().toISOString(),
+    }
+
     const { data: session, error: sessionError } = await supabaseAdmin
       .from("package_sessions")
-      .select("sessions_remaining, status")
-      .eq("id", sessionId)
+      .insert([sessionData])
+      .select()
       .single()
 
     if (sessionError) {
-      console.error("Error fetching package session:", sessionError)
-      throw new Error("Package session not found")
+      console.error("Error creating package session:", sessionError)
+      throw new Error(sessionError.message)
     }
 
-    if (session.status !== "active") {
-      throw new Error("Package session is not active")
-    }
-
-    if (session.sessions_remaining <= 0) {
-      throw new Error("No sessions remaining in package")
-    }
-
-    // Record usage
-    const { error: usageError } = await supabaseAdmin.from("package_session_usage").insert({
-      package_session_id: sessionId,
-      treatment_id: treatmentId,
-      appointment_id: appointmentId || null,
-      location_id: locationId,
-      notes: notes || null,
-    })
-
-    if (usageError) {
-      console.error("Error recording package usage:", usageError)
-      throw new Error("Failed to record package usage")
-    }
-
-    // Decrement remaining sessions
-    const newRemaining = session.sessions_remaining - 1
-    const newStatus = newRemaining === 0 ? "completed" : "active"
+    // Update client package to decrement sessions
+    const newSessionsRemaining = clientPackage.sessions_remaining - 1
+    const newSessionsUsed = clientPackage.sessions_used + 1
+    const newStatus = newSessionsRemaining === 0 ? "used" : "active"
 
     const { error: updateError } = await supabaseAdmin
-      .from("package_sessions")
+      .from("client_packages")
       .update({
-        sessions_remaining: newRemaining,
+        sessions_remaining: newSessionsRemaining,
+        sessions_used: newSessionsUsed,
         status: newStatus,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", sessionId)
+      .eq("id", clientPackageId)
 
     if (updateError) {
-      console.error("Error updating package session:", updateError)
-      throw new Error("Failed to update package session")
+      console.error("Error updating client package:", updateError)
+      throw new Error("Failed to update package session count")
     }
+
+    return session
   } catch (error) {
     console.error("Error in usePackageSession:", error)
     throw error
   }
 }
 
-// Get package session usage history
-export async function getPackageSessionUsage(sessionId: string): Promise<PackageSessionUsage[]> {
+// Get package sessions for a client package
+export async function getPackageSessions(clientPackageId: string): Promise<PackageSession[]> {
   try {
-    if (!isValidUUID(sessionId)) {
-      throw new Error("Invalid session ID format")
-    }
-
     const { data, error } = await supabaseAdmin
-      .from("package_session_usage")
+      .from("package_sessions")
       .select("*")
-      .eq("package_session_id", sessionId)
-      .order("used_at", { ascending: false })
+      .eq("client_package_id", clientPackageId)
+      .order("used_date", { ascending: false })
 
     if (error) {
-      console.error("Error fetching package usage:", error)
-      return []
-    }
-
-    return data || []
-  } catch (error) {
-    console.error("Error in getPackageSessionUsage:", error)
-    return []
-  }
-}
-
-// REQUIRED EXPORT: Check if package can be assigned to location (all treatments available)
-export async function validatePackageForLocation(
-  packageId: string,
-  locationId: string,
-): Promise<{
-  canAssign: boolean
-  missingTreatments: Array<{
-    id: string
-    name: string
-    base_price: number
-    duration: number
-  }>
-  availableTreatments: Array<{
-    id: string
-    name: string
-  }>
-}> {
-  try {
-    if (!isValidUUID(packageId) || !isValidUUID(locationId)) {
-      throw new Error("Invalid package ID or location ID format")
-    }
-
-    // Get package treatments
-    const packageTreatments = await getPackageTreatments(packageId)
-
-    // Get location treatments
-    const { data: locationTreatments, error: locationError } = await supabaseAdmin
-      .from("treatment_location_settings")
-      .select("treatment_id")
-      .eq("location_id", locationId)
-      .eq("is_available", true)
-
-    if (locationError) {
-      console.error("Error fetching location treatments:", locationError)
-      return {
-        canAssign: false,
-        missingTreatments: [],
-        availableTreatments: [],
-      }
-    }
-
-    const locationTreatmentIds = new Set(locationTreatments?.map((lt) => lt.treatment_id) || [])
-
-    const missingTreatments: any[] = []
-    const availableTreatments: any[] = []
-
-    for (const pt of packageTreatments) {
-      if (pt.treatment && locationTreatmentIds.has(pt.treatment.id)) {
-        availableTreatments.push({
-          id: pt.treatment.id,
-          name: pt.treatment.name,
-        })
-      } else if (pt.treatment) {
-        missingTreatments.push({
-          id: pt.treatment.id,
-          name: pt.treatment.name,
-          base_price: pt.treatment.base_price,
-          duration: pt.treatment.duration,
-        })
-      }
-    }
-
-    return {
-      canAssign: missingTreatments.length === 0,
-      missingTreatments,
-      availableTreatments,
-    }
-  } catch (error) {
-    console.error("Error in validatePackageForLocation:", error)
-    return {
-      canAssign: false,
-      missingTreatments: [],
-      availableTreatments: [],
-    }
-  }
-}
-
-// REQUIRED EXPORT: Assign package to location
-export async function assignPackageToLocation(packageId: string, locationId: string): Promise<boolean> {
-  try {
-    console.log(`🔄 Assigning package ${packageId} to location ${locationId}`)
-
-    const { error } = await supabaseAdmin.from("package_locations").upsert(
-      {
-        package_id: packageId,
-        location_id: locationId,
-        is_active: true,
-      },
-      {
-        onConflict: "package_id,location_id",
-      },
-    )
-
-    if (error) {
-      console.error("❌ Error assigning package to location:", error)
-      throw new Error(error.message || "Failed to assign package to location")
-    }
-
-    console.log("✅ Package assigned to location successfully")
-    return true
-  } catch (error) {
-    console.error("❌ Error in assignPackageToLocation:", error)
-    throw error
-  }
-}
-
-// REQUIRED EXPORT: Remove package from location
-export async function removePackageFromLocation(packageId: string, locationId: string): Promise<boolean> {
-  try {
-    console.log(`🔄 Removing package ${packageId} from location ${locationId}`)
-
-    const { error } = await supabaseAdmin
-      .from("package_locations")
-      .update({ is_active: false })
-      .eq("package_id", packageId)
-      .eq("location_id", locationId)
-
-    if (error) {
-      console.error("❌ Error removing package from location:", error)
-      throw new Error(error.message || "Failed to remove package from location")
-    }
-
-    console.log("✅ Package removed from location successfully")
-    return true
-  } catch (error) {
-    console.error("❌ Error in removePackageFromLocation:", error)
-    throw error
-  }
-}
-
-// Get packages by location
-export async function getPackagesByLocation(locationId: string): Promise<Package[]> {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from("packages")
-      .select(`
-        *,
-        package_locations!inner(location_id)
-      `)
-      .eq("package_locations.location_id", locationId)
-      .eq("package_locations.is_active", true)
-      .eq("is_active", true)
-      .order("name")
-
-    if (error) {
-      console.error("Error fetching packages by location:", error)
+      console.error("Error fetching package sessions:", error)
       throw new Error(error.message)
     }
 
     return data || []
   } catch (error) {
-    console.error("Error in getPackagesByLocation:", error)
+    console.error("Error in getPackageSessions:", error)
+    throw error
+  }
+}
+
+// Get packages available at a specific location
+export async function getPackagesForLocation(locationId: string): Promise<Package[]> {
+  try {
+    // Get all packages first
+    const packages = await getPackages()
+
+    // Filter packages that are available at the specified location
+    const availablePackages = packages.filter((pkg) => {
+      // If no location settings exist, assume package is available everywhere
+      if (!pkg.location_settings || pkg.location_settings.length === 0) {
+        return true
+      }
+
+      // Check if there's a specific setting for this location
+      const locationSetting = pkg.location_settings.find(
+        (setting) => setting.location_id === locationId && setting.is_available,
+      )
+
+      return !!locationSetting
+    })
+
+    return availablePackages
+  } catch (error) {
+    console.error("Error in getPackagesForLocation:", error)
+    throw error
+  }
+}
+
+// Assign package to location
+export async function assignPackageToLocation(
+  packageId: string,
+  locationId: string,
+  price?: number,
+): Promise<PackageLocationSetting> {
+  try {
+    const settingData = {
+      package_id: packageId,
+      location_id: locationId,
+      is_available: true,
+      price: price || null,
+      created_at: new Date().toISOString(),
+    }
+
+    // Use upsert to handle conflicts
+    const { data, error } = await supabaseAdmin
+      .from("package_location_settings")
+      .upsert([settingData], {
+        onConflict: "package_id,location_id",
+        ignoreDuplicates: false,
+      })
+      .select()
+      .single()
+
+    if (error) {
+      console.error("Error assigning package to location:", error)
+      throw new Error(error.message)
+    }
+
+    return data
+  } catch (error) {
+    console.error("Error in assignPackageToLocation:", error)
+    throw error
+  }
+}
+
+// Remove package from location
+export async function removePackageFromLocation(packageId: string, locationId: string): Promise<boolean> {
+  try {
+    // Soft delete by setting is_available to false
+    const { error } = await supabaseAdmin
+      .from("package_location_settings")
+      .update({ is_available: false })
+      .eq("package_id", packageId)
+      .eq("location_id", locationId)
+
+    if (error) {
+      console.error("Error removing package from location:", error)
+      throw new Error(error.message)
+    }
+
+    return true
+  } catch (error) {
+    console.error("Error in removePackageFromLocation:", error)
     throw error
   }
 }
 
 // Get package analytics
-export async function getPackageAnalytics(locationId?: string): Promise<any> {
+export async function getPackageAnalytics(packageId?: string, locationId?: string) {
   try {
-    let query = supabaseAdmin.from("package_sessions").select(`
+    let query = supabaseAdmin.from("client_packages").select(`
         *,
-        package:packages(name),
-        client:client_profiles(full_name)
+        package:packages(name, package_type)
       `)
+
+    if (packageId) {
+      query = query.eq("package_id", packageId)
+    }
 
     if (locationId) {
       query = query.eq("location_id", locationId)
     }
 
-    const { data, error } = await query
+    const { data: clientPackages, error } = await query
 
     if (error) {
       console.error("Error fetching package analytics:", error)
@@ -1276,17 +747,19 @@ export async function getPackageAnalytics(locationId?: string): Promise<any> {
     }
 
     // Calculate analytics
-    const totalSessions = data?.length || 0
-    const totalRevenue = data?.reduce((sum, session) => sum + (session.total_paid || 0), 0) || 0
-    const activeSessions = data?.filter((session) => session.is_active && session.sessions_remaining > 0).length || 0
-    const expiredSessions = data?.filter((session) => new Date(session.expires_at) < new Date()).length || 0
+    const totalPurchases = clientPackages?.length || 0
+    const totalRevenue = clientPackages?.reduce((sum, cp) => sum + cp.purchase_price, 0) || 0
+    const activePackages = clientPackages?.filter((cp) => cp.status === "active").length || 0
+    const expiredPackages = clientPackages?.filter((cp) => cp.status === "expired").length || 0
+    const usedPackages = clientPackages?.filter((cp) => cp.status === "used").length || 0
 
     return {
-      totalSessions,
+      totalPurchases,
       totalRevenue,
-      activeSessions,
-      expiredSessions,
-      sessions: data || [],
+      activePackages,
+      expiredPackages,
+      usedPackages,
+      packages: clientPackages || [],
     }
   } catch (error) {
     console.error("Error in getPackageAnalytics:", error)

@@ -1,17 +1,18 @@
 "use server"
 
-import { createClient } from "@supabase/supabase-js"
-
-// Export the createClient function for external use
-export { createClient } from "@supabase/supabase-js"
+import { createClient as createSupabaseClient } from "@supabase/supabase-js"
 
 // Initialize Supabase client
-const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
+const supabaseAdmin = createSupabaseClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
   },
-})
+)
 
 export type Treatment = {
   id: string
@@ -112,6 +113,16 @@ export interface FormAnalytics {
   referral_source?: string
   device_type?: string
   created_at: string
+}
+
+// REQUIRED EXPORT: Create Supabase client (now async)
+export async function createClient() {
+  return createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  })
 }
 
 // Helper function to check if table exists and create it if needed
