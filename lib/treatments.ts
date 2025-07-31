@@ -230,6 +230,7 @@ export async function getTreatments(): Promise<Treatment[]> {
 export async function createTreatment(treatmentData: any): Promise<Treatment> {
   try {
     console.log("🔄 Creating treatment:", treatmentData.name)
+    console.log("🔄 Treatment data:", treatmentData)
 
     // Create the main treatment
     const { data: treatment, error: treatmentError } = await supabaseAdmin
@@ -254,33 +255,35 @@ export async function createTreatment(treatmentData: any): Promise<Treatment> {
       throw new Error(treatmentError.message)
     }
 
+    console.log("✅ Treatment created:", treatment)
+
     // Add location settings if provided
-    if (treatmentData.locationSettings && treatmentData.locationSettings.length > 0) {
-      const locationSettings = treatmentData.locationSettings
-        .filter((setting: any) => setting.is_available)
-        .map((setting: any) => ({
-          treatment_id: treatment.id,
-          location_id: setting.location_id,
-          is_available: true,
-          price: setting.price,
-          duration: setting.duration,
-        }))
+    if (treatmentData.location_settings && treatmentData.location_settings.length > 0) {
+      console.log("🔄 Adding location settings:", treatmentData.location_settings)
 
-      if (locationSettings.length > 0) {
-        try {
-          const { error: locationError } = await supabaseAdmin
-            .from("treatment_location_settings")
-            .insert(locationSettings)
+      const locationSettings = treatmentData.location_settings.map((setting: any) => ({
+        treatment_id: treatment.id,
+        location_id: setting.location_id,
+        is_available: setting.is_available !== false,
+        price: setting.price || null,
+        duration: setting.duration_minutes || null,
+      }))
 
-          if (locationError) {
-            console.error("❌ Error adding location settings:", locationError)
-            // Don't throw here, treatment was created successfully
-          } else {
-            console.log("✅ Location settings added")
-          }
-        } catch (err) {
-          console.log("ℹ️ Location settings table doesn't exist, skipping")
+      console.log("🔄 Processed location settings:", locationSettings)
+
+      try {
+        const { error: locationError } = await supabaseAdmin
+          .from("treatment_location_settings")
+          .insert(locationSettings)
+
+        if (locationError) {
+          console.error("❌ Error adding location settings:", locationError)
+          // Don't throw here, treatment was created successfully
+        } else {
+          console.log("✅ Location settings added")
         }
+      } catch (err) {
+        console.log("ℹ️ Location settings table doesn't exist, skipping")
       }
     }
 
@@ -296,6 +299,7 @@ export async function createTreatment(treatmentData: any): Promise<Treatment> {
 export async function updateTreatment(treatmentId: string, updates: any): Promise<Treatment> {
   try {
     console.log(`🔄 Updating treatment: ${treatmentId}`)
+    console.log("🔄 Update data:", updates)
 
     // Update the main treatment
     const { data: treatment, error: treatmentError } = await supabaseAdmin
@@ -320,24 +324,37 @@ export async function updateTreatment(treatmentId: string, updates: any): Promis
       throw new Error(treatmentError.message)
     }
 
+    console.log("✅ Treatment updated:", treatment)
+
     // Update location settings if provided
-    if (updates.locationSettings) {
+    if (updates.location_settings !== undefined) {
+      console.log("🔄 Updating location settings:", updates.location_settings)
+
       try {
         // Delete existing location settings
-        await supabaseAdmin.from("treatment_location_settings").delete().eq("treatment_id", treatmentId)
+        const { error: deleteError } = await supabaseAdmin
+          .from("treatment_location_settings")
+          .delete()
+          .eq("treatment_id", treatmentId)
 
-        // Add new location settings
-        const locationSettings = updates.locationSettings
-          .filter((setting: any) => setting.is_available)
-          .map((setting: any) => ({
+        if (deleteError) {
+          console.error("❌ Error deleting existing location settings:", deleteError)
+        } else {
+          console.log("✅ Existing location settings deleted")
+        }
+
+        // Add new location settings if any
+        if (updates.location_settings && updates.location_settings.length > 0) {
+          const locationSettings = updates.location_settings.map((setting: any) => ({
             treatment_id: treatmentId,
             location_id: setting.location_id,
-            is_available: true,
-            price: setting.price,
-            duration: setting.duration,
+            is_available: setting.is_available !== false,
+            price: setting.price || null,
+            duration: setting.duration_minutes || null,
           }))
 
-        if (locationSettings.length > 0) {
+          console.log("🔄 Inserting new location settings:", locationSettings)
+
           const { error: locationError } = await supabaseAdmin
             .from("treatment_location_settings")
             .insert(locationSettings)

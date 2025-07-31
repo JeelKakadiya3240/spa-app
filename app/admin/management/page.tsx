@@ -11,44 +11,28 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Separator } from "@/components/ui/separator"
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import {
   Plus,
-  Search,
   MoreHorizontal,
   Edit,
   Trash2,
   Activity,
   PackageIcon,
   Sparkles,
-  Save,
-  Loader2,
   Building,
-  MapPin,
-  CheckCircle,
-  AlertCircle,
   ShoppingBag,
   Minus,
   X,
   DollarSign,
   Calendar,
+  Clock,
+  MapPin,
+  CheckCircle,
 } from "lucide-react"
-import { DashboardLayout } from "@/components/dashboard-layout"
 import { toast } from "@/hooks/use-toast"
 
 import { createTreatment, updateTreatment, deleteTreatment, type Treatment, getTreatments } from "@/lib/treatments"
@@ -68,20 +52,23 @@ import {
   getProductCategories,
   createProductCategory,
   updateProductCategory,
+  deleteProductCategory,
   type Product,
   type ProductCategory,
 } from "@/lib/products"
-import { getLocations, createLocation, updateLocation, deleteLocation, type Location } from "@/lib/locations"
 import { getCategories, createCategory, updateCategory, deleteCategory, type Category } from "@/lib/categories"
+import { getPromotions, createPromotion, updatePromotion, deletePromotion, type Promotion } from "@/lib/promotions"
+import { getLocations, type Location } from "@/lib/locations"
+import { DashboardLayout } from "@/components/dashboard-layout"
 
 const tabOptions = [
   { id: "treatments", label: "Treatments", icon: Sparkles },
   { id: "add-ons", label: "Add-ons", icon: Plus },
   { id: "packages", label: "Packages", icon: PackageIcon },
   { id: "products", label: "Products", icon: Building },
+  { id: "promotions", label: "Promotions", icon: DollarSign },
   { id: "categories", label: "Categories", icon: Activity },
   { id: "product-categories", label: "Product Cats", icon: Activity },
-  { id: "location-management", label: "Locations", icon: Building },
 ]
 
 export default function ManagementPage() {
@@ -91,6 +78,7 @@ export default function ManagementPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([])
+  const [promotions, setPromotions] = useState<Promotion[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
@@ -125,7 +113,8 @@ export default function ManagementPage() {
         getProducts(),
         getCategories(),
         getProductCategories(),
-        getLocations().then((res) => res.locations || []),
+        getPromotions(),
+        getLocations(),
       ])
 
       // Extract successful results
@@ -136,6 +125,7 @@ export default function ManagementPage() {
         productsResult,
         categoriesResult,
         productCategoriesResult,
+        promotionsResult,
         locationsResult,
       ] = results
 
@@ -145,7 +135,8 @@ export default function ManagementPage() {
       setProducts(productsResult.status === "fulfilled" ? productsResult.value : [])
       setCategories(categoriesResult.status === "fulfilled" ? categoriesResult.value || [] : [])
       setProductCategories(productCategoriesResult.status === "fulfilled" ? productCategoriesResult.value : [])
-      setLocations(locationsResult.status === "fulfilled" ? locationsResult.value : [])
+      setPromotions(promotionsResult.status === "fulfilled" ? promotionsResult.value : [])
+      setLocations(locationsResult.status === "fulfilled" ? locationsResult.value.locations || [] : [])
 
       // Log any failures but don't fail the whole operation
       results.forEach((result, index) => {
@@ -182,15 +173,33 @@ export default function ManagementPage() {
   const handleLocationSettingChange = (locationId: string, field: string, value: any) => {
     console.log(`🔧 Changing location setting: ${locationId}, ${field} = ${value}`)
     setFormData((prev: any) => {
-      const newFormData = {
-        ...prev,
-        locationSettings:
-          prev.locationSettings?.map((setting: any) =>
-            setting.location_id === locationId ? { ...setting, [field]: value } : setting,
-          ) || [],
+      const currentSettings = prev.location_settings || []
+      const existingSettingIndex = currentSettings.findIndex((ls: any) => ls.location_id === locationId)
+
+      if (existingSettingIndex >= 0) {
+        // Update existing setting
+        const updatedSettings = [...currentSettings]
+        updatedSettings[existingSettingIndex] = {
+          ...updatedSettings[existingSettingIndex],
+          [field]: value,
+        }
+        return {
+          ...prev,
+          location_settings: updatedSettings,
+        }
+      } else {
+        // Create new setting
+        const newSetting = {
+          location_id: locationId,
+          is_available: true,
+          price: field === "price" ? value : null,
+          duration_minutes: field === "duration_minutes" ? value : null,
+        }
+        return {
+          ...prev,
+          location_settings: [...currentSettings, newSetting],
+        }
       }
-      console.log("🔧 Updated form data:", newFormData)
-      return newFormData
     })
   }
 
@@ -317,15 +326,6 @@ export default function ManagementPage() {
 
   const getDefaultFormData = () => {
     const base = { is_active: true }
-    const locationSettings = locations.map((loc) => ({
-      location_id: loc.id,
-      is_available: false,
-      price: null,
-      duration: null,
-      initial_stock: 0,
-      reorder_level: 5,
-      location_price: null,
-    }))
 
     switch (activeTab) {
       case "treatments":
@@ -338,7 +338,6 @@ export default function ManagementPage() {
           treatment_categories: "",
           consent_required: false,
           consent_text: "",
-          locationSettings,
         }
       case "add-ons":
         return {
@@ -346,7 +345,6 @@ export default function ManagementPage() {
           name: "",
           description: "",
           base_price: 0,
-          price: 0,
           duration: 30,
           associated_treatments: [],
           consent_required: false,
@@ -375,7 +373,6 @@ export default function ManagementPage() {
           sku: "",
           size_volume: "",
           unit: "piece",
-          locationSettings,
         }
       case "categories":
         return {
@@ -392,6 +389,17 @@ export default function ManagementPage() {
           description: "",
           color: "#3b82f6",
         }
+      case "promotions":
+        return {
+          ...base,
+          name: "",
+          description: "",
+          treatment_id: "",
+          is_first_time_only: true,
+          max_uses_per_client: 1,
+          expires_at: "",
+          location_pricing: [],
+        }
       default:
         return base
     }
@@ -403,6 +411,7 @@ export default function ManagementPage() {
     setCreateDialogOpen(true)
   }
 
+  // Update the handleEdit function to properly load location settings
   const handleEdit = async (item: any) => {
     console.log("🔍 Editing item:", item)
     setSelectedItem(item)
@@ -411,51 +420,27 @@ export default function ManagementPage() {
     if (activeTab === "treatments") {
       console.log("🔍 Item location settings:", item.location_settings)
 
-      const locationSettings = locations.map((loc) => {
-        // Find existing location setting for this treatment and location
-        const existingSetting = item.location_settings?.find((ls: any) => ls.location_id === loc.id)
-        console.log(`🔍 Location ${loc.name} (${loc.id}): existing setting =`, existingSetting)
+      // Transform location_settings to the format expected by the form
+      const locationSettings = (item.location_settings || []).map((ls: any) => ({
+        location_id: ls.location_id,
+        is_available: true, // If it exists in location_settings, it's available
+        price: ls.price,
+        duration_minutes: ls.duration || ls.duration_minutes,
+      }))
 
-        return {
-          location_id: loc.id,
-          is_available: !!existingSetting, // Convert to boolean
-          price: existingSetting?.price || null,
-          duration: existingSetting?.duration || null,
-          initial_stock: 0,
-          reorder_level: 5,
-          location_price: null,
-        }
-      })
-
-      console.log("🔍 Prepared location settings:", locationSettings)
+      console.log("🔍 Transformed location settings:", locationSettings)
 
       const newFormData = {
         ...item,
-        locationSettings,
         treatment_categories: item.treatment_categories || "",
+        location_settings: locationSettings,
       }
 
       console.log("🔍 Setting form data:", newFormData)
       setFormData(newFormData)
     } else if (activeTab === "products") {
-      const locationSettings = locations.map((loc) => {
-        // Find existing inventory for this product and location
-        const existingInventory = item.location_inventory?.find((inv: any) => inv.location_id === loc.id)
-
-        return {
-          location_id: loc.id,
-          is_available: !!existingInventory,
-          price: null,
-          duration: null,
-          initial_stock: existingInventory?.current_stock || 0,
-          reorder_level: existingInventory?.reorder_level || 5,
-          location_price: existingInventory?.location_price || null,
-        }
-      })
-
       setFormData({
         ...item,
-        locationSettings,
         category_id: item.category_id || "",
       })
     } else if (activeTab === "packages") {
@@ -465,9 +450,12 @@ export default function ManagementPage() {
 
       // Extract location prices from package locations
       const locationPrices: { [key: string]: number } = {}
+      const locationIds: string[] = []
+
       if (item.locations) {
         item.locations.forEach((loc: any) => {
           console.log(`🔍 Processing location: ${loc.location_id}, custom_price: ${loc.custom_price}`)
+          locationIds.push(loc.location_id)
           if (loc.custom_price !== null && loc.custom_price !== undefined) {
             locationPrices[loc.location_id] = loc.custom_price
           }
@@ -475,20 +463,42 @@ export default function ManagementPage() {
       }
 
       console.log("🔍 Extracted location prices:", locationPrices)
+      console.log("🔍 Extracted location IDs:", locationIds)
 
       setFormData({
         ...item,
-        location_ids: item.location_ids || [],
+        location_ids: locationIds,
         location_prices: locationPrices,
         selectedTreatments: item.treatments || [],
         selectedProducts: item.products || [],
       })
     } else if (activeTab === "add-ons") {
+      console.log("🔍 Editing addon:", item)
+      console.log("🔍 Addon associated_treatments:", item.associated_treatments)
+
+      // Ensure associated_treatments is always an array and log it
+      const associatedTreatments = Array.isArray(item.associated_treatments)
+        ? item.associated_treatments
+        : item.associated_treatments
+          ? [item.associated_treatments]
+          : []
+
+      console.log("🔍 Processed associated_treatments:", associatedTreatments)
+      console.log(
+        "🔍 Available treatments:",
+        treatments.map((t) => ({ id: t.id, name: t.name })),
+      )
+
       setFormData({
         ...item,
-        associated_treatments: item.associated_treatments || [],
+        associated_treatments: associatedTreatments,
         consent_required: item.consent_required || false,
         consent_text: item.consent_text || "",
+      })
+
+      console.log("🔍 Final form data for addon:", {
+        ...item,
+        associated_treatments: associatedTreatments,
       })
     } else {
       setFormData({ ...item })
@@ -519,23 +529,9 @@ export default function ManagementPage() {
         case "treatments":
           // Debug: Log the form data before processing
           console.log("🔍 Form data before processing:", formData)
-          console.log("🔍 Location settings:", formData.locationSettings)
-
-          // Filter out only the available locations
-          const availableLocationSettings =
-            formData.locationSettings?.filter((setting: any) => {
-              console.log(
-                `🔍 Checking setting for location ${setting.location_id}: available = ${setting.is_available}`,
-              )
-              return setting.is_available === true
-            }) || []
-
-          console.log("🔍 Filtered available location settings:", availableLocationSettings)
 
           const treatmentData = {
             ...formData,
-            // Make sure we pass the location settings correctly
-            locationSettings: availableLocationSettings,
           }
 
           console.log("🔄 Submitting treatment data:", treatmentData)
@@ -545,11 +541,15 @@ export default function ManagementPage() {
             : await createTreatment(treatmentData)
           break
         case "add-ons":
+          console.log("🔄 Submitting addon data:", formData)
+
           const addonData = {
             ...formData,
-            price: formData.base_price, // Map base_price to price for addons
             associated_treatments: formData.associated_treatments || [],
           }
+
+          console.log("🔄 Final addon data:", addonData)
+
           result = isEditing
             ? await updateTreatmentAddon(selectedItem.id, addonData)
             : await createTreatmentAddon(addonData)
@@ -576,15 +576,6 @@ export default function ManagementPage() {
         case "products":
           const productData = {
             ...formData,
-            location_inventory:
-              formData.locationSettings
-                ?.filter((s: any) => s.is_available)
-                .map((s: any) => ({
-                  location_id: s.location_id,
-                  current_stock: s.initial_stock,
-                  reorder_level: s.reorder_level,
-                  location_price: s.location_price,
-                })) || [],
           }
           result = isEditing ? await updateProduct(selectedItem.id, productData) : await createProduct(productData)
           break
@@ -596,8 +587,24 @@ export default function ManagementPage() {
             ? await updateProductCategory(selectedItem.id, formData)
             : await createProductCategory(formData)
           break
-        case "location-management":
-          result = isEditing ? await updateLocation(selectedItem.id, formData) : await createLocation(formData)
+        case "promotions":
+          console.log("🔄 Submitting promotion data:", formData)
+
+          const promotionData = {
+            name: formData.name,
+            description: formData.description,
+            treatment_id: formData.treatment_id,
+            is_first_time_only: formData.is_first_time_only,
+            max_uses_per_client: formData.max_uses_per_client,
+            expires_at: formData.expires_at,
+            location_pricing: formData.location_pricing || [],
+          }
+
+          console.log("🔄 Final promotion data:", promotionData)
+
+          result = isEditing
+            ? await updatePromotion(selectedItem.id, promotionData)
+            : await createPromotion(promotionData)
           break
       }
 
@@ -640,8 +647,8 @@ export default function ManagementPage() {
         case "product-categories":
           await deleteProductCategory(selectedItem.id)
           break
-        case "location-management":
-          await deleteLocation(selectedItem.id)
+        case "promotions":
+          await deletePromotion(selectedItem.id)
           break
       }
       toast({ title: "Success", description: "Item deleted successfully" })
@@ -658,133 +665,6 @@ export default function ManagementPage() {
       setIsSubmitting(false)
     }
   }
-
-  const renderLocationSettings = () => (
-    <Card>
-      <CardHeader>
-        <CardTitle>Location Availability</CardTitle>
-        <CardDescription>Select where this item is available and set location-specific details.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4 max-h-64 overflow-y-auto">
-        {locations.map((location) => {
-          const setting = formData.locationSettings?.find((ls: any) => ls.location_id === location.id)
-          if (!setting) return null
-
-          console.log(`🔍 Rendering location ${location.name}: setting =`, setting)
-
-          return (
-            <div key={location.id} className="border rounded-lg p-4">
-              <div className="flex items-center space-x-2 mb-3">
-                <Checkbox
-                  id={`loc-${location.id}`}
-                  checked={setting.is_available}
-                  onCheckedChange={(checked) => {
-                    console.log(`🔧 Checkbox changed for ${location.name}: ${checked}`)
-                    handleLocationSettingChange(location.id, "is_available", checked)
-                  }}
-                />
-                <Label htmlFor={`loc-${location.id}`} className="font-medium">
-                  {location.name}
-                </Label>
-                <span className="text-xs text-muted-foreground">
-                  (Currently: {setting.is_available ? "Available" : "Not Available"})
-                </span>
-              </div>
-              {setting.is_available && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 ml-6">
-                  {activeTab === "treatments" && (
-                    <>
-                      <div>
-                        <Label className="text-sm">Custom Price (optional)</Label>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          placeholder={`Default: ${formatPrice(formData.base_price || 0)}`}
-                          value={setting.price ?? ""}
-                          onChange={(e) =>
-                            handleLocationSettingChange(
-                              location.id,
-                              "price",
-                              e.target.value ? Number.parseFloat(e.target.value) : null,
-                            )
-                          }
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-sm">Custom Duration (optional)</Label>
-                        <Input
-                          type="number"
-                          placeholder={`Default: ${formData.duration || 0} min`}
-                          value={setting.duration ?? ""}
-                          onChange={(e) =>
-                            handleLocationSettingChange(
-                              location.id,
-                              "duration",
-                              e.target.value ? Number.parseInt(e.target.value) : null,
-                            )
-                          }
-                        />
-                      </div>
-                    </>
-                  )}
-                  {activeTab === "products" && (
-                    <>
-                      <div>
-                        <Label className="text-sm">Initial Stock</Label>
-                        <Input
-                          type="number"
-                          min="0"
-                          value={setting.initial_stock}
-                          onChange={(e) =>
-                            handleLocationSettingChange(
-                              location.id,
-                              "initial_stock",
-                              e.target.value ? Number.parseInt(e.target.value) : 0,
-                            )
-                          }
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-sm">Reorder Level</Label>
-                        <Input
-                          type="number"
-                          min="0"
-                          value={setting.reorder_level}
-                          onChange={(e) =>
-                            handleLocationSettingChange(
-                              location.id,
-                              "reorder_level",
-                              e.target.value ? Number.parseInt(e.target.value) : 0,
-                            )
-                          }
-                        />
-                      </div>
-                      <div className="col-span-2">
-                        <Label className="text-sm">Location Price (optional)</Label>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          placeholder={`Default: ${formatPrice(formData.base_retail_price || 0)}`}
-                          value={setting.location_price ?? ""}
-                          onChange={(e) =>
-                            handleLocationSettingChange(
-                              location.id,
-                              "location_price",
-                              e.target.value ? Number.parseFloat(e.target.value) : null,
-                            )
-                          }
-                        />
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          )
-        })}
-      </CardContent>
-    </Card>
-  )
 
   const renderPackageLocationSettings = () => (
     <Card>
@@ -833,8 +713,11 @@ export default function ManagementPage() {
                 <Label htmlFor={`pkg-loc-${location.id}`} className="font-medium">
                   {location.name}
                 </Label>
+                <Badge variant="outline" className="text-xs">
+                  {location.city}, {location.state}
+                </Badge>
                 {isSelected && (
-                  <Badge variant="outline" className="text-xs">
+                  <Badge variant="outline" className="text-xs bg-green-50 text-green-700">
                     Selected
                   </Badge>
                 )}
@@ -1172,7 +1055,7 @@ export default function ManagementPage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="base_price">Price *</Label>
+                <Label htmlFor="base_price">Base Price *</Label>
                 <Input
                   id="base_price"
                   type="number"
@@ -1224,6 +1107,195 @@ export default function ManagementPage() {
                 </Select>
               </div>
             </div>
+
+            {/* Consent Section */}
+            <div className="space-y-4 border-t pt-4">
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="consent_required"
+                  checked={formData.consent_required || false}
+                  onCheckedChange={(checked) => setFormData({ ...formData, consent_required: checked })}
+                />
+                <Label htmlFor="consent_required">Requires Special Consent</Label>
+              </div>
+
+              {formData.consent_required && (
+                <div className="space-y-2">
+                  <Label htmlFor="consent_text">Consent Text</Label>
+                  <Textarea
+                    id="consent_text"
+                    value={formData.consent_text || ""}
+                    onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
+                    placeholder="I understand that this treatment involves... Please confirm your consent."
+                    rows={3}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    This text will be shown to clients during booking and they must agree before proceeding.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Location Settings */}
+            {locations.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Location Availability & Pricing</CardTitle>
+                  <CardDescription>
+                    Configure which locations offer this treatment and set custom pricing or duration if needed.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {locations
+                    .filter((location) => location.is_active)
+                    .map((location) => {
+                      // Find existing location setting or create default
+                      const existingSetting = (formData.location_settings || []).find(
+                        (ls: any) => ls.location_id === location.id,
+                      )
+                      // If there's an existing setting, it means this location is enabled
+                      const isEnabled = !!existingSetting
+                      const customPrice = existingSetting?.price || null
+                      const customDuration = existingSetting?.duration_minutes || null
+
+                      console.log(`🔍 Location ${location.name}: enabled=${isEnabled}, setting=`, existingSetting)
+
+                      return (
+                        <div key={location.id} className="border rounded-lg p-4">
+                          <div className="flex items-center space-x-2 mb-3">
+                            <Checkbox
+                              id={`treatment-loc-${location.id}`}
+                              checked={isEnabled}
+                              onCheckedChange={(checked) => {
+                                console.log(`🔧 Location ${location.name} checked: ${checked}`)
+                                const currentSettings = formData.location_settings || []
+                                const otherSettings = currentSettings.filter(
+                                  (ls: any) => ls.location_id !== location.id,
+                                )
+
+                                if (checked) {
+                                  // Add or enable location
+                                  const newSetting = {
+                                    location_id: location.id,
+                                    is_available: true,
+                                    price: customPrice,
+                                    duration_minutes: customDuration,
+                                  }
+                                  console.log(`🔧 Adding location setting:`, newSetting)
+                                  setFormData({
+                                    ...formData,
+                                    location_settings: [...otherSettings, newSetting],
+                                  })
+                                } else {
+                                  // Remove location setting
+                                  console.log(`🔧 Removing location setting for ${location.name}`)
+                                  setFormData({
+                                    ...formData,
+                                    location_settings: otherSettings,
+                                  })
+                                }
+                              }}
+                            />
+                            <Label htmlFor={`treatment-loc-${location.id}`} className="font-medium">
+                              {location.name}
+                            </Label>
+                            <Badge variant="outline" className="text-xs">
+                              {location.city}, {location.state}
+                            </Badge>
+                            {isEnabled && (
+                              <Badge variant="outline" className="text-xs bg-green-50 text-green-700">
+                                Available
+                              </Badge>
+                            )}
+                          </div>
+
+                          {isEnabled && (
+                            <div className="ml-6 grid grid-cols-1 md:grid-cols-2 gap-3">
+                              <div className="space-y-2">
+                                <Label className="text-sm">Custom Price (optional)</Label>
+                                <div className="relative">
+                                  <DollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    placeholder={`Base: ${formatPrice(formData.base_price || 0)}`}
+                                    value={customPrice || ""}
+                                    onChange={(e) => {
+                                      const newPrice = e.target.value ? Number.parseFloat(e.target.value) : null
+                                      handleLocationSettingChange(location.id, "price", newPrice)
+                                    }}
+                                    className="pl-10"
+                                  />
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                  Leave empty to use base price (${formData.base_price || 0})
+                                </p>
+                              </div>
+
+                              <div className="space-y-2">
+                                <Label className="text-sm">Custom Duration (optional)</Label>
+                                <div className="relative">
+                                  <Clock className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    placeholder={`Base: ${formData.duration || 0} min`}
+                                    value={customDuration || ""}
+                                    onChange={(e) => {
+                                      const newDuration = e.target.value ? Number.parseInt(e.target.value) : null
+                                      handleLocationSettingChange(location.id, "duration_minutes", newDuration)
+                                    }}
+                                    className="pl-10"
+                                  />
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                  Leave empty to use base duration ({formData.duration || 0} min)
+                                </p>
+                              </div>
+
+                              {/* Show effective pricing */}
+                              <div className="md:col-span-2 mt-2 p-2 bg-muted rounded text-sm">
+                                <div className="flex justify-between items-center">
+                                  <span>Effective Price:</span>
+                                  <span className="font-medium">
+                                    {formatPrice(customPrice || formData.base_price || 0)}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between items-center">
+                                  <span>Effective Duration:</span>
+                                  <span className="font-medium">
+                                    {customDuration || formData.duration || 0} minutes
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+
+                  {locations.filter((l) => l.is_active).length === 0 && (
+                    <div className="text-center py-4 text-muted-foreground">
+                      <Building className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                      <p>No active locations found. Please activate locations first.</p>
+                    </div>
+                  )}
+
+                  {/* Summary */}
+                  {(formData.location_settings || []).length > 0 && (
+                    <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                      <div className="text-sm font-medium text-blue-900 mb-1">Availability Summary</div>
+                      <div className="text-xs text-blue-700">
+                        This treatment will be available at {(formData.location_settings || []).length} location
+                        {(formData.location_settings || []).length !== 1 ? "s" : ""}.
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
             <div className="flex items-center space-x-2">
               <Switch
                 id="is_active"
@@ -1232,7 +1304,6 @@ export default function ManagementPage() {
               />
               <Label htmlFor="is_active">Active</Label>
             </div>
-            {locations.length > 0 && renderLocationSettings()}
           </>
         )
       case "add-ons":
@@ -1307,12 +1378,12 @@ export default function ManagementPage() {
                       </Label>
                     </div>
                   ))}
+                  {treatments.length === 0 && (
+                    <div className="text-center py-4 text-muted-foreground">
+                      No treatments available. Create treatments first to associate them with add-ons.
+                    </div>
+                  )}
                 </div>
-                {treatments.length === 0 && (
-                  <div className="text-center py-4 text-muted-foreground">
-                    No treatments available. Create treatments first to associate them with add-ons.
-                  </div>
-                )}
               </CardContent>
             </Card>
 
@@ -1403,7 +1474,7 @@ export default function ManagementPage() {
                 <Switch
                   id="is_active"
                   checked={formData.is_active}
-                  onCheckedChange={(checked) => setFormData({ ...formData, is_active: checked })}
+                  onChange={(checked) => setFormData({ ...formData, is_active: checked })}
                 />
                 <Label htmlFor="is_active">Active</Label>
               </div>
@@ -1506,7 +1577,7 @@ export default function ManagementPage() {
                 <Label htmlFor="unit">Unit</Label>
                 <Select
                   value={formData.unit || "piece"}
-                  onValueChange={(value) => setFormData({ ...formData, unit: value })}
+                  onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Select unit" />
@@ -1518,10 +1589,6 @@ export default function ManagementPage() {
                     <SelectItem value="jar">Jar</SelectItem>
                     <SelectItem value="box">Box</SelectItem>
                     <SelectItem value="pack">Pack</SelectItem>
-                    <SelectItem value="ml">ML</SelectItem>
-                    <SelectItem value="oz">OZ</SelectItem>
-                    <SelectItem value="g">Grams</SelectItem>
-                    <SelectItem value="kg">Kilograms</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -1561,7 +1628,6 @@ export default function ManagementPage() {
               />
               <Label htmlFor="is_active">Active</Label>
             </div>
-            {locations.length > 0 && renderLocationSettings()}
           </>
         )
       case "categories":
@@ -1667,194 +1733,302 @@ export default function ManagementPage() {
             </div>
           </>
         )
-      default:
-        return null
+      case "promotions":
+        return (
+          <>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="name">Promotion Name *</Label>
+                <Input
+                  id="name"
+                  value={formData.name || ""}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="treatment_id">Treatment *</Label>
+                <Select
+                  value={formData.treatment_id || ""}
+                  onValueChange={(value) => {
+                    // Clear location pricing when treatment changes
+                    setFormData({
+                      ...formData,
+                      treatment_id: value,
+                      location_pricing: [], // Reset locations when treatment changes
+                    })
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select treatment" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {treatments.map((treatment) => (
+                      <SelectItem key={treatment.id} value={treatment.id}>
+                        {treatment.name} - {formatPrice(treatment.base_price)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="description">Description</Label>
+              <Textarea
+                id="description"
+                value={formData.description || ""}
+                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                rows={3}
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="max_uses_per_client">Max Uses Per Client</Label>
+                <Input
+                  id="max_uses_per_client"
+                  type="number"
+                  min="1"
+                  value={formData.max_uses_per_client ?? ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, max_uses_per_client: Number.parseInt(e.target.value) || 1 })
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="expires_at">Expires On (Optional)</Label>
+                <Input
+                  id="expires_at"
+                  type="date"
+                  value={formData.expires_at ? formData.expires_at.split("T")[0] : ""}
+                  onChange={(e) => setFormData({ ...formData, expires_at: e.target.value })}
+                />
+              </div>
+              <div className="flex items-center space-x-2 pt-8">
+                <Switch
+                  id="is_first_time_only"
+                  checked={formData.is_first_time_only ?? true}
+                  onChange={(checked) => setFormData({ ...formData, is_first_time_only: checked })}
+                />
+                <Label htmlFor="is_first_time_only">First-time clients only</Label>
+              </div>
+            </div>
+
+            {/* Location Pricing */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Location Pricing</CardTitle>
+                <CardDescription>Set promotional prices for locations that offer this treatment</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <Label>Add Location</Label>
+                  <Select
+                    onValueChange={(locationId) => {
+                      const currentPricing = formData.location_pricing || []
+                      if (currentPricing.find((lp) => lp.location_id === locationId)) return
+
+                      setFormData({
+                        ...formData,
+                        location_pricing: [...currentPricing, { location_id: locationId, promotional_price: 0 }],
+                      })
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select location to add..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {formData.treatment_id ? (
+                        (() => {
+                          // Get the selected treatment
+                          const selectedTreatment = treatments.find((t) => t.id === formData.treatment_id)
+
+                          // Filter locations that are:
+                          // 1. Active
+                          // 2. Not already added to pricing
+                          // 3. Offer the selected treatment (based on treatment's location_settings)
+                          const availableLocations = locations.filter((location) => {
+                            // Must be active
+                            if (!location.is_active) return false
+
+                            // Must not already be in pricing
+                            if ((formData.location_pricing || []).find((lp) => lp.location_id === location.id))
+                              return false
+
+                            // Check if this location offers the selected treatment
+                            if (selectedTreatment?.location_settings) {
+                              const locationSetting = selectedTreatment.location_settings.find(
+                                (ls: any) => ls.location_id === location.id,
+                              )
+                              // Location must have settings for this treatment and be enabled
+                              return locationSetting && locationSetting.is_enabled !== false
+                            }
+
+                            // If no location settings exist, assume all active locations offer the treatment
+                            return true
+                          })
+
+                          if (availableLocations.length === 0) {
+                            return (
+                              <SelectItem value="no-locations" disabled>
+                                No active locations offer this treatment
+                              </SelectItem>
+                            )
+                          }
+
+                          return availableLocations.map((location) => (
+                            <SelectItem key={location.id} value={location.id}>
+                              {location.name} - {location.city}, {location.state}
+                            </SelectItem>
+                          ))
+                        })()
+                      ) : (
+                        <SelectItem value="no-treatment" disabled>
+                          Select a treatment first
+                        </SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                  {!formData.treatment_id && (
+                    <p className="text-xs text-muted-foreground">
+                      Please select a treatment first to see available locations
+                    </p>
+                  )}
+                  {formData.treatment_id && locations.filter((l) => l.is_active).length === 0 && (
+                    <p className="text-xs text-destructive">
+                      No active locations found. Please activate locations first.
+                    </p>
+                  )}
+                </div>
+
+                {(formData.location_pricing || []).map((lp) => {
+                  const location = locations.find((l) => l.id === lp.location_id)
+                  const selectedTreatment = treatments.find((t) => t.id === formData.treatment_id)
+
+                  // Get the regular price for this treatment at this location
+                  let regularPrice = selectedTreatment?.base_price || 0
+                  if (selectedTreatment?.location_settings) {
+                    const locationSetting = selectedTreatment.location_settings.find(
+                      (ls: any) => ls.location_id === lp.location_id,
+                    )
+                    if (locationSetting?.custom_price) {
+                      regularPrice = locationSetting.custom_price
+                    }
+                  }
+
+                  return (
+                    <div key={lp.location_id} className="flex items-center gap-4 p-3 border rounded-lg">
+                      <div className="flex-1">
+                        <div className="font-medium">{location?.name || "Unknown Location"}</div>
+                        <div className="text-sm text-muted-foreground">
+                          {location?.city}, {location?.state}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                          Regular price: {formatPrice(regularPrice)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <DollarSign className="h-4 w-4 text-muted-foreground" />
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max={regularPrice} // Don't allow promotional price higher than regular
+                          value={lp.promotional_price}
+                          onChange={(e) => {
+                            const newPrice = Number.parseFloat(e.target.value) || 0
+                            setFormData({
+                              ...formData,
+                              location_pricing: (formData.location_pricing || []).map((pricing) =>
+                                pricing.location_id === lp.location_id
+                                  ? { ...pricing, promotional_price: newPrice }
+                                  : pricing,
+                              ),
+                            })
+                          }}
+                          className="w-24"
+                          placeholder="0.00"
+                        />
+                      </div>
+                      <div className="text-sm text-green-600 font-medium min-w-[80px]">
+                        {lp.promotional_price > 0 && regularPrice > 0 ? (
+                          <span>
+                            Save {formatPrice(regularPrice - lp.promotional_price)}
+                            <br />
+                            <span className="text-xs">
+                              ({Math.round(((regularPrice - lp.promotional_price) / regularPrice) * 100)}% off)
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">Set price</span>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setFormData({
+                            ...formData,
+                            location_pricing: (formData.location_pricing || []).filter(
+                              (pricing) => pricing.location_id !== lp.location_id,
+                            ),
+                          })
+                        }}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  )
+                })}
+
+                {(formData.location_pricing || []).length === 0 && (
+                  <div className="text-center py-4 text-muted-foreground">
+                    <Building className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                    <p>
+                      {formData.treatment_id
+                        ? "Add at least one location with promotional pricing"
+                        : "Select a treatment first to add locations"}
+                    </p>
+                  </div>
+                )}
+
+                {/* Summary of promotion coverage */}
+                {formData.treatment_id && (formData.location_pricing || []).length > 0 && (
+                  <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                    <div className="text-sm font-medium text-blue-900 mb-1">Promotion Summary</div>
+                    <div className="text-xs text-blue-700">
+                      This promotion will be available at {(formData.location_pricing || []).length} location
+                      {(formData.location_pricing || []).length !== 1 ? "s" : ""} for the treatment "
+                      {treatments.find((t) => t.id === formData.treatment_id)?.name}".
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )
     }
   }
 
-  const renderTreatmentsTab = () => {
-    const filteredTreatments = treatments.filter((treatment) => {
-      const matchesSearch =
-        treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        treatment.description?.toLowerCase().includes(searchTerm.toLowerCase())
-      const matchesCategory = selectedCategory === "all" || treatment.treatment_categories === selectedCategory
-      return matchesSearch && matchesCategory
+  const renderAddonsTab = () => {
+    const filteredAddons = addons.filter((addon) => {
+      const searchTermLower = searchTerm.toLowerCase()
+      return (
+        addon.name.toLowerCase().includes(searchTermLower) || addon.description?.toLowerCase().includes(searchTermLower)
+      )
     })
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row gap-4">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-            <Input
-              placeholder="Search treatments..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10"
-            />
-          </div>
-          <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-            <SelectTrigger className="w-full sm:w-[200px]">
-              <SelectValue placeholder="All Categories" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Categories</SelectItem>
-              {categories.map((category) => (
-                <SelectItem key={category.id} value={category.id}>
-                  {category.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Duration</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Locations</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredTreatments.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8">
-                      <div className="text-muted-foreground">No treatments found</div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredTreatments.map((treatment) => {
-                    // Get assigned locations for this treatment
-                    const assignedLocations = treatment.location_settings?.filter((ls) => ls.is_available) || []
-                    const locationNames = assignedLocations.map((ls) => {
-                      const location = locations.find((loc) => loc.id === ls.location_id)
-                      return location ? location.name : "Unknown"
-                    })
-
-                    return (
-                      <TableRow key={treatment.id}>
-                        <TableCell>
-                          <div>
-                            <div className="font-medium">{treatment.name}</div>
-                            {treatment.description && (
-                              <div className="text-sm text-muted-foreground line-clamp-1">{treatment.description}</div>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          {treatment.category && (
-                            <Badge
-                              variant="secondary"
-                              className="text-xs"
-                              style={{
-                                backgroundColor: `${treatment.category.color}20`,
-                                color: treatment.category.color,
-                                borderColor: `${treatment.category.color}40`,
-                              }}
-                            >
-                              {treatment.category.name}
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell>{formatDuration(treatment.duration)}</TableCell>
-                        <TableCell>{formatPrice(treatment.base_price)}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            {assignedLocations.length === 0 ? (
-                              <div className="flex items-center gap-1 text-muted-foreground">
-                                <AlertCircle className="h-3 w-3" />
-                                <span className="text-xs">No locations</span>
-                              </div>
-                            ) : (
-                              <>
-                                <div className="flex items-center gap-1 text-green-600">
-                                  <CheckCircle className="h-3 w-3" />
-                                  <span className="text-xs font-medium">
-                                    {assignedLocations.length} location{assignedLocations.length > 1 ? "s" : ""}
-                                  </span>
-                                </div>
-                                <div className="flex flex-wrap gap-1">
-                                  {locationNames.slice(0, 2).map((name, index) => (
-                                    <Badge key={index} variant="outline" className="text-xs px-1 py-0">
-                                      <MapPin className="h-2 w-2 mr-1" />
-                                      {name}
-                                    </Badge>
-                                  ))}
-                                  {locationNames.length > 2 && (
-                                    <Badge variant="outline" className="text-xs px-1 py-0">
-                                      +{locationNames.length - 2} more
-                                    </Badge>
-                                  )}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={treatment.is_active ? "default" : "secondary"}>
-                            {treatment.is_active ? "Active" : "Inactive"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" className="h-8 w-8 p-0">
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent
-                              align="end"
-                              className="bg-popover border text-popover-foreground shadow-md"
-                            >
-                              <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(treatment)}>
-                                <Edit className="mr-2 h-4 w-4" />
-                                Edit
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                className="text-destructive cursor-pointer"
-                                onClick={() => handleDelete(treatment)}
-                              >
-                                <Trash2 className="mr-2 h-4 w-4" />
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  const renderAddonsTab = () => {
-    const filteredAddons = addons.filter(
-      (addon) =>
-        addon.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        addon.description?.toLowerCase().includes(searchTerm.toLowerCase()),
-    )
-
-    return (
-      <div className="space-y-6">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
           <Input
+            type="search"
             placeholder="Search add-ons..."
+            className="max-w-sm"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
           />
         </div>
 
@@ -1901,7 +2075,7 @@ export default function ManagementPage() {
                           </div>
                         </TableCell>
                         <TableCell>{formatDuration(addon.duration)}</TableCell>
-                        <TableCell>{formatPrice(addon.base_price || addon.price || 0)}</TableCell>
+                        <TableCell>{formatPrice(addon.base_price || 0)}</TableCell>
                         <TableCell>
                           <div className="flex flex-col gap-1">
                             {associatedTreatments.length === 0 ? (
@@ -1987,556 +2161,677 @@ export default function ManagementPage() {
     )
   }
 
-  const renderPackagesTab = () => {
-    const filteredPackages = packagesData.filter(
-      (pkg) =>
-        pkg.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        pkg.description?.toLowerCase().includes(searchTerm.toLowerCase()),
-    )
-
-    return (
-      <div className="space-y-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-          <Input
-            placeholder="Search packages..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead>Items</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredPackages.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8">
-                      <div className="text-muted-foreground">No packages found</div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredPackages.map((pkg) => {
-                    const treatmentCount = pkg.treatments?.length || 0
-                    const productCount = pkg.products?.length || 0
-                    const packageType =
-                      treatmentCount > 0 && productCount > 0
-                        ? "Complete"
-                        : treatmentCount > 0
-                          ? "Service"
-                          : productCount > 0
-                            ? "Product"
-                            : "Empty"
-
-                    return (
-                      <TableRow key={pkg.id}>
-                        <TableCell>
-                          <div>
-                            <div className="font-medium">{pkg.name}</div>
-                            {pkg.description && (
-                              <div className="text-sm text-muted-foreground line-clamp-1">{pkg.description}</div>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant="outline"
-                            className={`text-xs ${
-                              packageType === "Complete"
-                                ? "border-purple-200 text-purple-700 bg-purple-50"
-                                : packageType === "Service"
-                                  ? "border-blue-200 text-blue-700 bg-blue-50"
-                                  : packageType === "Product"
-                                    ? "border-green-200 text-green-700 bg-green-50"
-                                    : "border-gray-200 text-gray-700 bg-gray-50"
-                            }`}
-                          >
-                            {packageType === "Complete" && <PackageIcon className="h-3 w-3 mr-1" />}
-                            {packageType === "Service" && <Sparkles className="h-3 w-3 mr-1" />}
-                            {packageType === "Product" && <ShoppingBag className="h-3 w-3 mr-1" />}
-                            {packageType}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{formatPrice(pkg.total_price)}</TableCell>
-                        <TableCell>{pkg.expires_months} months</TableCell>
-                        <TableCell>
-                          <div className="text-sm">
-                            {treatmentCount > 0 && (
-                              <div className="flex items-center gap-1">
-                                <Sparkles className="h-3 w-3" />
-                                <span>
-                                  {treatmentCount} treatment{treatmentCount > 1 ? "s" : ""}
-                                </span>
-                              </div>
-                            )}
-                            {productCount > 0 && (
-                              <div className="flex items-center gap-1">
-                                <ShoppingBag className="h-3 w-3" />
-                                <span>
-                                  {productCount} product{productCount > 1 ? "s" : ""}
-                                </span>
-                              </div>
-                            )}
-                            {treatmentCount === 0 && productCount === 0 && (
-                              <span className="text-muted-foreground">No items</span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={pkg.is_active ? "default" : "secondary"}>
-                            {pkg.is_active ? "Active" : "Inactive"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" className="h-8 w-8 p-0">
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent
-                              align="end"
-                              className="bg-popover border text-popover-foreground shadow-md"
-                            >
-                              <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(pkg)}>
-                                <Edit className="mr-2 h-4 w-4" />
-                                Edit
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                className="text-destructive cursor-pointer"
-                                onClick={() => handleDelete(pkg)}
-                              >
-                                <Trash2 className="mr-2 h-4 w-4" />
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  const renderProductsTab = () => {
-    const filteredProducts = products.filter(
-      (product) =>
-        product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        product.brand?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        product.sku?.toLowerCase().includes(searchTerm.toLowerCase()),
-    )
-
-    return (
-      <div className="space-y-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-          <Input
-            placeholder="Search products..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Brand</TableHead>
-                  <TableHead>Size</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredProducts.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8">
-                      <div className="text-muted-foreground">No products found</div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredProducts.map((product) => (
-                    <TableRow key={product.id}>
-                      <TableCell>
-                        <div>
-                          <div className="font-medium">{product.name}</div>
-                          <div className="text-sm text-muted-foreground">{product.sku}</div>
-                        </div>
-                      </TableCell>
-                      <TableCell>{product.brand}</TableCell>
-                      <TableCell>
-                        {product.size_volume ? `${product.size_volume} ${product.unit}` : `${product.unit}`}
-                      </TableCell>
-                      <TableCell>{formatPrice(product.base_retail_price)}</TableCell>
-                      <TableCell>
-                        <Badge variant={product.is_active ? "default" : "secondary"}>
-                          {product.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            className="bg-popover border text-popover-foreground shadow-md"
-                          >
-                            <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(product)}>
-                              <Edit className="mr-2 h-4 w-4" />
-                              Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-destructive cursor-pointer"
-                              onClick={() => handleDelete(product)}
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  const renderCategoriesTab = () => {
-    const filteredCategories = categories.filter(
-      (category) =>
-        category.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        category.description?.toLowerCase().includes(searchTerm.toLowerCase()),
-    )
-
-    return (
-      <div className="space-y-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-          <Input
-            placeholder="Search categories..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Color</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredCategories.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8">
-                      <div className="text-muted-foreground">No categories found</div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredCategories.map((category) => (
-                    <TableRow key={category.id}>
-                      <TableCell>
-                        <div className="font-medium">{category.name}</div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <div className="h-4 w-4 rounded-full" style={{ backgroundColor: category.color }} />
-                          <span className="text-sm text-muted-foreground">{category.color}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm text-muted-foreground line-clamp-1">{category.description || "—"}</div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={category.is_active ? "default" : "secondary"}>
-                          {category.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            className="bg-popover border text-popover-foreground shadow-md"
-                          >
-                            <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(category)}>
-                              <Edit className="mr-2 h-4 w-4" />
-                              Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-destructive cursor-pointer"
-                              onClick={() => handleDelete(category)}
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  const renderProductCategoriesTab = () => {
-    const filteredProductCategories = productCategories.filter(
-      (category) =>
-        category.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        category.description?.toLowerCase().includes(searchTerm.toLowerCase()),
-    )
-
-    return (
-      <div className="space-y-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-          <Input
-            placeholder="Search product categories..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Color</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredProductCategories.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8">
-                      <div className="text-muted-foreground">No product categories found</div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredProductCategories.map((category) => (
-                    <TableRow key={category.id}>
-                      <TableCell>
-                        <div className="font-medium">{category.name}</div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <div className="h-4 w-4 rounded-full" style={{ backgroundColor: category.color }} />
-                          <span className="text-sm text-muted-foreground">{category.color}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm text-muted-foreground line-clamp-1">{category.description || "—"}</div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={category.is_active ? "default" : "secondary"}>
-                          {category.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            className="bg-popover border text-popover-foreground shadow-md"
-                          >
-                            <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(category)}>
-                              <Edit className="mr-2 h-4 w-4" />
-                              Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-destructive cursor-pointer"
-                              onClick={() => handleDelete(category)}
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  const renderLocationManagementTab = () => {
-    const filteredLocations = locations.filter(
-      (location) =>
-        location.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        location.city.toLowerCase().includes(searchTerm.toLowerCase()),
-    )
-
-    return (
-      <div className="space-y-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-          <Input
-            placeholder="Search locations..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Address</TableHead>
-                  <TableHead>Phone</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredLocations.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8">
-                      <div className="text-muted-foreground">No locations found</div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredLocations.map((location) => (
-                    <TableRow key={location.id}>
-                      <TableCell>
-                        <div className="font-medium">{location.name}</div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm">
-                          <div>{location.address}</div>
-                          <div className="text-muted-foreground">
-                            {location.city}, {location.state} {location.zip_code}
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>{location.phone || "—"}</TableCell>
-                      <TableCell>
-                        <Badge variant={location.is_active ? "default" : "secondary"}>
-                          {location.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            className="bg-popover border text-popover-foreground shadow-md"
-                          >
-                            <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(location)}>
-                              <Edit className="mr-2 h-4 w-4" />
-                              Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-destructive cursor-pointer"
-                              onClick={() => handleDelete(location)}
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
   const renderTabContent = () => {
     switch (activeTab) {
       case "treatments":
-        return renderTreatmentsTab()
+        return (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row gap-4">
+              <div className="relative flex-1">
+                <Input
+                  placeholder="Search treatments..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
+              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                <SelectTrigger className="w-full sm:w-[200px]">
+                  <SelectValue placeholder="All Categories" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Categories</SelectItem>
+                  {categories.map((category) => (
+                    <SelectItem key={category.id} value={category.id}>
+                      {category.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Category</TableHead>
+                      <TableHead>Duration</TableHead>
+                      <TableHead>Price</TableHead>
+                      <TableHead>Locations</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-[70px]"></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {treatments
+                      .filter((treatment) => {
+                        const matchesSearch =
+                          treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          treatment.description?.toLowerCase().includes(searchTerm.toLowerCase())
+                        const matchesCategory =
+                          selectedCategory === "all" || treatment.treatment_categories === selectedCategory
+                        return matchesSearch && matchesCategory
+                      })
+                      .map((treatment) => {
+                        const locationCount = treatment.location_settings?.length || 0
+
+                        return (
+                          <TableRow key={treatment.id}>
+                            <TableCell>
+                              <div>
+                                <div className="font-medium">{treatment.name}</div>
+                                {treatment.description && (
+                                  <div className="text-sm text-muted-foreground line-clamp-1">
+                                    {treatment.description}
+                                  </div>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              {treatment.category && (
+                                <Badge
+                                  variant="secondary"
+                                  className="text-xs"
+                                  style={{
+                                    backgroundColor: `${treatment.category.color}20`,
+                                    color: treatment.category.color,
+                                    borderColor: `${treatment.category.color}40`,
+                                  }}
+                                >
+                                  {treatment.category.name}
+                                </Badge>
+                              )}
+                            </TableCell>
+                            <TableCell>{formatDuration(treatment.duration)}</TableCell>
+                            <TableCell>{formatPrice(treatment.base_price)}</TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-1">
+                                <Building className="h-3 w-3" />
+                                <span className="text-sm">
+                                  {locationCount > 0 ? (
+                                    <span className="text-green-600 font-medium">
+                                      {locationCount} location{locationCount > 1 ? "s" : ""}
+                                    </span>
+                                  ) : (
+                                    <span className="text-muted-foreground">No locations</span>
+                                  )}
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={treatment.is_active ? "default" : "secondary"}>
+                                {treatment.is_active ? "Active" : "Inactive"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" className="h-8 w-8 p-0">
+                                    <MoreHorizontal className="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                  align="end"
+                                  className="bg-popover border text-popover-foreground shadow-md"
+                                >
+                                  <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(treatment)}>
+                                    <Edit className="mr-2 h-4 w-4" />
+                                    Edit
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    className="text-destructive cursor-pointer"
+                                    onClick={() => handleDelete(treatment)}
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    Delete
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        )
       case "add-ons":
         return renderAddonsTab()
       case "packages":
-        return renderPackagesTab()
+        return (
+          <div className="space-y-6">
+            <div className="relative">
+              <Input
+                placeholder="Search packages..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead>Price</TableHead>
+                      <TableHead>Expires</TableHead>
+                      <TableHead>Items</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-[70px]"></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {packagesData
+                      .filter(
+                        (pkg) =>
+                          pkg.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          pkg.description?.toLowerCase().includes(searchTerm.toLowerCase()),
+                      )
+                      .map((pkg) => {
+                        const treatmentCount = pkg.treatments?.length || 0
+                        const productCount = pkg.products?.length || 0
+                        const packageType =
+                          treatmentCount > 0 && productCount > 0
+                            ? "Complete"
+                            : treatmentCount > 0
+                              ? "Service"
+                              : productCount > 0
+                                ? "Product"
+                                : "Empty"
+
+                        return (
+                          <TableRow key={pkg.id}>
+                            <TableCell>
+                              <div>
+                                <div className="font-medium">{pkg.name}</div>
+                                {pkg.description && (
+                                  <div className="text-sm text-muted-foreground line-clamp-1">{pkg.description}</div>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant="outline"
+                                className={`text-xs ${
+                                  packageType === "Complete"
+                                    ? "border-purple-200 text-purple-700 bg-purple-50"
+                                    : packageType === "Service"
+                                      ? "border-blue-200 text-blue-700 bg-blue-50"
+                                      : packageType === "Product"
+                                        ? "border-green-200 text-green-700 bg-green-50"
+                                        : "border-gray-200 text-gray-700 bg-gray-50"
+                                }`}
+                              >
+                                {packageType === "Complete" && <PackageIcon className="h-3 w-3 mr-1" />}
+                                {packageType === "Service" && <Sparkles className="h-3 w-3 mr-1" />}
+                                {packageType === "Product" && <ShoppingBag className="h-3 w-3 mr-1" />}
+                                {packageType}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>{formatPrice(pkg.total_price)}</TableCell>
+                            <TableCell>{pkg.expires_months} months</TableCell>
+                            <TableCell>
+                              <div className="text-sm">
+                                {treatmentCount > 0 && (
+                                  <div className="flex items-center gap-1">
+                                    <Sparkles className="h-3 w-3" />
+                                    <span>
+                                      {treatmentCount} treatment{treatmentCount > 1 ? "s" : ""}
+                                    </span>
+                                  </div>
+                                )}
+                                {productCount > 0 && (
+                                  <div className="flex items-center gap-1">
+                                    <ShoppingBag className="h-3 w-3" />
+                                    <span>
+                                      {productCount} product{productCount > 1 ? "s" : ""}
+                                    </span>
+                                  </div>
+                                )}
+                                {treatmentCount === 0 && productCount === 0 && (
+                                  <span className="text-muted-foreground">No items</span>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={pkg.is_active ? "default" : "secondary"}>
+                                {pkg.is_active ? "Active" : "Inactive"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" className="h-8 w-8 p-0">
+                                    <MoreHorizontal className="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                  align="end"
+                                  className="bg-popover border text-popover-foreground shadow-md"
+                                >
+                                  <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(pkg)}>
+                                    <Edit className="mr-2 h-4 w-4" />
+                                    Edit
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    className="text-destructive cursor-pointer"
+                                    onClick={() => handleDelete(pkg)}
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    Delete
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        )
       case "products":
-        return renderProductsTab()
+        return (
+          <div className="space-y-6">
+            <div className="relative">
+              <Input
+                placeholder="Search products..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Brand</TableHead>
+                      <TableHead>Size</TableHead>
+                      <TableHead>Price</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-[70px]"></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {products
+                      .filter(
+                        (product) =>
+                          product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          product.brand?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          product.sku?.toLowerCase().includes(searchTerm.toLowerCase()),
+                      )
+                      .map((product) => (
+                        <TableRow key={product.id}>
+                          <TableCell>
+                            <div>
+                              <div className="font-medium">{product.name}</div>
+                              <div className="text-sm text-muted-foreground">{product.sku}</div>
+                            </div>
+                          </TableCell>
+                          <TableCell>{product.brand}</TableCell>
+                          <TableCell>
+                            {product.size_volume ? `${product.size_volume} ${product.unit}` : `${product.unit}`}
+                          </TableCell>
+                          <TableCell>{formatPrice(product.base_retail_price)}</TableCell>
+                          <TableCell>
+                            <Badge variant={product.is_active ? "default" : "secondary"}>
+                              {product.is_active ? "Active" : "Inactive"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" className="h-8 w-8 p-0">
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent
+                                align="end"
+                                className="bg-popover border text-popover-foreground shadow-md"
+                              >
+                                <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(product)}>
+                                  <Edit className="mr-2 h-4 w-4" />
+                                  Edit
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="text-destructive cursor-pointer"
+                                  onClick={() => handleDelete(product)}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        )
       case "categories":
-        return renderCategoriesTab()
+        return (
+          <div className="space-y-6">
+            <div className="relative">
+              <Input
+                placeholder="Search categories..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Color</TableHead>
+                      <TableHead>Description</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-[70px]"></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {categories
+                      .filter(
+                        (category) =>
+                          category.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          category.description?.toLowerCase().includes(searchTerm.toLowerCase()),
+                      )
+                      .map((category) => (
+                        <TableRow key={category.id}>
+                          <TableCell>
+                            <div className="font-medium">{category.name}</div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <div className="h-4 w-4 rounded-full" style={{ backgroundColor: category.color }} />
+                              <span className="text-sm text-muted-foreground">{category.color}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="text-sm text-muted-foreground line-clamp-1">
+                              {category.description || "—"}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={category.is_active ? "default" : "secondary"}>
+                              {category.is_active ? "Active" : "Inactive"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" className="h-8 w-8 p-0">
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent
+                                align="end"
+                                className="bg-popover border text-popover-foreground shadow-md"
+                              >
+                                <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(category)}>
+                                  <Edit className="mr-2 h-4 w-4" />
+                                  Edit
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="text-destructive cursor-pointer"
+                                  onClick={() => handleDelete(category)}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        )
       case "product-categories":
-        return renderProductCategoriesTab()
-      case "location-management":
-        return renderLocationManagementTab()
+        return (
+          <div className="space-y-6">
+            <div className="relative">
+              <Input
+                placeholder="Search product categories..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Color</TableHead>
+                      <TableHead>Description</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-[70px]"></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {productCategories
+                      .filter(
+                        (category) =>
+                          category.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          category.description?.toLowerCase().includes(searchTerm.toLowerCase()),
+                      )
+                      .map((category) => (
+                        <TableRow key={category.id}>
+                          <TableCell>
+                            <div className="font-medium">{category.name}</div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <div className="h-4 w-4 rounded-full" style={{ backgroundColor: category.color }} />
+                              <span className="text-sm text-muted-foreground">{category.color}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="text-sm text-muted-foreground line-clamp-1">
+                              {category.description || "—"}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={category.is_active ? "default" : "secondary"}>
+                              {category.is_active ? "Active" : "Inactive"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" className="h-8 w-8 p-0">
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent
+                                align="end"
+                                className="bg-popover border text-popover-foreground shadow-md"
+                              >
+                                <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(category)}>
+                                  <Edit className="mr-2 h-4 w-4" />
+                                  Edit
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="text-destructive cursor-pointer"
+                                  onClick={() => handleDelete(category)}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        )
+      case "promotions":
+        return (
+          <div className="space-y-6">
+            <div className="relative">
+              <Input
+                placeholder="Search promotions..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Promotion</TableHead>
+                      <TableHead>Treatment</TableHead>
+                      <TableHead>Locations</TableHead>
+                      <TableHead>Restrictions</TableHead>
+                      <TableHead>Expires</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-[70px]"></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {promotions
+                      .filter(
+                        (promotion) =>
+                          promotion.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          promotion.treatment?.name.toLowerCase().includes(searchTerm.toLowerCase()),
+                      )
+                      .map((promotion) => (
+                        <TableRow key={promotion.id}>
+                          <TableCell>
+                            <div>
+                              <div className="font-medium">{promotion.name}</div>
+                              {promotion.description && (
+                                <div className="text-sm text-muted-foreground line-clamp-1">
+                                  {promotion.description}
+                                </div>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {promotion.treatment && (
+                              <div>
+                                <div className="font-medium">{promotion.treatment.name}</div>
+                                <div className="text-sm text-muted-foreground">
+                                  Regular: {formatPrice(promotion.treatment.base_price)}
+                                </div>
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <div className="space-y-1">
+                              {promotion.location_pricing?.slice(0, 2).map((lp) => (
+                                <div key={lp.id} className="flex items-center gap-2">
+                                  <Building className="h-3 w-3" />
+                                  <span className="text-sm">
+                                    {lp.location?.name}: {formatPrice(lp.promotional_price)}
+                                  </span>
+                                </div>
+                              ))}
+                              {(promotion.location_pricing?.length || 0) > 2 && (
+                                <div className="text-xs text-muted-foreground">
+                                  +{(promotion.location_pricing?.length || 0) - 2} more
+                                </div>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="space-y-1">
+                              {promotion.is_first_time_only && (
+                                <Badge variant="outline" className="text-xs">
+                                  First-time only
+                                </Badge>
+                              )}
+                              <div className="text-xs text-muted-foreground">
+                                Max {promotion.max_uses_per_client} use{promotion.max_uses_per_client > 1 ? "s" : ""}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {promotion.expires_at ? (
+                              <div className="text-sm">{new Date(promotion.expires_at).toLocaleDateString()}</div>
+                            ) : (
+                              <div className="text-sm text-muted-foreground">No expiration</div>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={promotion.is_active ? "default" : "secondary"}>
+                              {promotion.is_active ? "Active" : "Inactive"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" className="h-8 w-8 p-0">
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent
+                                align="end"
+                                className="bg-popover border text-popover-foreground shadow-md"
+                              >
+                                <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(promotion)}>
+                                  <Edit className="mr-2 h-4 w-4" />
+                                  Edit
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="text-destructive cursor-pointer"
+                                  onClick={() => handleDelete(promotion)}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        )
       default:
-        return renderTreatmentsTab()
+        return null
     }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary"></div>
+      </div>
+    )
   }
 
   return (
     <DashboardLayout>
-      <div className="space-y-6">
+      <div className="container mx-auto py-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold tracking-tight">Products & Services</h1>
@@ -2548,25 +2843,27 @@ export default function ManagementPage() {
           </Button>
         </div>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-3 sm:grid-cols-7">
-            {tabOptions.map((tab) => {
-              const Icon = tab.icon
-              return (
-                <TabsTrigger key={tab.id} value={tab.id} className="flex items-center gap-2 text-xs xl:text-sm">
-                  <Icon className="h-4 w-4" />
-                  <span className="hidden md:inline">{tab.label}</span>
-                </TabsTrigger>
-              )
-            })}
-          </TabsList>
-        </Tabs>
+        <div className="flex flex-wrap gap-2 border-b">
+          {tabOptions.map((tab) => {
+            const Icon = tab.icon
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
+                  activeTab === tab.id
+                    ? "bg-background text-foreground border-b-2 border-primary"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span className="hidden md:inline">{tab.label}</span>
+              </button>
+            )
+          })}
+        </div>
 
-        {isLoading ? (
-          <div className="flex items-center justify-center h-64">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
-        ) : error ? (
+        {error ? (
           <Card>
             <CardContent className="p-8 text-center">
               <p className="text-destructive mb-4">{error}</p>
@@ -2577,63 +2874,59 @@ export default function ManagementPage() {
           renderTabContent()
         )}
 
-        <Dialog
-          open={createDialogOpen || editDialogOpen}
-          onOpenChange={(open) => {
-            if (!open) {
-              setCreateDialogOpen(false)
-              setEditDialogOpen(false)
-            }
-          }}
-        >
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>
-                {selectedItem ? "Edit" : "Create"} {tabOptions.find((tab) => tab.id === activeTab)?.label.slice(0, -1)}
-              </DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-6 pt-4">
-              {renderFormFields()}
-              <div className="flex justify-end space-x-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setCreateDialogOpen(false)
-                    setEditDialogOpen(false)
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                  {selectedItem ? "Update" : "Create"}
-                </Button>
+        {/* Create/Edit Dialog */}
+        {(createDialogOpen || editDialogOpen) && (
+          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+            <div className="bg-background rounded-lg shadow-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+              <div className="p-6 border-b">
+                <h2 className="text-lg font-semibold">
+                  {selectedItem ? "Edit" : "Create"}{" "}
+                  {tabOptions.find((tab) => tab.id === activeTab)?.label.slice(0, -1)}
+                </h2>
               </div>
-            </form>
-          </DialogContent>
-        </Dialog>
+              <form onSubmit={handleSubmit} className="p-6 space-y-6">
+                {renderFormFields()}
+                <div className="flex justify-end space-x-2 pt-4 border-t">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setCreateDialogOpen(false)
+                      setEditDialogOpen(false)
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={isSubmitting}>
+                    {isSubmitting ? "Saving..." : selectedItem ? "Update" : "Create"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
-        <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-              <AlertDialogDescription>
-                This action cannot be undone and will permanently delete "{selectedItem?.name}".
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleDeleteConfirm}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : "Delete"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {/* Delete Dialog */}
+        {deleteDialogOpen && (
+          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+            <div className="bg-background rounded-lg shadow-lg max-w-md w-full">
+              <div className="p-6">
+                <h2 className="text-lg font-semibold mb-2">Are you sure?</h2>
+                <p className="text-muted-foreground mb-4">
+                  This action cannot be undone and will permanently delete "{selectedItem?.name}".
+                </p>
+                <div className="flex justify-end space-x-2">
+                  <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button variant="destructive" onClick={handleDeleteConfirm} disabled={isSubmitting}>
+                    {isSubmitting ? "Deleting..." : "Delete"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </DashboardLayout>
   )

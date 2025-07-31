@@ -39,7 +39,6 @@ const navigation = [
   { name: "Dashboard", href: "/dashboard", icon: Home },
   { name: "Appointments", href: "/appointments", icon: Calendar },
   { name: "Clients", href: "/clients", icon: Users },
-  { name: "Locations", href: "/locations", icon: MapPin },
   { name: "Treatments", href: "/treatments", icon: Sparkles },
   { name: "Packages", href: "/packages", icon: Package },
   { name: "Users", href: "/users", icon: UserCheck },
@@ -47,7 +46,10 @@ const navigation = [
   { name: "Settings", href: "/settings", icon: Settings },
 ]
 
-const adminNavigation = [{ name: "Management", href: "/admin/management", icon: Wrench }]
+const adminNavigation = [
+  { name: "Locations", href: "/admin/locations", icon: MapPin },
+  { name: "Management", href: "/admin/management", icon: Wrench },
+]
 
 interface DashboardLayoutProps {
   children: React.ReactNode

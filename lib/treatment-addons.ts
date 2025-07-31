@@ -1,317 +1,409 @@
-import { createClient } from "@/lib/supabase"
+"use server"
 
-const supabase = createClient()
+import { createClient } from "@supabase/supabase-js"
 
-export type TreatmentAddon = {
+export interface TreatmentAddon {
   id: string
-  created_at: string
   name: string
-  description: string | null
-  price?: number // Make this optional since it might not exist in DB
+  description?: string | null
   base_price: number
   duration: number
-  treatment_id: string | null
-  associated_treatments?: string[]
   is_active: boolean
-  deleted_at?: string | null
   consent_required?: boolean
   consent_text?: string | null
+  created_at: string
+  updated_at: string
+  associated_treatments?: string[] // This is a virtual field, not stored in the database
 }
 
-// Treatment Addon CRUD operations
+export interface TreatmentAddonAssociation {
+  id: string
+  addon_id: string
+  treatment_id: string
+  created_at: string
+  updated_at: string
+  is_active: boolean
+}
+
+const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+  },
+})
+
 export async function getTreatmentAddons(): Promise<TreatmentAddon[]> {
   try {
-    // First, try to get the table structure to see what columns exist
-    const { data: testData, error: testError } = await supabase.from("treatment_addons").select("*").limit(1)
+    console.log("🔄 Fetching treatment addons...")
 
-    if (testError) {
-      console.error("Treatment addons table error:", testError)
-      // If table doesn't exist, return empty array
-      if (testError.message.includes("does not exist") || testError.message.includes("relation")) {
-        console.log("Treatment addons table doesn't exist yet, returning empty array")
-        return []
+    // First get all addons
+    const { data: addons, error: addonsError } = await supabaseAdmin.from("treatment_addons").select("*").order("name")
+
+    if (addonsError) {
+      console.error("❌ Error fetching addons:", addonsError)
+      throw new Error(addonsError.message)
+    }
+
+    console.log("📊 Raw addons data:", addons)
+
+    // Then get all ACTIVE associations
+    const { data: associations, error: associationsError } = await supabaseAdmin
+      .from("treatment_addon_associations")
+      .select("addon_id, treatment_id")
+      .eq("is_active", true) // Only get active associations
+
+    if (associationsError) {
+      console.error("❌ Error fetching associations:", associationsError)
+      // Don't throw error, just log it and continue without associations
+      console.warn("Continuing without associations data")
+    }
+
+    console.log("📊 Raw associations data:", associations)
+
+    // Map associations to addons
+    const addonsWithAssociations = (addons || []).map((addon) => {
+      const addonAssociations = (associations || [])
+        .filter((assoc) => assoc.addon_id === addon.id)
+        .map((assoc) => assoc.treatment_id)
+
+      console.log(`🔍 Addon ${addon.name} (${addon.id}) has associations:`, addonAssociations)
+
+      return {
+        ...addon,
+        associated_treatments: addonAssociations,
       }
-      throw new Error(testError.message)
-    }
+    })
 
-    // Now get all addons, filtering by deleted_at only if the column exists
-    let query = supabase.from("treatment_addons").select("*")
-
-    // Check if we have any data to determine column structure
-    if (testData && testData.length > 0) {
-      const firstRow = testData[0]
-      // Only filter by deleted_at if the column exists
-      if ("deleted_at" in firstRow) {
-        query = query.is("deleted_at", null)
-      }
-      // Only filter by is_active if the column exists
-      if ("is_active" in firstRow) {
-        query = query.eq("is_active", true)
-      }
-    }
-
-    const { data: addons, error } = await query.order("name")
-
-    if (error) {
-      console.error("Error fetching treatment addons:", error)
-      throw new Error(error.message)
-    }
-
-    if (!addons || addons.length === 0) {
-      return []
-    }
-
-    // Try to get treatment associations if the table exists
-    let treatmentAssociations: any[] = []
-    try {
-      const { data: associationsData, error: associationsError } = await supabase
-        .from("treatment_addon_associations")
-        .select("*")
-        .in(
-          "addon_id",
-          addons.map((a) => a.id),
-        )
-
-      if (!associationsError && associationsData) {
-        treatmentAssociations = associationsData
-        console.log(`📍 Found ${associationsData.length} treatment associations for ${addons.length} addons`)
-      } else {
-        console.log("Treatment addon associations table not found or empty, skipping...")
-      }
-    } catch (err) {
-      console.log("Treatment addon associations table doesn't exist yet, skipping...")
-    }
-
-    // Combine the data
-    const enrichedAddons = addons.map((addon) => ({
-      ...addon,
-      associated_treatments: treatmentAssociations
-        .filter((ta) => ta.addon_id === addon.id)
-        .map((ta) => ta.treatment_id),
-    }))
-
-    return enrichedAddons
-  } catch (err) {
-    console.error("Error in getTreatmentAddons:", err)
-    // Return empty array instead of throwing to prevent page crashes
-    return []
+    console.log(`✅ Fetched ${addonsWithAssociations.length} treatment addons with associations`)
+    return addonsWithAssociations
+  } catch (error) {
+    console.error("❌ Error in getTreatmentAddons:", error)
+    throw error
   }
 }
 
-export async function createTreatmentAddon(addonData: Partial<TreatmentAddon>) {
+export async function getTreatmentAddon(addonId: string): Promise<TreatmentAddon | null> {
   try {
-    const { associated_treatments, ...mainData } = addonData as any
+    console.log("🔄 Fetching single treatment addon:", addonId)
 
-    // Clean the data - convert empty strings to null for UUID fields and optional fields
-    const cleanData = {
-      name: mainData.name?.trim() || "",
-      description: mainData.description?.trim() || null,
-      base_price: mainData.base_price || 0,
-      duration: mainData.duration || 0,
-      treatment_id: mainData.treatment_id?.trim() || null,
-      is_active: mainData.is_active !== undefined ? mainData.is_active : true,
-      consent_required: mainData.consent_required || false,
-      consent_text: mainData.consent_text?.trim() || null,
-    }
-
-    console.log("🔄 Creating treatment addon with clean data:", cleanData)
-
-    const { data: addon, error } = await supabase.from("treatment_addons").insert([cleanData]).select().single()
-
-    if (error) {
-      console.error("Error creating treatment addon:", error)
-      throw new Error(error.message)
-    }
-
-    console.log("✅ Treatment addon created successfully:", addon.id)
-
-    // Create treatment associations if provided
-    if (associated_treatments && associated_treatments.length > 0) {
-      const associationsData = associated_treatments
-        .filter((treatmentId: string) => treatmentId?.trim())
-        .map((treatmentId: string) => ({
-          addon_id: addon.id,
-          treatment_id: treatmentId.trim(),
-        }))
-
-      if (associationsData.length > 0) {
-        console.log("📝 Creating treatment associations for new addon:", associationsData)
-
-        try {
-          const { error: associationsError } = await supabase
-            .from("treatment_addon_associations")
-            .insert(associationsData)
-
-          if (associationsError) {
-            console.error("Error creating treatment addon associations:", associationsError)
-            // Don't throw here, just log the error
-            console.warn("Failed to save treatment associations, but addon was created successfully")
-          } else {
-            console.log(`✅ Successfully created ${associationsData.length} treatment associations`)
-          }
-        } catch (err) {
-          console.error("Error inserting treatment associations:", err)
-          console.warn("Treatment associations table might not exist yet")
-        }
-      }
-    }
-
-    return addon
-  } catch (err) {
-    console.error("Error in createTreatmentAddon:", err)
-    throw new Error("Failed to create treatment addon")
-  }
-}
-
-export async function updateTreatmentAddon(id: string, addonData: Partial<TreatmentAddon>) {
-  try {
-    const { associated_treatments, ...mainData } = addonData as any
-
-    // Clean the data - convert empty strings to null for UUID fields and optional fields
-    const cleanData = {
-      name: mainData.name?.trim() || "",
-      description: mainData.description?.trim() || null,
-      base_price: mainData.base_price || 0,
-      duration: mainData.duration || 0,
-      treatment_id: mainData.treatment_id?.trim() || null,
-      is_active: mainData.is_active !== undefined ? mainData.is_active : true,
-      consent_required: mainData.consent_required || false,
-      consent_text: mainData.consent_text?.trim() || null,
-    }
-
-    console.log("🔄 Updating treatment addon with clean data:", cleanData)
-
-    const { data: addon, error } = await supabase
+    // Get the addon
+    const { data: addon, error: addonError } = await supabaseAdmin
       .from("treatment_addons")
-      .update(cleanData)
-      .eq("id", id)
+      .select("*")
+      .eq("id", addonId)
+      .single()
+
+    if (addonError) {
+      console.error("❌ Error fetching addon:", addonError)
+      throw new Error(addonError.message)
+    }
+
+    if (!addon) {
+      console.log("❌ Addon not found:", addonId)
+      return null
+    }
+
+    console.log("📊 Single addon data:", addon)
+
+    // Get ACTIVE associations for this addon
+    const { data: associations, error: associationsError } = await supabaseAdmin
+      .from("treatment_addon_associations")
+      .select("treatment_id")
+      .eq("addon_id", addonId)
+      .eq("is_active", true) // Only get active associations
+
+    if (associationsError) {
+      console.error("❌ Error fetching associations for addon:", associationsError)
+      // Continue without associations
+    }
+
+    const associatedTreatments = (associations || []).map((assoc) => assoc.treatment_id)
+    console.log(`🔍 Single addon ${addon.name} has associations:`, associatedTreatments)
+
+    return {
+      ...addon,
+      associated_treatments: associatedTreatments,
+    }
+  } catch (error) {
+    console.error("❌ Error in getTreatmentAddon:", error)
+    throw error
+  }
+}
+
+export async function createTreatmentAddon(addonData: Partial<TreatmentAddon>): Promise<TreatmentAddon> {
+  try {
+    console.log("🔄 Creating treatment addon:", addonData.name)
+    console.log("🔄 Addon data:", addonData)
+
+    const { associated_treatments, ...addonFields } = addonData
+
+    // Create the addon - exclude associated_treatments as it's not a column in the table
+    const { data: newAddon, error: addonError } = await supabaseAdmin
+      .from("treatment_addons")
+      .insert([
+        {
+          name: addonFields.name,
+          description: addonFields.description,
+          base_price: addonFields.base_price,
+          duration: addonFields.duration,
+          consent_required: addonFields.consent_required,
+          consent_text: addonFields.consent_text,
+          is_active: addonFields.is_active,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ])
       .select()
       .single()
 
-    if (error) {
-      console.error("Error updating treatment addon:", error)
-      throw new Error(error.message)
+    if (addonError) {
+      console.error("❌ Error creating addon:", addonError)
+      throw new Error(addonError.message)
     }
 
-    console.log("✅ Treatment addon updated successfully:", addon.id)
+    console.log("✅ Created addon:", newAddon)
 
-    // Update treatment associations if provided
-    if (associated_treatments !== undefined) {
-      console.log("🔄 Processing treatment associations for addon:", id)
-      console.log("🔍 Raw associations to update:", associated_treatments)
+    // Create associations if provided
+    if (associated_treatments && associated_treatments.length > 0) {
+      console.log("🔄 Creating associations:", associated_treatments)
 
-      try {
-        // First, delete existing associations for this addon
-        console.log("🗑️ Deleting existing treatment associations for addon:", id)
-        const { error: deleteError } = await supabase.from("treatment_addon_associations").delete().eq("addon_id", id)
+      const associations = associated_treatments.map((treatmentId) => ({
+        addon_id: newAddon.id,
+        treatment_id: treatmentId,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }))
 
-        if (deleteError) {
-          console.error("Error deleting existing treatment addon associations:", deleteError)
-          // Continue anyway, don't throw
-        }
+      const { error: associationError } = await supabaseAdmin.from("treatment_addon_associations").insert(associations)
 
-        // Then create new associations
-        if (associated_treatments && associated_treatments.length > 0) {
-          const associationsData = associated_treatments
-            .filter((treatmentId: string) => treatmentId?.trim())
-            .map((treatmentId: string) => ({
-              addon_id: id,
-              treatment_id: treatmentId.trim(),
-            }))
-
-          console.log("📝 Creating new treatment associations:", associationsData)
-
-          if (associationsData.length > 0) {
-            const { error: insertError } = await supabase.from("treatment_addon_associations").insert(associationsData)
-
-            if (insertError) {
-              console.error("Error inserting new treatment addon associations:", insertError)
-              // Don't throw here, just log the error
-              console.warn("Failed to save treatment associations, but addon was updated successfully")
-            } else {
-              console.log(`✅ Successfully updated ${associationsData.length} treatment associations for addon ${id}`)
-            }
-          }
-        } else {
-          console.log(`ℹ️ No treatment associations to insert for addon ${id}`)
-        }
-      } catch (err) {
-        console.error("Error handling treatment associations:", err)
-        console.warn("Treatment associations table might not exist yet")
+      if (associationError) {
+        console.error("❌ Error creating associations:", associationError)
+        // Don't throw error, addon was created successfully
+        console.warn("Addon created but associations failed")
+      } else {
+        console.log("✅ Created associations successfully")
       }
-    } else {
-      console.log("ℹ️ No treatment associations provided for update")
     }
 
-    return addon
-  } catch (err) {
-    console.error("Error in updateTreatmentAddon:", err)
-    throw new Error("Failed to update treatment addon")
+    console.log("✅ Treatment addon created successfully")
+    return { ...newAddon, associated_treatments: associated_treatments || [] }
+  } catch (error) {
+    console.error("❌ Error in createTreatmentAddon:", error)
+    throw error
   }
 }
 
-export async function deleteTreatmentAddon(id: string) {
+export async function updateTreatmentAddon(addonId: string, updates: Partial<TreatmentAddon>): Promise<TreatmentAddon> {
   try {
-    // First delete any treatment associations
-    try {
-      const { error: associationsError } = await supabase
-        .from("treatment_addon_associations")
-        .delete()
-        .eq("addon_id", id)
+    console.log("🔄 Updating treatment addon:", addonId)
+    console.log("🔄 Update data:", updates)
 
-      if (associationsError) {
-        console.warn("Error deleting treatment addon associations:", associationsError)
-        // Continue anyway
-      }
-    } catch (err) {
-      console.log("Treatment associations table might not exist, skipping...")
+    const { associated_treatments, ...addonFields } = updates
+
+    // Update the addon - exclude associated_treatments as it's not a column in the table
+    const { data: updatedAddon, error: addonError } = await supabaseAdmin
+      .from("treatment_addons")
+      .update({
+        name: addonFields.name,
+        description: addonFields.description,
+        base_price: addonFields.base_price,
+        duration: addonFields.duration,
+        consent_required: addonFields.consent_required,
+        consent_text: addonFields.consent_text,
+        is_active: addonFields.is_active,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", addonId)
+      .select()
+      .single()
+
+    if (addonError) {
+      console.error("❌ Error updating addon:", addonError)
+      throw new Error(addonError.message)
     }
 
-    // First check if deleted_at column exists
-    const { data: testData, error: testError } = await supabase
+    console.log("✅ Updated addon:", updatedAddon)
+
+    // Update associations if provided
+    if (associated_treatments !== undefined) {
+      console.log("🔄 Updating associations to:", associated_treatments)
+
+      // Get all existing associations for this addon (both active and inactive)
+      const { data: existingAssociations, error: fetchError } = await supabaseAdmin
+        .from("treatment_addon_associations")
+        .select("id, treatment_id, is_active")
+        .eq("addon_id", addonId)
+
+      if (fetchError) {
+        console.error("❌ Error fetching existing associations:", fetchError)
+        throw new Error(fetchError.message)
+      }
+
+      console.log("📊 Existing associations:", existingAssociations)
+
+      const currentTreatmentIds = new Set(associated_treatments || [])
+      const existingTreatmentIds = new Set((existingAssociations || []).map((assoc) => assoc.treatment_id))
+
+      // Process each existing association
+      for (const existingAssoc of existingAssociations || []) {
+        const shouldBeActive = currentTreatmentIds.has(existingAssoc.treatment_id)
+
+        if (existingAssoc.is_active !== shouldBeActive) {
+          console.log(`🔄 Updating association ${existingAssoc.id}: is_active = ${shouldBeActive}`)
+
+          const { error: updateError } = await supabaseAdmin
+            .from("treatment_addon_associations")
+            .update({
+              is_active: shouldBeActive,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", existingAssoc.id)
+
+          if (updateError) {
+            console.error("❌ Error updating association:", updateError)
+            // Continue with other associations
+          }
+        }
+      }
+
+      // Create new associations for treatments that don't exist yet
+      const newTreatmentIds = Array.from(currentTreatmentIds).filter(
+        (treatmentId) => !existingTreatmentIds.has(treatmentId),
+      )
+
+      if (newTreatmentIds.length > 0) {
+        console.log("🔄 Creating new associations for treatments:", newTreatmentIds)
+
+        const newAssociations = newTreatmentIds.map((treatmentId) => ({
+          addon_id: addonId,
+          treatment_id: treatmentId,
+          is_active: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }))
+
+        const { error: insertError } = await supabaseAdmin.from("treatment_addon_associations").insert(newAssociations)
+
+        if (insertError) {
+          console.error("❌ Error creating new associations:", insertError)
+          throw new Error(insertError.message)
+        } else {
+          console.log("✅ Created new associations successfully")
+        }
+      }
+    }
+
+    console.log("✅ Treatment addon updated successfully")
+    return { ...updatedAddon, associated_treatments: associated_treatments || [] }
+  } catch (error) {
+    console.error("❌ Error in updateTreatmentAddon:", error)
+    throw error
+  }
+}
+
+export async function deleteTreatmentAddon(addonId: string): Promise<boolean> {
+  try {
+    console.log("🔄 Deleting treatment addon:", addonId)
+
+    // Soft delete associations first by setting is_active = false
+    const { error: associationsError } = await supabaseAdmin
+      .from("treatment_addon_associations")
+      .update({
+        is_active: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("addon_id", addonId)
+
+    if (associationsError) {
+      console.error("❌ Error deactivating addon associations:", associationsError)
+      // Continue anyway to try to delete the addon
+    }
+
+    // Soft delete the addon
+    const { error } = await supabaseAdmin
+      .from("treatment_addons")
+      .update({
+        is_active: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", addonId)
+
+    if (error) {
+      console.error("❌ Error deleting addon:", error)
+      throw new Error(error.message)
+    }
+
+    console.log("✅ Treatment addon deleted successfully")
+    return true
+  } catch (error) {
+    console.error("❌ Error in deleteTreatmentAddon:", error)
+    throw error
+  }
+}
+
+export async function getAddonsByTreatment(treatmentId: string): Promise<TreatmentAddon[]> {
+  try {
+    console.log("🔄 Fetching addons for treatment:", treatmentId)
+
+    const { data: associations, error: associationsError } = await supabaseAdmin
+      .from("treatment_addon_associations")
+      .select(`
+        addon_id,
+        treatment_addons (*)
+      `)
+      .eq("treatment_id", treatmentId)
+      .eq("is_active", true) // Only get active associations
+
+    if (associationsError) {
+      console.error("❌ Error fetching treatment addons:", associationsError)
+      throw new Error(associationsError.message)
+    }
+
+    const addons = (associations || [])
+      .map((assoc: any) => assoc.treatment_addons)
+      .filter((addon) => addon && addon.is_active)
+
+    console.log(`✅ Found ${addons.length} addons for treatment`)
+    return addons
+  } catch (error) {
+    console.error("❌ Error in getAddonsByTreatment:", error)
+    throw error
+  }
+}
+
+export async function getAvailableAddons(): Promise<TreatmentAddon[]> {
+  try {
+    console.log("🔄 Fetching available addons...")
+
+    // Get addons that have no treatment associations (available for all treatments)
+    const { data: allAddons, error: addonsError } = await supabaseAdmin
       .from("treatment_addons")
       .select("*")
-      .eq("id", id)
-      .limit(1)
+      .eq("is_active", true)
 
-    if (testError) {
-      console.error("Error checking treatment addon:", testError)
-      throw new Error(testError.message)
+    if (addonsError) {
+      console.error("❌ Error fetching addons:", addonsError)
+      throw new Error(addonsError.message)
     }
 
-    if (testData && testData.length > 0) {
-      const firstRow = testData[0]
-      const updateData: any = {}
+    const { data: associations, error: associationsError } = await supabaseAdmin
+      .from("treatment_addon_associations")
+      .select("addon_id")
+      .eq("is_active", true) // Only get active associations
 
-      // Set is_active to false if column exists
-      if ("is_active" in firstRow) {
-        updateData.is_active = false
-      }
-
-      // Set deleted_at if column exists
-      if ("deleted_at" in firstRow) {
-        updateData.deleted_at = new Date().toISOString()
-      }
-
-      // If no soft delete columns exist, do hard delete
-      if (Object.keys(updateData).length === 0) {
-        const { error } = await supabase.from("treatment_addons").delete().eq("id", id)
-        if (error) {
-          console.error("Error hard deleting treatment addon:", error)
-          throw new Error(error.message)
-        }
-      } else {
-        const { error } = await supabase.from("treatment_addons").update(updateData).eq("id", id)
-        if (error) {
-          console.error("Error soft deleting treatment addon:", error)
-          throw new Error(error.message)
-        }
-      }
+    if (associationsError) {
+      console.error("❌ Error fetching associations:", associationsError)
+      // Continue without associations
     }
 
-    return true
-  } catch (err) {
-    console.error("Error in deleteTreatmentAddon:", err)
-    throw new Error("Failed to delete treatment addon")
+    const associatedAddonIds = new Set((associations || []).map((assoc) => assoc.addon_id))
+    const availableAddons = (allAddons || []).filter((addon) => !associatedAddonIds.has(addon.id))
+
+    console.log(`✅ Found ${availableAddons.length} available addons`)
+    return availableAddons
+  } catch (error) {
+    console.error("❌ Error in getAvailableAddons:", error)
+    throw error
   }
 }

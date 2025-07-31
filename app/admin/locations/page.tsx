@@ -57,7 +57,7 @@ interface LocationStats {
   recent_appointments: number
 }
 
-export default function LocationsPage() {
+export default function AdminLocationsPage() {
   const [locations, setLocations] = useState<Location[]>([])
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
   const [locationStats, setLocationStats] = useState<LocationStats | null>(null)

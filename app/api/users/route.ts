@@ -537,21 +537,55 @@ export async function PUT(request: NextRequest) {
         }
 
         const validLocationIds = validLocations?.map((loc) => loc.id) || []
-        const assignmentData = validLocationIds.map((locationId) => ({
-          user_id: id,
-          location_id: locationId,
-          assigned_at: new Date().toISOString(),
-          is_active: true,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }))
 
-        if (assignmentData.length > 0) {
-          const { error: addError } = await supabase.from("user_location_assignments").insert(assignmentData)
+        // Handle each location assignment individually to avoid duplicate key errors
+        for (const locationId of validLocationIds) {
+          // Check if an assignment already exists (active or inactive)
+          const { data: existingAssignment, error: checkError } = await supabase
+            .from("user_location_assignments")
+            .select("id, is_active")
+            .eq("user_id", id)
+            .eq("location_id", locationId)
+            .maybeSingle()
 
-          if (addError) {
-            console.error("❌ [API] Error adding assignments:", addError)
-            return NextResponse.json({ error: "Failed to add location assignments" }, { status: 500 })
+          if (checkError) {
+            console.error("❌ [API] Error checking existing assignment:", checkError)
+            continue // Skip this assignment and continue with others
+          }
+
+          if (existingAssignment) {
+            if (!existingAssignment.is_active) {
+              // Reactivate existing inactive assignment
+              console.log("🔄 [API] Reactivating existing assignment for location:", locationId)
+              const { error: reactivateError } = await supabase
+                .from("user_location_assignments")
+                .update({
+                  is_active: true,
+                  assigned_until: null,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", existingAssignment.id)
+
+              if (reactivateError) {
+                console.error("❌ [API] Error reactivating assignment:", reactivateError)
+              }
+            }
+            // If already active, skip
+          } else {
+            // Create new assignment
+            console.log("➕ [API] Creating new assignment for location:", locationId)
+            const { error: createError } = await supabase.from("user_location_assignments").insert({
+              user_id: id,
+              location_id: locationId,
+              assigned_at: new Date().toISOString(),
+              is_active: true,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            })
+
+            if (createError) {
+              console.error("❌ [API] Error creating assignment:", createError)
+            }
           }
         }
       }
