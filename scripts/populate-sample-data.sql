@@ -1,297 +1,242 @@
--- Complete sample data population script
--- This script will populate all necessary tables for the booking system to work
+-- Populate Sample Data for Complete Booking System
+-- This script creates all necessary sample data for testing
 
--- First, let's ensure we have locations
-INSERT INTO locations (id, name, slug, address, city, state, zip_code, phone, email, timezone, is_active) VALUES
-('550e8400-e29b-41d4-a716-446655440001', 'Downtown Spa & Wellness', 'downtown-spa', '123 Main Street', 'New York', 'NY', '10001', '555-0101', 'downtown@spa.com', 'America/New_York', true),
-('550e8400-e29b-41d4-a716-446655440002', 'Westside Wellness Center', 'westside-wellness', '456 Oak Avenue', 'Los Angeles', 'CA', '90210', '555-0102', 'westside@spa.com', 'America/Los_Angeles', true),
-('550e8400-e29b-41d4-a716-446655440003', 'Midtown Medical Spa', 'midtown-medical', '789 Pine Street', 'Chicago', 'IL', '60601', '555-0103', 'midtown@spa.com', 'America/Chicago', true)
+-- First, ensure we have locations
+INSERT INTO locations (id, name, slug, city, state, zip_code, phone, email, timezone, is_active) VALUES
+('550e8400-e29b-41d4-a716-446655440001', 'Downtown Spa', 'downtown-spa', 'New York', 'NY', '10001', '(555) 123-4567', 'downtown@spa.com', 'America/New_York', true),
+('550e8400-e29b-41d4-a716-446655440002', 'Uptown Wellness', 'uptown-wellness', 'New York', 'NY', '10028', '(555) 234-5678', 'uptown@spa.com', 'America/New_York', true),
+('550e8400-e29b-41d4-a716-446655440003', 'Brooklyn Heights Spa', 'brooklyn-heights', 'Brooklyn', 'NY', '11201', '(555) 345-6789', 'brooklyn@spa.com', 'America/New_York', true)
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     slug = EXCLUDED.slug,
-    address = EXCLUDED.address,
     city = EXCLUDED.city,
     state = EXCLUDED.state,
-    zip_code = EXCLUDED.zip_code,
-    phone = EXCLUDED.phone,
-    email = EXCLUDED.email,
-    timezone = EXCLUDED.timezone,
     is_active = EXCLUDED.is_active;
 
--- Add treatment categories
+-- Create treatment categories
 INSERT INTO treatment_categories (id, name, description, color, is_active) VALUES
-('550e8400-e29b-41d4-a716-446655441001', 'Facial Treatments', 'Professional facial treatments and skincare services', '#10B981', true),
-('550e8400-e29b-41d4-a716-446655441002', 'Body Treatments', 'Relaxing and therapeutic body treatments', '#8B5CF6', true),
-('550e8400-e29b-41d4-a716-446655441003', 'Laser Treatments', 'Advanced laser therapy and treatments', '#EF4444', true),
-('550e8400-e29b-41d4-a716-446655441004', 'Wellness Services', 'Holistic wellness and relaxation services', '#F59E0B', true)
+('cat-facial', 'Facial Treatments', 'All facial and skincare treatments', '#10B981', true),
+('cat-wellness', 'Wellness Treatments', 'Relaxation and wellness treatments', '#8B5CF6', true),
+('cat-laser', 'Laser Treatments', 'Laser and advanced treatments', '#EF4444', true),
+('cat-body', 'Body Treatments', 'Full body treatments and therapies', '#F59E0B', true)
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
     color = EXCLUDED.color,
     is_active = EXCLUDED.is_active;
 
--- Add treatments
+-- Create treatments
 INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
-('550e8400-e29b-41d4-a716-446655442001', 'Classic European Facial', 'A rejuvenating facial treatment with deep cleansing, exfoliation, and moisturizing', 85.00, 60, '550e8400-e29b-41d4-a716-446655441001', false, null, true),
-('550e8400-e29b-41d4-a716-446655442002', 'HydraFacial Treatment', 'Advanced facial treatment with instant results using patented technology', 150.00, 75, '550e8400-e29b-41d4-a716-446655441001', false, null, true),
-('550e8400-e29b-41d4-a716-446655442003', 'Microneedling Session', 'Professional microneedling treatment for skin rejuvenation', 200.00, 90, '550e8400-e29b-41d4-a716-446655441001', true, 'This treatment may cause temporary redness and requires 24-48 hours of recovery time.', true),
-('550e8400-e29b-41d4-a716-446655442004', 'Chemical Peel - Light', 'Gentle chemical peel for improved skin texture and tone', 120.00, 45, '550e8400-e29b-41d4-a716-446655441001', true, 'Skin may peel for 3-7 days following treatment. Sun protection is essential.', true),
-('550e8400-e29b-41d4-a716-446655442005', 'Red Light Therapy', 'Therapeutic red light treatment for anti-aging and healing', 75.00, 30, '550e8400-e29b-41d4-a716-446655441004', false, null, true),
-('550e8400-e29b-41d4-a716-446655442006', 'Full Body Massage', 'Relaxing full body massage therapy', 110.00, 60, '550e8400-e29b-41d4-a716-446655441002', false, null, true),
-('550e8400-e29b-41d4-a716-446655442007', 'Laser Hair Removal - Small Area', 'Laser hair removal for small areas (upper lip, chin, underarms)', 75.00, 15, '550e8400-e29b-41d4-a716-446655441003', true, 'Multiple sessions required. Avoid sun exposure before and after treatment.', true),
-('550e8400-e29b-41d4-a716-446655442008', 'Laser Hair Removal - Large Area', 'Laser hair removal for large areas (legs, back, chest)', 200.00, 45, '550e8400-e29b-41d4-a716-446655441003', true, 'Multiple sessions required. Avoid sun exposure before and after treatment.', true),
-('550e8400-e29b-41d4-a716-446655442009', 'Infrared Sauna Session', 'Relaxing infrared sauna session for detoxification', 40.00, 30, '550e8400-e29b-41d4-a716-446655441004', false, null, true),
-('550e8400-e29b-41d4-a716-446655442010', 'Cryotherapy Session', 'Whole body cryotherapy for recovery and wellness', 60.00, 15, '550e8400-e29b-41d4-a716-446655441004', true, 'Not suitable for pregnant women or those with certain medical conditions.', true)
+('treat-facial-basic', 'Basic Facial', 'Deep cleansing facial with extraction and moisturizing', 85.00, 60, 'cat-facial', false, null, true),
+('treat-facial-deluxe', 'Deluxe Anti-Aging Facial', 'Advanced facial with red light therapy and microneedling', 150.00, 90, 'cat-facial', true, 'This treatment involves microneedling which may cause temporary redness.', true),
+('treat-chemical-peel', 'Chemical Peel', 'Professional chemical peel for skin rejuvenation', 120.00, 45, 'cat-facial', true, 'Chemical peels may cause peeling and sensitivity for several days.', true),
+('treat-red-light', 'Red Light Therapy', 'Full body red light therapy for wellness and recovery', 65.00, 30, 'cat-wellness', false, null, true),
+('treat-sauna', 'Infrared Sauna Session', 'Relaxing infrared sauna session', 45.00, 45, 'cat-wellness', false, null, true),
+('treat-laser-hair', 'Laser Hair Removal', 'Professional laser hair removal treatment', 200.00, 60, 'cat-laser', true, 'Laser treatments require patch testing and sun avoidance.', true),
+('treat-laser-facial', 'Laser Facial Rejuvenation', 'Laser treatment for facial skin rejuvenation', 250.00, 75, 'cat-laser', true, 'Laser facial treatments may cause temporary redness and require aftercare.', true)
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
     base_price = EXCLUDED.base_price,
     duration = EXCLUDED.duration,
     treatment_categories = EXCLUDED.treatment_categories,
-    consent_required = EXCLUDED.consent_required,
-    consent_text = EXCLUDED.consent_text,
     is_active = EXCLUDED.is_active;
 
--- Add room types
+-- Create room types (if not exists)
 INSERT INTO room_types (id, name, description, color, icon, allows_multiple_rooms, is_active) VALUES
-('550e8400-e29b-41d4-a716-446655443001', 'Facial Room', 'Multi-purpose rooms for facial treatments and skin care', '#10B981', 'sparkles', true, true),
-('550e8400-e29b-41d4-a716-446655443002', 'Wellness Room', 'Shared wellness space with sauna and relaxation equipment', '#8B5CF6', 'heart', false, true),
-('550e8400-e29b-41d4-a716-446655443003', 'Laser Room', 'Specialized room for laser treatments with safety equipment', '#EF4444', 'zap', false, true),
-('550e8400-e29b-41d4-a716-446655443004', 'Massage Room', 'Quiet rooms designed for massage and body treatments', '#F59E0B', 'hand', true, true),
-('550e8400-e29b-41d4-a716-446655443005', 'Consultation Room', 'Private rooms for client consultations and assessments', '#6B7280', 'users', true, true)
+('rt-facial', 'Facial Room', 'Multi-purpose rooms for facial treatments', '#10B981', 'sparkles', true, true),
+('rt-wellness', 'Wellness Room', 'Shared wellness space with sauna and red light bed', '#8B5CF6', 'heart', false, true),
+('rt-laser', 'Laser Room', 'Dedicated room for laser treatments', '#EF4444', 'zap', false, true)
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
     color = EXCLUDED.color,
-    icon = EXCLUDED.icon,
-    allows_multiple_rooms = EXCLUDED.allows_multiple_rooms,
     is_active = EXCLUDED.is_active;
 
--- Add equipment
-INSERT INTO equipment (id, name, description, category, is_portable, is_active, requires_booking) VALUES
-('550e8400-e29b-41d4-a716-446655444001', 'Basic Facial Equipment', 'Standard facial bed, steamer, magnifying lamp', 'facial', false, true, false),
-('550e8400-e29b-41d4-a716-446655444002', 'Red Light Therapy Panel', 'LED red light therapy panel for anti-aging treatments', 'facial', false, true, false),
-('550e8400-e29b-41d4-a716-446655444003', 'Microneedling Device', 'Professional microneedling pen with sterile cartridges', 'facial', true, true, true),
-('550e8400-e29b-41d4-a716-446655444004', 'Chemical Peel Kit', 'Professional chemical peel solutions and neutralizers', 'facial', true, true, false),
-('550e8400-e29b-41d4-a716-446655444005', 'HydraFacial Machine', 'Patented HydraFacial treatment device', 'facial', false, true, true),
-('550e8400-e29b-41d4-a716-446655444006', 'Infrared Sauna', 'Full-size infrared sauna with temperature controls', 'wellness', false, true, false),
-('550e8400-e29b-41d4-a716-446655444007', 'Red Light Bed', 'Full-body red light therapy bed', 'wellness', false, true, false),
-('550e8400-e29b-41d4-a716-446655444008', 'Laser Machine - Diode', 'Professional diode laser for hair removal', 'laser', false, true, false),
-('550e8400-e29b-41d4-a716-446655444009', 'Massage Table', 'Professional massage table with heating', 'massage', false, true, false),
-('550e8400-e29b-41d4-a716-446655444010', 'Sound System', 'Bluetooth speaker system for ambient music', 'comfort', true, true, false)
+-- Create equipment
+INSERT INTO equipment (id, name, description, category, is_portable, requires_booking, is_active) VALUES
+('eq-facial-basic', 'Basic Facial Equipment', 'Standard facial bed, steamer, magnifying lamp', 'facial', false, false, true),
+('eq-red-light-panel', 'Red Light Therapy Panel', 'Professional red light therapy panel', 'facial', false, false, true),
+('eq-microneedle', 'Microneedling Device', 'Professional microneedling device', 'facial', true, true, true),
+('eq-chemical-peel', 'Chemical Peel Kit', 'Chemical peel solutions and neutralizers', 'facial', true, false, true),
+('eq-sauna', 'Infrared Sauna', 'Full infrared sauna equipment', 'wellness', false, false, true),
+('eq-red-light-bed', 'Red Light Therapy Bed', 'Full-body red light therapy bed', 'wellness', false, false, true),
+('eq-laser-machine', 'Professional Laser Device', 'Multi-purpose laser machine', 'laser', false, true, true),
+('eq-towel-warmer', 'Towel Warmer', 'Electric towel warmer', 'comfort', true, false, true),
+('eq-diffuser', 'Essential Oil Diffuser', 'Aromatherapy diffuser', 'comfort', true, false, true),
+('eq-sound-system', 'Sound System', 'Bluetooth speaker system', 'comfort', true, false, true)
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
     category = EXCLUDED.category,
     is_portable = EXCLUDED.is_portable,
-    is_active = EXCLUDED.is_active,
-    requires_booking = EXCLUDED.requires_booking;
+    is_active = EXCLUDED.is_active;
 
--- Add rooms for each location
+-- Create rooms for each location
 DO $$
 DECLARE
     location_record RECORD;
-    facial_room_type_id UUID := '550e8400-e29b-41d4-a716-446655443001';
-    wellness_room_type_id UUID := '550e8400-e29b-41d4-a716-446655443002';
-    laser_room_type_id UUID := '550e8400-e29b-41d4-a716-446655443003';
-    massage_room_type_id UUID := '550e8400-e29b-41d4-a716-446655443004';
-    consultation_room_type_id UUID := '550e8400-e29b-41d4-a716-446655443005';
+    room_id UUID;
 BEGIN
     FOR location_record IN 
         SELECT id, name FROM locations WHERE is_active = true
     LOOP
-        -- Create facial rooms
-        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active) VALUES
-        (gen_random_uuid(), 'Facial Room 1', 'Primary facial treatment room with full equipment', location_record.id, facial_room_type_id, 1, true),
-        (gen_random_uuid(), 'Facial Room 2', 'Secondary facial treatment room', location_record.id, facial_room_type_id, 1, true)
-        ON CONFLICT (location_id, name) DO NOTHING;
+        -- Facial Room 1
+        room_id := gen_random_uuid();
+        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active)
+        VALUES (
+            room_id,
+            'Facial Room 1',
+            'Primary facial treatment room with full equipment',
+            location_record.id,
+            'rt-facial',
+            1,
+            true
+        ) ON CONFLICT (location_id, name) DO NOTHING;
 
-        -- Create wellness room
-        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active) VALUES
-        (gen_random_uuid(), 'Wellness Suite', 'Relaxation room with sauna and red light bed', location_record.id, wellness_room_type_id, 1, true)
-        ON CONFLICT (location_id, name) DO NOTHING;
+        -- Assign equipment to Facial Room 1
+        INSERT INTO room_equipment (room_id, equipment_id, is_built_in, quantity) VALUES
+        (room_id, 'eq-facial-basic', true, 1),
+        (room_id, 'eq-red-light-panel', true, 1),
+        (room_id, 'eq-towel-warmer', false, 1),
+        (room_id, 'eq-diffuser', false, 1),
+        (room_id, 'eq-sound-system', false, 1)
+        ON CONFLICT (room_id, equipment_id) DO NOTHING;
 
-        -- Create laser room
-        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active) VALUES
-        (gen_random_uuid(), 'Laser Treatment Room', 'Specialized laser treatment room', location_record.id, laser_room_type_id, 1, true)
-        ON CONFLICT (location_id, name) DO NOTHING;
+        -- Facial Room 2
+        room_id := gen_random_uuid();
+        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active)
+        VALUES (
+            room_id,
+            'Facial Room 2',
+            'Secondary facial treatment room',
+            location_record.id,
+            'rt-facial',
+            1,
+            true
+        ) ON CONFLICT (location_id, name) DO NOTHING;
 
-        -- Create massage rooms
-        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active) VALUES
-        (gen_random_uuid(), 'Massage Room 1', 'Quiet massage therapy room', location_record.id, massage_room_type_id, 1, true),
-        (gen_random_uuid(), 'Massage Room 2', 'Quiet massage therapy room', location_record.id, massage_room_type_id, 1, true)
-        ON CONFLICT (location_id, name) DO NOTHING;
+        -- Assign equipment to Facial Room 2
+        INSERT INTO room_equipment (room_id, equipment_id, is_built_in, quantity) VALUES
+        (room_id, 'eq-facial-basic', true, 1),
+        (room_id, 'eq-towel-warmer', false, 1),
+        (room_id, 'eq-sound-system', false, 1)
+        ON CONFLICT (room_id, equipment_id) DO NOTHING;
 
-        -- Create consultation room
-        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active) VALUES
-        (gen_random_uuid(), 'Consultation Room', 'Private consultation space', location_record.id, consultation_room_type_id, 2, true)
-        ON CONFLICT (location_id, name) DO NOTHING;
+        -- Wellness Suite
+        room_id := gen_random_uuid();
+        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active)
+        VALUES (
+            room_id,
+            'Wellness Suite',
+            'Relaxation room with sauna and red light bed',
+            location_record.id,
+            'rt-wellness',
+            1,
+            true
+        ) ON CONFLICT (location_id, name) DO NOTHING;
+
+        -- Assign equipment to Wellness Suite
+        INSERT INTO room_equipment (room_id, equipment_id, is_built_in, quantity) VALUES
+        (room_id, 'eq-sauna', true, 1),
+        (room_id, 'eq-red-light-bed', true, 1),
+        (room_id, 'eq-diffuser', false, 1),
+        (room_id, 'eq-sound-system', false, 1)
+        ON CONFLICT (room_id, equipment_id) DO NOTHING;
+
+        -- Laser Treatment Room
+        room_id := gen_random_uuid();
+        INSERT INTO rooms (id, name, description, location_id, room_type_id, capacity, is_active)
+        VALUES (
+            room_id,
+            'Laser Treatment Room',
+            'Specialized room for laser treatments',
+            location_record.id,
+            'rt-laser',
+            1,
+            true
+        ) ON CONFLICT (location_id, name) DO NOTHING;
+
+        -- Assign equipment to Laser Room
+        INSERT INTO room_equipment (room_id, equipment_id, is_built_in, quantity) VALUES
+        (room_id, 'eq-laser-machine', true, 1),
+        (room_id, 'eq-towel-warmer', false, 1),
+        (room_id, 'eq-sound-system', false, 1)
+        ON CONFLICT (room_id, equipment_id) DO NOTHING;
+
     END LOOP;
 END $$;
 
--- Assign equipment to rooms
-INSERT INTO room_equipment (room_id, equipment_id, is_built_in, quantity)
-SELECT 
-    r.id as room_id,
-    e.id as equipment_id,
-    CASE 
-        WHEN e.name LIKE '%Facial Equipment%' OR e.name LIKE '%Red Light Panel%' THEN true
-        ELSE false
-    END as is_built_in,
-    1 as quantity
-FROM rooms r
-CROSS JOIN equipment e
-WHERE 
-    (r.room_type_id = '550e8400-e29b-41d4-a716-446655443001' AND e.category IN ('facial', 'comfort')) OR  -- Facial rooms get facial equipment
-    (r.room_type_id = '550e8400-e29b-41d4-a716-446655443002' AND e.category IN ('wellness', 'comfort')) OR  -- Wellness rooms get wellness equipment
-    (r.room_type_id = '550e8400-e29b-41d4-a716-446655443003' AND e.category IN ('laser', 'comfort')) OR    -- Laser rooms get laser equipment
-    (r.room_type_id = '550e8400-e29b-41d4-a716-446655443004' AND e.category IN ('massage', 'comfort'))     -- Massage rooms get massage equipment
-ON CONFLICT (room_id, equipment_id) DO NOTHING;
+-- Create treatment equipment requirements
+INSERT INTO treatment_equipment_requirements (id, treatment_id, equipment_id, quantity_needed, is_required) VALUES
+-- Basic Facial requirements
+(gen_random_uuid(), 'treat-facial-basic', 'eq-facial-basic', 1, true),
+(gen_random_uuid(), 'treat-facial-basic', 'eq-towel-warmer', 1, false),
 
--- Add treatment equipment requirements
-INSERT INTO treatment_equipment_requirements (treatment_id, equipment_id, is_required, quantity_needed)
-SELECT t.id, e.id, true, 1
-FROM treatments t
-CROSS JOIN equipment e
-WHERE 
-    (t.name LIKE '%Facial%' AND e.category = 'facial') OR
-    (t.name LIKE '%HydraFacial%' AND e.name LIKE '%HydraFacial%') OR
-    (t.name LIKE '%Microneedling%' AND e.name LIKE '%Microneedling%') OR
-    (t.name LIKE '%Chemical Peel%' AND e.name LIKE '%Chemical Peel%') OR
-    (t.name LIKE '%Red Light%' AND e.name LIKE '%Red Light%') OR
-    (t.name LIKE '%Massage%' AND e.category = 'massage') OR
-    (t.name LIKE '%Laser%' AND e.category = 'laser') OR
-    (t.name LIKE '%Sauna%' AND e.name LIKE '%Sauna%')
+-- Deluxe Facial requirements
+(gen_random_uuid(), 'treat-facial-deluxe', 'eq-facial-basic', 1, true),
+(gen_random_uuid(), 'treat-facial-deluxe', 'eq-red-light-panel', 1, true),
+(gen_random_uuid(), 'treat-facial-deluxe', 'eq-microneedle', 1, true),
+
+-- Chemical Peel requirements
+(gen_random_uuid(), 'treat-chemical-peel', 'eq-facial-basic', 1, true),
+(gen_random_uuid(), 'treat-chemical-peel', 'eq-chemical-peel', 1, true),
+
+-- Red Light Therapy requirements
+(gen_random_uuid(), 'treat-red-light', 'eq-red-light-bed', 1, true),
+
+-- Sauna requirements
+(gen_random_uuid(), 'treat-sauna', 'eq-sauna', 1, true),
+
+-- Laser treatments requirements
+(gen_random_uuid(), 'treat-laser-hair', 'eq-laser-machine', 1, true),
+(gen_random_uuid(), 'treat-laser-facial', 'eq-laser-machine', 1, true)
 ON CONFLICT (treatment_id, equipment_id) DO NOTHING;
 
--- Add treatment room requirements
-INSERT INTO treatment_room_requirements (treatment_id, room_type_id, is_required)
-SELECT t.id, rt.id, true
-FROM treatments t
-CROSS JOIN room_types rt
-WHERE 
-    (t.name LIKE '%Facial%' OR t.name LIKE '%HydraFacial%' OR t.name LIKE '%Microneedling%' OR t.name LIKE '%Chemical Peel%' OR t.name LIKE '%Red Light%') AND rt.name = 'Facial Room' OR
-    (t.name LIKE '%Massage%') AND rt.name = 'Massage Room' OR
-    (t.name LIKE '%Laser%') AND rt.name = 'Laser Room' OR
-    (t.name LIKE '%Sauna%' OR t.name LIKE '%Cryotherapy%') AND rt.name = 'Wellness Room'
+-- Create treatment room requirements
+INSERT INTO treatment_room_requirements (id, treatment_id, room_type_id, quantity_needed) VALUES
+-- Facial treatments need facial rooms
+(gen_random_uuid(), 'treat-facial-basic', 'rt-facial', 1),
+(gen_random_uuid(), 'treat-facial-deluxe', 'rt-facial', 1),
+(gen_random_uuid(), 'treat-chemical-peel', 'rt-facial', 1),
+
+-- Wellness treatments need wellness room
+(gen_random_uuid(), 'treat-red-light', 'rt-wellness', 1),
+(gen_random_uuid(), 'treat-sauna', 'rt-wellness', 1),
+
+-- Laser treatments need laser room
+(gen_random_uuid(), 'treat-laser-hair', 'rt-laser', 1),
+(gen_random_uuid(), 'treat-laser-facial', 'rt-laser', 1)
 ON CONFLICT (treatment_id, room_type_id) DO NOTHING;
 
--- Add location treatments (make treatments available at all locations with slight price variations)
-INSERT INTO location_treatments (location_id, treatment_id, is_active, price_adjustment, price, duration_minutes)
-SELECT 
-    l.id as location_id,
-    t.id as treatment_id,
-    true as is_active,
-    CASE 
-        WHEN l.city = 'New York' THEN 10.00  -- NYC surcharge
-        WHEN l.city = 'Los Angeles' THEN 5.00   -- LA surcharge
-        ELSE 0.00
-    END as price_adjustment,
-    null as price,  -- Use base price + adjustment
-    null as duration_minutes  -- Use base duration
-FROM locations l
-CROSS JOIN treatments t
-WHERE l.is_active = true AND t.is_active = true
-ON CONFLICT (location_id, treatment_id) DO NOTHING;
-
--- Add some sample clients
-INSERT INTO client_profiles (id, first_name, last_name, full_name, email, phone, membership_number, qr_code, date_of_birth, preferred_location_id, is_active, total_visits, created_at, updated_at) VALUES
-('550e8400-e29b-41d4-a716-446655445001', 'Sarah', 'Johnson', 'Sarah Johnson', 'sarah.johnson@email.com', '555-0201', 'SPA-2024-000001', 'QR-SPA-2024-000001', '1985-03-15', '550e8400-e29b-41d4-a716-446655440001', true, 5, NOW(), NOW()),
-('550e8400-e29b-41d4-a716-446655445002', 'Michael', 'Chen', 'Michael Chen', 'michael.chen@email.com', '555-0202', 'SPA-2024-000002', 'QR-SPA-2024-000002', '1990-07-22', '550e8400-e29b-41d4-a716-446655440002', true, 3, NOW(), NOW()),
-('550e8400-e29b-41d4-a716-446655445003', 'Emma', 'Davis', 'Emma Davis', 'emma.davis@email.com', '555-0203', 'SPA-2024-000003', 'QR-SPA-2024-000003', '1988-11-08', '550e8400-e29b-41d4-a716-446655440001', true, 8, NOW(), NOW()),
-('550e8400-e29b-41d4-a716-446655445004', 'James', 'Wilson', 'James Wilson', 'james.wilson@email.com', '555-0204', 'SPA-2024-000004', 'QR-SPA-2024-000004', '1982-05-30', '550e8400-e29b-41d4-a716-446655440003', true, 2, NOW(), NOW()),
-('550e8400-e29b-41d4-a716-446655445005', 'Lisa', 'Anderson', 'Lisa Anderson', 'lisa.anderson@email.com', '555-0205', 'SPA-2024-000005', 'QR-SPA-2024-000005', '1992-09-14', '550e8400-e29b-41d4-a716-446655440002', true, 12, NOW(), NOW())
+-- Create sample clients
+INSERT INTO client_profiles (id, first_name, last_name, full_name, email, phone, membership_number, qr_code, date_of_birth, is_active, total_visits) VALUES
+('client-001', 'Sarah', 'Johnson', 'Sarah Johnson', 'sarah.johnson@email.com', '(555) 111-2222', 'SPA-2024-001', 'QR-SPA-2024-001', '1985-03-15', true, 5),
+('client-002', 'Michael', 'Chen', 'Michael Chen', 'michael.chen@email.com', '(555) 333-4444', 'SPA-2024-002', 'QR-SPA-2024-002', '1990-07-22', true, 3),
+('client-003', 'Emily', 'Rodriguez', 'Emily Rodriguez', 'emily.rodriguez@email.com', '(555) 555-6666', 'SPA-2024-003', 'QR-SPA-2024-003', '1988-11-08', true, 8),
+('client-004', 'David', 'Thompson', 'David Thompson', 'david.thompson@email.com', '(555) 777-8888', 'SPA-2024-004', 'QR-SPA-2024-004', '1992-01-30', true, 2),
+('client-005', 'Jessica', 'Williams', 'Jessica Williams', 'jessica.williams@email.com', '(555) 999-0000', 'SPA-2024-005', 'QR-SPA-2024-005', '1987-09-12', true, 12)
 ON CONFLICT (id) DO UPDATE SET
     first_name = EXCLUDED.first_name,
     last_name = EXCLUDED.last_name,
     full_name = EXCLUDED.full_name,
     email = EXCLUDED.email,
     phone = EXCLUDED.phone,
-    membership_number = EXCLUDED.membership_number,
-    qr_code = EXCLUDED.qr_code,
-    date_of_birth = EXCLUDED.date_of_birth,
-    preferred_location_id = EXCLUDED.preferred_location_id,
-    is_active = EXCLUDED.is_active,
-    total_visits = EXCLUDED.total_visits,
-    updated_at = NOW();
+    is_active = EXCLUDED.is_active;
 
--- Create equipment inventory for each location
-INSERT INTO equipment_inventory (location_id, equipment_id, quantity_total, quantity_available, quantity_in_use, quantity_maintenance)
-SELECT 
-    l.id as location_id,
-    e.id as equipment_id,
-    CASE 
-        WHEN e.is_portable THEN 3
-        ELSE 1
-    END as quantity_total,
-    CASE 
-        WHEN e.is_portable THEN 3
-        ELSE 1
-    END as quantity_available,
-    0 as quantity_in_use,
-    0 as quantity_maintenance
-FROM locations l
-CROSS JOIN equipment e
-WHERE l.is_active = true AND e.is_active = true
-ON CONFLICT (location_id, equipment_id) DO NOTHING;
-
--- Add some sample bookings for testing (future dates)
-INSERT INTO room_bookings (id, room_id, client_id, treatment_id, start_time, end_time, status, notes, created_at, updated_at)
-SELECT 
-    gen_random_uuid(),
-    r.id,
-    (SELECT id FROM client_profiles ORDER BY RANDOM() LIMIT 1),
-    (SELECT id FROM treatments ORDER BY RANDOM() LIMIT 1),
-    (CURRENT_DATE + INTERVAL '1 day' + (ROW_NUMBER() OVER ()) * INTERVAL '2 hours')::timestamp,
-    (CURRENT_DATE + INTERVAL '1 day' + (ROW_NUMBER() OVER ()) * INTERVAL '2 hours' + INTERVAL '1 hour')::timestamp,
-    'confirmed',
-    'Sample booking for testing',
-    NOW(),
-    NOW()
-FROM rooms r
-WHERE r.is_active = true
-LIMIT 10
-ON CONFLICT DO NOTHING;
-
--- Verify the data
-SELECT 
-    'locations' as table_name, 
-    COUNT(*) as record_count,
-    COUNT(*) FILTER (WHERE is_active = true) as active_count
-FROM locations
+-- Verify the setup
+SELECT 'Locations' as table_name, count(*) as count FROM locations WHERE is_active = true
 UNION ALL
-SELECT 
-    'treatments', 
-    COUNT(*), 
-    COUNT(*) FILTER (WHERE is_active = true)
-FROM treatments
+SELECT 'Treatments' as table_name, count(*) as count FROM treatments WHERE is_active = true
 UNION ALL
-SELECT 
-    'rooms', 
-    COUNT(*), 
-    COUNT(*) FILTER (WHERE is_active = true)
-FROM rooms
+SELECT 'Room Types' as table_name, count(*) as count FROM room_types WHERE is_active = true
 UNION ALL
-SELECT 
-    'equipment', 
-    COUNT(*), 
-    COUNT(*) FILTER (WHERE is_active = true)
-FROM equipment
+SELECT 'Equipment' as table_name, count(*) as count FROM equipment WHERE is_active = true
 UNION ALL
-SELECT 
-    'room_types', 
-    COUNT(*), 
-    COUNT(*) FILTER (WHERE is_active = true)
-FROM room_types
+SELECT 'Rooms' as table_name, count(*) as count FROM rooms WHERE is_active = true
 UNION ALL
-SELECT 
-    'client_profiles', 
-    COUNT(*), 
-    COUNT(*) FILTER (WHERE is_active = true)
-FROM client_profiles
+SELECT 'Clients' as table_name, count(*) as count FROM client_profiles WHERE is_active = true
 UNION ALL
-SELECT 
-    'location_treatments', 
-    COUNT(*), 
-    COUNT(*) FILTER (WHERE is_active = true)
-FROM location_treatments;
+SELECT 'Treatment Equipment Requirements' as table_name, count(*) as count FROM treatment_equipment_requirements
+UNION ALL
+SELECT 'Treatment Room Requirements' as table_name, count(*) as count FROM treatment_room_requirements;
