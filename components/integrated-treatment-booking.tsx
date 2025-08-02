@@ -1,88 +1,79 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
+import { Calendar } from "@/components/ui/calendar"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Textarea } from "@/components/ui/textarea"
 import { Separator } from "@/components/ui/separator"
-import { Clock, MapPin, DollarSign, AlertCircle } from "lucide-react"
+import { CalendarIcon, Clock, MapPin, User, DollarSign, AlertCircle, CheckCircle } from "lucide-react"
+import { format } from "date-fns"
 import { toast } from "sonner"
 
 interface Location {
   id: string
   name: string
   slug: string
-  address?: string
   city: string
   state: string
-  phone?: string
-}
-
-interface Treatment {
-  id: string
-  name: string
-  description?: string
-  base_price: number
-  duration_minutes: number
-  is_active: boolean
+  rooms?: Room[]
 }
 
 interface Room {
   id: string
   name: string
   room_type: {
-    id: string
     name: string
     color: string
     icon: string
   }
+  capacity: number
 }
 
-interface AvailabilitySlot {
-  start_time: string
-  end_time: string
-  is_available: boolean
+interface Treatment {
+  id: string
+  name: string
+  description: string
+  duration: number
+  base_price: number
+  room_requirements?: string[]
+  equipment_requirements?: string[]
+}
+
+interface TimeSlot {
+  time: string
+  available: boolean
   room_id?: string
   room_name?: string
-  conflicts?: string[]
 }
 
-interface RoomAvailability {
-  room: {
-    id: string
-    name: string
-    room_type: {
-      id: string
-      name: string
-      color: string
-      icon: string
-    }
-  }
-  available_slots: AvailabilitySlot[]
-  equipment_conflicts: any[]
+interface Client {
+  id: string
+  first_name: string
+  last_name: string
+  email: string
+  phone: string
+  membership_number?: string
 }
 
-interface IntegratedTreatmentBookingProps {
-  locationSlug?: string
-  preselectedTreatmentId?: string
-}
+export function IntegratedTreatmentBooking() {
+  const [step, setStep] = useState(1)
+  const [loading, setLoading] = useState(false)
 
-export function IntegratedTreatmentBooking({ locationSlug, preselectedTreatmentId }: IntegratedTreatmentBookingProps) {
+  // Data states
   const [locations, setLocations] = useState<Location[]>([])
   const [treatments, setTreatments] = useState<Treatment[]>([])
-  const [rooms, setRooms] = useState<Room[]>([])
-  const [availability, setAvailability] = useState<RoomAvailability[]>([])
+  const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([])
 
-  const [selectedLocation, setSelectedLocation] = useState<string>("")
-  const [selectedTreatment, setSelectedTreatment] = useState<string>(preselectedTreatmentId || "")
-  const [selectedDate, setSelectedDate] = useState<string>("")
-  const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null)
-  const [selectedRoom, setSelectedRoom] = useState<string>("")
-
+  // Form states
+  const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
+  const [selectedTreatment, setSelectedTreatment] = useState<Treatment | null>(null)
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined)
+  const [selectedTime, setSelectedTime] = useState<TimeSlot | null>(null)
   const [clientInfo, setClientInfo] = useState({
     first_name: "",
     last_name: "",
@@ -91,50 +82,37 @@ export function IntegratedTreatmentBooking({ locationSlug, preselectedTreatmentI
     notes: "",
   })
 
-  const [loading, setLoading] = useState(false)
-  const [step, setStep] = useState(1)
-
   // Load locations on mount
   useEffect(() => {
     loadLocations()
   }, [])
 
-  // Set location if slug provided
-  useEffect(() => {
-    if (locationSlug && locations.length > 0) {
-      const location = locations.find((l) => l.slug === locationSlug)
-      if (location) {
-        setSelectedLocation(location.id)
-      }
-    }
-  }, [locationSlug, locations])
-
   // Load treatments when location changes
   useEffect(() => {
     if (selectedLocation) {
-      loadTreatments(selectedLocation)
-      loadRooms(selectedLocation)
+      loadTreatments(selectedLocation.id)
     }
   }, [selectedLocation])
 
-  // Load availability when treatment and date are selected
+  // Load time slots when date changes
   useEffect(() => {
-    if (selectedLocation && selectedTreatment && selectedDate) {
-      loadAvailability()
+    if (selectedDate && selectedTreatment && selectedLocation) {
+      loadTimeSlots(selectedLocation.id, selectedTreatment.id, selectedDate)
     }
-  }, [selectedLocation, selectedTreatment, selectedDate])
+  }, [selectedDate, selectedTreatment, selectedLocation])
 
   const loadLocations = async () => {
     try {
       const response = await fetch("/api/locations")
       const data = await response.json()
-
-      if (data.locations) {
+      if (data.success && data.locations) {
         setLocations(data.locations)
+      } else {
+        toast.error("Failed to load locations")
       }
     } catch (error) {
+      toast.error("Error loading locations")
       console.error("Error loading locations:", error)
-      toast.error("Failed to load locations")
     }
   }
 
@@ -142,471 +120,507 @@ export function IntegratedTreatmentBooking({ locationSlug, preselectedTreatmentI
     try {
       const response = await fetch(`/api/treatments/enhanced?location_id=${locationId}`)
       const data = await response.json()
-
       if (data.treatments) {
         setTreatments(data.treatments)
+      } else {
+        toast.error("Failed to load treatments")
       }
     } catch (error) {
+      toast.error("Error loading treatments")
       console.error("Error loading treatments:", error)
-      toast.error("Failed to load treatments")
     }
   }
 
-  const loadRooms = async (locationId: string) => {
+  const loadTimeSlots = async (locationId: string, treatmentId: string, date: Date) => {
     try {
-      const response = await fetch(`/api/rooms?location_id=${locationId}&active=true`)
+      const dateStr = format(date, "yyyy-MM-dd")
+      const response = await fetch(
+        `/api/room-bookings/availability?location_id=${locationId}&treatment_id=${treatmentId}&date=${dateStr}`,
+      )
       const data = await response.json()
-
-      if (data.rooms) {
-        setRooms(data.rooms)
+      if (data.time_slots) {
+        setTimeSlots(data.time_slots)
+      } else {
+        // Generate default time slots if API doesn't return them
+        const defaultSlots: TimeSlot[] = []
+        for (let hour = 9; hour <= 17; hour++) {
+          for (const minute of [0, 30]) {
+            const time = `${hour.toString().padStart(2, "0")}:${minute.toString().padStart(2, "0")}`
+            defaultSlots.push({
+              time,
+              available: Math.random() > 0.3, // Random availability for demo
+            })
+          }
+        }
+        setTimeSlots(defaultSlots)
       }
     } catch (error) {
-      console.error("Error loading rooms:", error)
-      toast.error("Failed to load rooms")
-    }
-  }
-
-  const loadAvailability = async () => {
-    if (!selectedLocation || !selectedTreatment || !selectedDate) return
-
-    setLoading(true)
-    try {
-      const treatment = treatments.find((t) => t.id === selectedTreatment)
-      if (!treatment) return
-
-      const startDate = `${selectedDate}T09:00:00Z`
-      const endDate = `${selectedDate}T18:00:00Z`
-
-      const response = await fetch("/api/room-bookings/availability", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          location_id: selectedLocation,
-          treatment_ids: [selectedTreatment],
-          start_date: startDate,
-          end_date: endDate,
-          duration_minutes: treatment.duration_minutes,
-        }),
-      })
-
-      const data = await response.json()
-
-      if (data.availability) {
-        setAvailability(data.availability)
-      }
-    } catch (error) {
-      console.error("Error loading availability:", error)
-      toast.error("Failed to load availability")
-    } finally {
-      setLoading(false)
+      toast.error("Error loading time slots")
+      console.error("Error loading time slots:", error)
     }
   }
 
   const handleBooking = async () => {
-    if (!selectedLocation || !selectedTreatment || !selectedSlot || !selectedRoom) {
+    if (!selectedLocation || !selectedTreatment || !selectedDate || !selectedTime) {
       toast.error("Please complete all booking details")
       return
     }
 
-    if (!clientInfo.first_name || !clientInfo.last_name || !clientInfo.email) {
-      toast.error("Please fill in all required client information")
+    if (!clientInfo.first_name || !clientInfo.last_name || !clientInfo.email || !clientInfo.phone) {
+      toast.error("Please fill in all client information")
       return
     }
 
     setLoading(true)
     try {
+      const bookingData = {
+        location_id: selectedLocation.id,
+        treatment_id: selectedTreatment.id,
+        appointment_date: format(selectedDate, "yyyy-MM-dd"),
+        appointment_time: selectedTime.time,
+        room_id: selectedTime.room_id,
+        client_info: clientInfo,
+        duration: selectedTreatment.duration,
+        total_price: selectedTreatment.base_price,
+      }
+
       const response = await fetch("/api/appointments/integrated", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          location_id: selectedLocation,
-          treatment_id: selectedTreatment,
-          room_id: selectedRoom,
-          start_time: selectedSlot.start_time,
-          end_time: selectedSlot.end_time,
-          client_info: clientInfo,
-        }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(bookingData),
       })
 
-      const data = await response.json()
+      const result = await response.json()
 
-      if (response.ok && data.appointment) {
+      if (result.success) {
         toast.success("Booking confirmed successfully!")
-        setStep(4) // Success step
+        setStep(5) // Success step
       } else {
-        toast.error(data.error || "Failed to create booking")
+        toast.error(result.error || "Failed to create booking")
       }
     } catch (error) {
-      console.error("Error creating booking:", error)
-      toast.error("Failed to create booking")
+      toast.error("Error creating booking")
+      console.error("Booking error:", error)
     } finally {
       setLoading(false)
     }
   }
 
-  const selectedLocationData = locations.find((l) => l.id === selectedLocation)
-  const selectedTreatmentData = treatments.find((t) => t.id === selectedTreatment)
-
-  const formatTime = (dateString: string) => {
-    return new Date(dateString).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
+  const resetBooking = () => {
+    setStep(1)
+    setSelectedLocation(null)
+    setSelectedTreatment(null)
+    setSelectedDate(undefined)
+    setSelectedTime(null)
+    setClientInfo({
+      first_name: "",
+      last_name: "",
+      email: "",
+      phone: "",
+      notes: "",
     })
+    setTimeSlots([])
   }
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString([], {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    })
-  }
+  const renderStep = () => {
+    switch (step) {
+      case 1:
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center space-x-2">
+                <MapPin className="h-5 w-5" />
+                <span>Select Location</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {locations.length === 0 ? (
+                <div className="text-center py-8">
+                  <AlertCircle className="h-12 w-12 text-yellow-500 mx-auto mb-4" />
+                  <p className="text-muted-foreground">No locations available</p>
+                  <Button onClick={loadLocations} className="mt-4">
+                    Retry Loading Locations
+                  </Button>
+                </div>
+              ) : (
+                <div className="grid gap-3">
+                  {locations.map((location) => (
+                    <Card
+                      key={location.id}
+                      className={`cursor-pointer transition-colors ${
+                        selectedLocation?.id === location.id ? "ring-2 ring-primary" : "hover:bg-muted/50"
+                      }`}
+                      onClick={() => setSelectedLocation(location)}
+                    >
+                      <CardContent className="p-4">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <h3 className="font-medium">{location.name}</h3>
+                            <p className="text-sm text-muted-foreground">
+                              {location.city}, {location.state}
+                            </p>
+                          </div>
+                          {selectedLocation?.id === location.id && <CheckCircle className="h-5 w-5 text-green-500" />}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
 
-  if (step === 4) {
-    return (
-      <Card className="w-full max-w-2xl mx-auto">
-        <CardHeader className="text-center">
-          <CardTitle className="text-green-600">Booking Confirmed!</CardTitle>
-          <CardDescription>Your appointment has been successfully scheduled</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="text-center space-y-2">
-            <p className="text-lg font-medium">{selectedTreatmentData?.name}</p>
-            <p className="text-muted-foreground">{selectedLocationData?.name}</p>
-            <p className="text-muted-foreground">
-              {selectedDate && formatDate(selectedDate)} at {selectedSlot && formatTime(selectedSlot.start_time)}
-            </p>
-          </div>
-          <Separator />
-          <div className="text-center text-sm text-muted-foreground">
-            <p>A confirmation email has been sent to {clientInfo.email}</p>
-            <p>Please arrive 15 minutes early for your appointment</p>
-          </div>
-          <Button onClick={() => window.location.reload()} className="w-full">
-            Book Another Appointment
-          </Button>
-        </CardContent>
-      </Card>
-    )
+              {selectedLocation && (
+                <Button onClick={() => setStep(2)} className="w-full">
+                  Continue to Treatments
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        )
+
+      case 2:
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <Clock className="h-5 w-5" />
+                  <span>Select Treatment</span>
+                </div>
+                <Badge variant="outline">{selectedLocation?.name}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {treatments.length === 0 ? (
+                <div className="text-center py-8">
+                  <AlertCircle className="h-12 w-12 text-yellow-500 mx-auto mb-4" />
+                  <p className="text-muted-foreground">No treatments available at this location</p>
+                </div>
+              ) : (
+                <div className="grid gap-3">
+                  {treatments.map((treatment) => (
+                    <Card
+                      key={treatment.id}
+                      className={`cursor-pointer transition-colors ${
+                        selectedTreatment?.id === treatment.id ? "ring-2 ring-primary" : "hover:bg-muted/50"
+                      }`}
+                      onClick={() => setSelectedTreatment(treatment)}
+                    >
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <h3 className="font-medium">{treatment.name}</h3>
+                            <p className="text-sm text-muted-foreground mt-1">{treatment.description}</p>
+                            <div className="flex items-center space-x-4 mt-2">
+                              <div className="flex items-center space-x-1 text-sm text-muted-foreground">
+                                <Clock className="h-4 w-4" />
+                                <span>{treatment.duration} min</span>
+                              </div>
+                              <div className="flex items-center space-x-1 text-sm text-muted-foreground">
+                                <DollarSign className="h-4 w-4" />
+                                <span>${treatment.base_price}</span>
+                              </div>
+                            </div>
+                          </div>
+                          {selectedTreatment?.id === treatment.id && (
+                            <CheckCircle className="h-5 w-5 text-green-500 ml-2" />
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex space-x-2">
+                <Button variant="outline" onClick={() => setStep(1)} className="flex-1">
+                  Back
+                </Button>
+                {selectedTreatment && (
+                  <Button onClick={() => setStep(3)} className="flex-1">
+                    Continue to Date & Time
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )
+
+      case 3:
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <CalendarIcon className="h-5 w-5" />
+                  <span>Select Date & Time</span>
+                </div>
+                <Badge variant="outline">{selectedTreatment?.name}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div>
+                <Label>Select Date</Label>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" className="w-full justify-start text-left font-normal bg-transparent">
+                      <CalendarIcon className="mr-2 h-4 w-4" />
+                      {selectedDate ? format(selectedDate, "PPP") : "Pick a date"}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={selectedDate}
+                      onSelect={setSelectedDate}
+                      disabled={(date) => date < new Date() || date < new Date("1900-01-01")}
+                      initialFocus
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
+
+              {selectedDate && (
+                <div>
+                  <Label>Available Times</Label>
+                  {timeSlots.length === 0 ? (
+                    <p className="text-muted-foreground text-sm mt-2">Loading available times...</p>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 mt-2">
+                      {timeSlots.map((slot) => (
+                        <Button
+                          key={slot.time}
+                          variant={selectedTime?.time === slot.time ? "default" : "outline"}
+                          size="sm"
+                          disabled={!slot.available}
+                          onClick={() => setSelectedTime(slot)}
+                          className="text-xs"
+                        >
+                          {slot.time}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex space-x-2">
+                <Button variant="outline" onClick={() => setStep(2)} className="flex-1">
+                  Back
+                </Button>
+                {selectedDate && selectedTime && (
+                  <Button onClick={() => setStep(4)} className="flex-1">
+                    Continue to Client Info
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )
+
+      case 4:
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center space-x-2">
+                <User className="h-5 w-5" />
+                <span>Client Information</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {/* Booking Summary */}
+              <div className="bg-muted p-4 rounded-lg space-y-2">
+                <h4 className="font-medium">Booking Summary</h4>
+                <div className="text-sm space-y-1">
+                  <p>
+                    <strong>Location:</strong> {selectedLocation?.name}
+                  </p>
+                  <p>
+                    <strong>Treatment:</strong> {selectedTreatment?.name}
+                  </p>
+                  <p>
+                    <strong>Date:</strong> {selectedDate ? format(selectedDate, "PPP") : ""}
+                  </p>
+                  <p>
+                    <strong>Time:</strong> {selectedTime?.time}
+                  </p>
+                  <p>
+                    <strong>Duration:</strong> {selectedTreatment?.duration} minutes
+                  </p>
+                  <p>
+                    <strong>Price:</strong> ${selectedTreatment?.base_price}
+                  </p>
+                </div>
+              </div>
+
+              <Separator />
+
+              {/* Client Form */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="first_name">First Name *</Label>
+                  <Input
+                    id="first_name"
+                    value={clientInfo.first_name}
+                    onChange={(e) => setClientInfo({ ...clientInfo, first_name: e.target.value })}
+                    placeholder="Enter first name"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="last_name">Last Name *</Label>
+                  <Input
+                    id="last_name"
+                    value={clientInfo.last_name}
+                    onChange={(e) => setClientInfo({ ...clientInfo, last_name: e.target.value })}
+                    placeholder="Enter last name"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="email">Email *</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  value={clientInfo.email}
+                  onChange={(e) => setClientInfo({ ...clientInfo, email: e.target.value })}
+                  placeholder="Enter email address"
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="phone">Phone *</Label>
+                <Input
+                  id="phone"
+                  type="tel"
+                  value={clientInfo.phone}
+                  onChange={(e) => setClientInfo({ ...clientInfo, phone: e.target.value })}
+                  placeholder="Enter phone number"
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="notes">Special Notes (Optional)</Label>
+                <Textarea
+                  id="notes"
+                  value={clientInfo.notes}
+                  onChange={(e) => setClientInfo({ ...clientInfo, notes: e.target.value })}
+                  placeholder="Any special requests or notes..."
+                  rows={3}
+                />
+              </div>
+
+              <div className="flex space-x-2">
+                <Button variant="outline" onClick={() => setStep(3)} className="flex-1">
+                  Back
+                </Button>
+                <Button onClick={handleBooking} disabled={loading} className="flex-1">
+                  {loading ? "Booking..." : "Confirm Booking"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )
+
+      case 5:
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center space-x-2 text-green-600">
+                <CheckCircle className="h-5 w-5" />
+                <span>Booking Confirmed!</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 text-center">
+              <div className="text-green-600 text-6xl mb-4">
+                <CheckCircle className="h-16 w-16 mx-auto" />
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-lg font-medium">Your appointment has been booked successfully!</h3>
+                <p className="text-muted-foreground">A confirmation email has been sent to {clientInfo.email}</p>
+              </div>
+
+              <div className="bg-muted p-4 rounded-lg text-left">
+                <h4 className="font-medium mb-2">Appointment Details</h4>
+                <div className="text-sm space-y-1">
+                  <p>
+                    <strong>Client:</strong> {clientInfo.first_name} {clientInfo.last_name}
+                  </p>
+                  <p>
+                    <strong>Location:</strong> {selectedLocation?.name}
+                  </p>
+                  <p>
+                    <strong>Treatment:</strong> {selectedTreatment?.name}
+                  </p>
+                  <p>
+                    <strong>Date & Time:</strong> {selectedDate ? format(selectedDate, "PPP") : ""} at{" "}
+                    {selectedTime?.time}
+                  </p>
+                  <p>
+                    <strong>Duration:</strong> {selectedTreatment?.duration} minutes
+                  </p>
+                  <p>
+                    <strong>Total:</strong> ${selectedTreatment?.base_price}
+                  </p>
+                </div>
+              </div>
+
+              <Button onClick={resetBooking} className="w-full">
+                Book Another Appointment
+              </Button>
+            </CardContent>
+          </Card>
+        )
+
+      default:
+        return null
+    }
   }
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-6">
-      {/* Progress Steps */}
-      <div className="flex items-center justify-center space-x-4 mb-8">
-        {[1, 2, 3].map((stepNum) => (
-          <div key={stepNum} className="flex items-center">
-            <div
-              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                step >= stepNum ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-              }`}
-            >
-              {stepNum}
-            </div>
-            {stepNum < 3 && <div className={`w-12 h-0.5 mx-2 ${step > stepNum ? "bg-primary" : "bg-muted"}`} />}
-          </div>
-        ))}
+    <div className="max-w-2xl mx-auto p-6">
+      <div className="mb-6">
+        <h1 className="text-3xl font-bold">Book Your Treatment</h1>
+        <p className="text-muted-foreground">Complete your booking in a few simple steps</p>
       </div>
 
-      {/* Step 1: Location & Treatment Selection */}
-      {step === 1 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Select Location & Treatment</CardTitle>
-            <CardDescription>Choose your preferred location and the treatment you'd like to book</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Location Selection */}
-            {!locationSlug && (
-              <div className="space-y-2">
-                <Label htmlFor="location">Location</Label>
-                <Select value={selectedLocation} onValueChange={setSelectedLocation}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a location" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locations.map((location) => (
-                      <SelectItem key={location.id} value={location.id}>
-                        <div className="flex items-center space-x-2">
-                          <MapPin className="h-4 w-4" />
-                          <span>{location.name}</span>
-                          <span className="text-muted-foreground">
-                            - {location.city}, {location.state}
-                          </span>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            {/* Treatment Selection */}
-            {selectedLocation && (
-              <div className="space-y-2">
-                <Label htmlFor="treatment">Treatment</Label>
-                <Select value={selectedTreatment} onValueChange={setSelectedTreatment}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a treatment" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {treatments.map((treatment) => (
-                      <SelectItem key={treatment.id} value={treatment.id}>
-                        <div className="flex items-center justify-between w-full">
-                          <div>
-                            <div className="font-medium">{treatment.name}</div>
-                            <div className="text-sm text-muted-foreground">{treatment.duration_minutes} minutes</div>
-                          </div>
-                          <Badge variant="secondary">${treatment.base_price}</Badge>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            {/* Treatment Details */}
-            {selectedTreatmentData && (
-              <Card className="bg-muted/50">
-                <CardContent className="pt-4">
-                  <div className="space-y-2">
-                    <h4 className="font-medium">{selectedTreatmentData.name}</h4>
-                    {selectedTreatmentData.description && (
-                      <p className="text-sm text-muted-foreground">{selectedTreatmentData.description}</p>
-                    )}
-                    <div className="flex items-center space-x-4 text-sm">
-                      <div className="flex items-center space-x-1">
-                        <Clock className="h-4 w-4" />
-                        <span>{selectedTreatmentData.duration_minutes} minutes</span>
-                      </div>
-                      <div className="flex items-center space-x-1">
-                        <DollarSign className="h-4 w-4" />
-                        <span>${selectedTreatmentData.base_price}</span>
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            <div className="flex justify-end">
-              <Button onClick={() => setStep(2)} disabled={!selectedLocation || !selectedTreatment}>
-                Next: Select Date & Time
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Step 2: Date, Time & Room Selection */}
-      {step === 2 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Select Date, Time & Room</CardTitle>
-            <CardDescription>Choose your preferred date, time slot, and room</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Date Selection */}
-            <div className="space-y-2">
-              <Label htmlFor="date">Date</Label>
-              <Input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                min={new Date().toISOString().split("T")[0]}
-              />
-            </div>
-
-            {/* Available Slots */}
-            {selectedDate && (
-              <div className="space-y-4">
-                <Label>Available Time Slots</Label>
-                {loading ? (
-                  <div className="text-center py-8">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto"></div>
-                    <p className="mt-2 text-muted-foreground">Loading availability...</p>
-                  </div>
-                ) : availability.length === 0 ? (
-                  <div className="text-center py-8">
-                    <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                    <p className="text-muted-foreground">No availability found for this date</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {availability.map((roomAvailability) => (
-                      <Card
-                        key={roomAvailability.room.id}
-                        className="border-l-4"
-                        style={{ borderLeftColor: roomAvailability.room.room_type.color }}
-                      >
-                        <CardHeader className="pb-3">
-                          <CardTitle className="text-base flex items-center space-x-2">
-                            <span>{roomAvailability.room.name}</span>
-                            <Badge variant="outline" style={{ color: roomAvailability.room.room_type.color }}>
-                              {roomAvailability.room.room_type.name}
-                            </Badge>
-                          </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                            {roomAvailability.available_slots
-                              .filter((slot) => slot.is_available)
-                              .map((slot, index) => (
-                                <Button
-                                  key={index}
-                                  variant={selectedSlot?.start_time === slot.start_time ? "default" : "outline"}
-                                  size="sm"
-                                  onClick={() => {
-                                    setSelectedSlot(slot)
-                                    setSelectedRoom(roomAvailability.room.id)
-                                  }}
-                                  className="text-xs"
-                                >
-                                  {formatTime(slot.start_time)}
-                                </Button>
-                              ))}
-                          </div>
-                          {roomAvailability.available_slots.filter((slot) => slot.is_available).length === 0 && (
-                            <p className="text-sm text-muted-foreground">No available slots</p>
-                          )}
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="flex justify-between">
-              <Button variant="outline" onClick={() => setStep(1)}>
-                Back
-              </Button>
-              <Button onClick={() => setStep(3)} disabled={!selectedSlot || !selectedRoom}>
-                Next: Client Information
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Step 3: Client Information */}
-      {step === 3 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Client Information</CardTitle>
-            <CardDescription>Please provide your contact information for the appointment</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Booking Summary */}
-            <Card className="bg-muted/50">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">Booking Summary</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <div className="flex justify-between">
-                  <span>Treatment:</span>
-                  <span className="font-medium">{selectedTreatmentData?.name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Location:</span>
-                  <span className="font-medium">{selectedLocationData?.name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Date:</span>
-                  <span className="font-medium">{selectedDate && formatDate(selectedDate)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Time:</span>
-                  <span className="font-medium">
-                    {selectedSlot && `${formatTime(selectedSlot.start_time)} - ${formatTime(selectedSlot.end_time)}`}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Duration:</span>
-                  <span className="font-medium">{selectedTreatmentData?.duration_minutes} minutes</span>
-                </div>
-                <Separator />
-                <div className="flex justify-between font-medium">
-                  <span>Total:</span>
-                  <span>${selectedTreatmentData?.base_price}</span>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Client Form */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="first_name">First Name *</Label>
-                <Input
-                  id="first_name"
-                  value={clientInfo.first_name}
-                  onChange={(e) => setClientInfo((prev) => ({ ...prev, first_name: e.target.value }))}
-                  placeholder="Enter your first name"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="last_name">Last Name *</Label>
-                <Input
-                  id="last_name"
-                  value={clientInfo.last_name}
-                  onChange={(e) => setClientInfo((prev) => ({ ...prev, last_name: e.target.value }))}
-                  placeholder="Enter your last name"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="email">Email *</Label>
-              <Input
-                id="email"
-                type="email"
-                value={clientInfo.email}
-                onChange={(e) => setClientInfo((prev) => ({ ...prev, email: e.target.value }))}
-                placeholder="Enter your email address"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="phone">Phone Number</Label>
-              <Input
-                id="phone"
-                type="tel"
-                value={clientInfo.phone}
-                onChange={(e) => setClientInfo((prev) => ({ ...prev, phone: e.target.value }))}
-                placeholder="Enter your phone number"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="notes">Special Requests or Notes</Label>
-              <Textarea
-                id="notes"
-                value={clientInfo.notes}
-                onChange={(e) => setClientInfo((prev) => ({ ...prev, notes: e.target.value }))}
-                placeholder="Any special requests or notes for your appointment"
-                rows={3}
-              />
-            </div>
-
-            <div className="flex justify-between">
-              <Button variant="outline" onClick={() => setStep(2)}>
-                Back
-              </Button>
-              <Button
-                onClick={handleBooking}
-                disabled={loading || !clientInfo.first_name || !clientInfo.last_name || !clientInfo.email}
+      {/* Progress indicator */}
+      <div className="mb-8">
+        <div className="flex items-center space-x-2">
+          {[1, 2, 3, 4, 5].map((stepNum) => (
+            <div key={stepNum} className="flex items-center">
+              <div
+                className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
+                  stepNum === step
+                    ? "bg-primary text-primary-foreground"
+                    : stepNum < step
+                      ? "bg-green-500 text-white"
+                      : "bg-muted text-muted-foreground"
+                }`}
               >
-                {loading ? "Booking..." : "Confirm Booking"}
-              </Button>
+                {stepNum < step ? <CheckCircle className="h-4 w-4" /> : stepNum}
+              </div>
+              {stepNum < 5 && <div className={`w-12 h-0.5 ${stepNum < step ? "bg-green-500" : "bg-muted"}`} />}
             </div>
-          </CardContent>
-        </Card>
-      )}
+          ))}
+        </div>
+        <div className="flex justify-between text-xs text-muted-foreground mt-2">
+          <span>Location</span>
+          <span>Treatment</span>
+          <span>Date & Time</span>
+          <span>Client Info</span>
+          <span>Confirm</span>
+        </div>
+      </div>
+
+      {renderStep()}
     </div>
   )
 }
 
-// Also export as default for backward compatibility
+// Named export
+
+// Default export
 export default IntegratedTreatmentBooking

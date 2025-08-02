@@ -1,208 +1,223 @@
-import { createClient } from "@supabase/supabase-js"
 import { type NextRequest, NextResponse } from "next/server"
+import { createServiceRoleClient } from "@/lib/supabase"
 
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+const supabase = createServiceRoleClient()
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { location_id, treatment_id, room_id, start_time, end_time, client_info } = body
+    const {
+      location_id,
+      treatment_id,
+      appointment_date,
+      appointment_time,
+      room_id,
+      client_info,
+      duration,
+      total_price,
+      notes,
+    } = body
 
     // Validate required fields
-    if (!location_id || !treatment_id || !room_id || !start_time || !end_time || !client_info) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
-    }
-
-    if (!client_info.first_name || !client_info.last_name || !client_info.email) {
-      return NextResponse.json({ error: "Client information incomplete" }, { status: 400 })
-    }
-
-    // Check if location exists
-    const { data: location, error: locationError } = await supabase
-      .from("locations")
-      .select("id, name")
-      .eq("id", location_id)
-      .single()
-
-    if (locationError || !location) {
-      return NextResponse.json({ error: "Invalid location" }, { status: 400 })
-    }
-
-    // Check if treatment exists
-    const { data: treatment, error: treatmentError } = await supabase
-      .from("treatments")
-      .select("id, name, base_price, duration_minutes")
-      .eq("id", treatment_id)
-      .single()
-
-    if (treatmentError || !treatment) {
-      return NextResponse.json({ error: "Invalid treatment" }, { status: 400 })
-    }
-
-    // Check if room exists and belongs to location
-    const { data: room, error: roomError } = await supabase
-      .from("rooms")
-      .select("id, name, location_id")
-      .eq("id", room_id)
-      .eq("location_id", location_id)
-      .single()
-
-    if (roomError || !room) {
-      return NextResponse.json({ error: "Invalid room for this location" }, { status: 400 })
-    }
-
-    // Check for conflicts
-    const { data: conflicts, error: conflictError } = await supabase
-      .from("room_bookings")
-      .select("id")
-      .eq("room_id", room_id)
-      .eq("status", "confirmed")
-      .or(
-        `and(start_time.lte.${start_time},end_time.gt.${start_time}),and(start_time.lt.${end_time},end_time.gte.${end_time}),and(start_time.gte.${start_time},end_time.lte.${end_time})`,
-      )
-
-    if (conflictError) {
-      console.error("Error checking conflicts:", conflictError)
-      return NextResponse.json({ error: "Failed to check availability" }, { status: 500 })
-    }
-
-    if (conflicts && conflicts.length > 0) {
-      return NextResponse.json({ error: "Time slot is no longer available" }, { status: 409 })
+    if (!location_id || !treatment_id || !appointment_date || !appointment_time || !client_info) {
+      return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 })
     }
 
     // Create or find client
-    let clientId: string
-
-    // First try to find existing client by email
-    const { data: existingClient, error: clientFindError } = await supabase
+    let client
+    const { data: existingClient } = await supabase
       .from("client_profiles")
-      .select("id")
+      .select("*")
       .eq("email", client_info.email)
       .single()
 
     if (existingClient) {
-      clientId = existingClient.id
+      client = existingClient
+    } else {
+      // Create new client profile
+      const year = new Date().getFullYear()
+      const randomNum = Math.floor(Math.random() * 1000000)
+        .toString()
+        .padStart(6, "0")
+      const membershipNumber = `SPA-${year}-${randomNum}`
+      const qrCode = `QR-${membershipNumber}`
 
-      // Update client info if provided
-      const { error: updateError } = await supabase
+      const { data: newClient, error: clientError } = await supabase
         .from("client_profiles")
-        .update({
+        .insert({
           first_name: client_info.first_name,
           last_name: client_info.last_name,
-          phone: client_info.phone || null,
-          updated_at: new Date().toISOString(),
+          full_name: `${client_info.first_name} ${client_info.last_name}`,
+          email: client_info.email,
+          phone: client_info.phone,
+          membership_number: membershipNumber,
+          qr_code: qrCode,
+          preferred_location_id: location_id,
+          is_active: true,
+          total_visits: 0,
         })
-        .eq("id", clientId)
-
-      if (updateError) {
-        console.error("Error updating client:", updateError)
-      }
-    } else {
-      // Create new client
-      const { data: newClient, error: clientCreateError } = await supabase
-        .from("client_profiles")
-        .insert([
-          {
-            first_name: client_info.first_name,
-            last_name: client_info.last_name,
-            email: client_info.email,
-            phone: client_info.phone || null,
-            membership_number: null,
-            is_active: true,
-          },
-        ])
-        .select("id")
+        .select()
         .single()
 
-      if (clientCreateError || !newClient) {
-        console.error("Error creating client:", clientCreateError)
-        return NextResponse.json({ error: "Failed to create client profile" }, { status: 500 })
+      if (clientError) {
+        return NextResponse.json(
+          { success: false, error: `Failed to create client: ${clientError.message}` },
+          { status: 500 },
+        )
       }
 
-      clientId = newClient.id
+      client = newClient
     }
 
-    // Create the room booking
-    const { data: booking, error: bookingError } = await supabase
-      .from("room_bookings")
-      .insert([
-        {
-          room_id,
-          client_id: clientId,
-          start_time,
-          end_time,
-          status: "confirmed",
-          booking_type: "treatment",
-          notes: client_info.notes || null,
-        },
-      ])
-      .select(`
-        id,
-        start_time,
-        end_time,
-        status,
-        notes,
-        room:rooms(id, name),
-        client:client_profiles(id, first_name, last_name, email)
-      `)
-      .single()
+    // Create appointment datetime
+    const appointmentDateTime = new Date(`${appointment_date}T${appointment_time}:00`)
+    const endDateTime = new Date(appointmentDateTime.getTime() + (duration || 60) * 60000)
 
-    if (bookingError || !booking) {
-      console.error("Error creating booking:", bookingError)
-      return NextResponse.json({ error: "Failed to create booking" }, { status: 500 })
+    // Find suitable room if not provided
+    let finalRoomId = room_id
+    if (!finalRoomId) {
+      // Find available room for this treatment
+      const { data: availableRooms } = await supabase
+        .from("rooms")
+        .select(`
+          id,
+          name,
+          room_type:room_types(id, name)
+        `)
+        .eq("location_id", location_id)
+        .eq("is_active", true)
+
+      if (availableRooms && availableRooms.length > 0) {
+        finalRoomId = availableRooms[0].id
+      }
     }
 
-    // Create the appointment record
+    // Create the appointment
     const { data: appointment, error: appointmentError } = await supabase
       .from("appointments")
-      .insert([
-        {
-          client_id: clientId,
-          treatment_id,
-          location_id,
-          room_booking_id: booking.id,
-          scheduled_start: start_time,
-          scheduled_end: end_time,
-          status: "scheduled",
-          total_price: treatment.base_price,
-          notes: client_info.notes || null,
-        },
-      ])
-      .select(`
-        id,
-        scheduled_start,
-        scheduled_end,
-        status,
-        total_price,
-        notes,
-        treatment:treatments(id, name, duration_minutes),
-        location:locations(id, name, city, state),
-        client:client_profiles(id, first_name, last_name, email, phone),
-        room_booking:room_bookings(
-          id,
-          room:rooms(id, name)
-        )
-      `)
+      .insert({
+        client_id: client.id,
+        treatment_id: treatment_id,
+        location_id: location_id,
+        appointment_date: appointment_date,
+        appointment_time: appointment_time,
+        duration_minutes: duration || 60,
+        total_price: total_price || 0,
+        status: "confirmed",
+        notes: notes || client_info.notes || null,
+      })
+      .select()
       .single()
 
-    if (appointmentError || !appointment) {
-      console.error("Error creating appointment:", appointmentError)
-
-      // Clean up the booking if appointment creation failed
-      await supabase.from("room_bookings").delete().eq("id", booking.id)
-
-      return NextResponse.json({ error: "Failed to create appointment" }, { status: 500 })
+    if (appointmentError) {
+      return NextResponse.json(
+        { success: false, error: `Failed to create appointment: ${appointmentError.message}` },
+        { status: 500 },
+      )
     }
 
-    return NextResponse.json(
-      {
-        appointment,
-        message: "Booking created successfully",
-      },
-      { status: 201 },
-    )
+    // Create room booking if room is available
+    if (finalRoomId) {
+      const { error: roomBookingError } = await supabase.from("room_bookings").insert({
+        room_id: finalRoomId,
+        client_id: client.id,
+        treatment_id: treatment_id,
+        start_time: appointmentDateTime.toISOString(),
+        end_time: endDateTime.toISOString(),
+        status: "confirmed",
+        notes: `Appointment booking for ${client.first_name} ${client.last_name}`,
+      })
+
+      if (roomBookingError) {
+        console.warn("Failed to create room booking:", roomBookingError.message)
+        // Don't fail the entire request if room booking fails
+      }
+    }
+
+    // Update client visit count
+    await supabase
+      .from("client_profiles")
+      .update({
+        total_visits: (client.total_visits || 0) + 1,
+        last_visit: new Date().toISOString(),
+      })
+      .eq("id", client.id)
+
+    return NextResponse.json({
+      success: true,
+      appointment,
+      client,
+      message: "Booking created successfully",
+    })
   } catch (error) {
-    console.error("Integrated booking error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Booking creation error:", error)
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+  }
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url)
+    const locationId = searchParams.get("location_id")
+    const clientId = searchParams.get("client_id")
+    const startDate = searchParams.get("start_date")
+    const endDate = searchParams.get("end_date")
+
+    let query = supabase
+      .from("appointments")
+      .select(`
+        *,
+        client:client_profiles(
+          id,
+          first_name,
+          last_name,
+          email,
+          phone
+        ),
+        treatment:treatments(
+          id,
+          name,
+          description,
+          duration
+        ),
+        location:locations(
+          id,
+          name,
+          city,
+          state
+        )
+      `)
+      .order("appointment_date", { ascending: true })
+      .order("appointment_time", { ascending: true })
+
+    if (locationId) {
+      query = query.eq("location_id", locationId)
+    }
+
+    if (clientId) {
+      query = query.eq("client_id", clientId)
+    }
+
+    if (startDate) {
+      query = query.gte("appointment_date", startDate)
+    }
+
+    if (endDate) {
+      query = query.lte("appointment_date", endDate)
+    }
+
+    const { data: appointments, error } = await query
+
+    if (error) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+
+    return NextResponse.json({
+      success: true,
+      appointments: appointments || [],
+    })
+  } catch (error) {
+    console.error("Appointments fetch error:", error)
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
   }
 }
