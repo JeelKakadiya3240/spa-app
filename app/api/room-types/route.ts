@@ -1,9 +1,9 @@
+import { createClient } from "@supabase/supabase-js"
 import { type NextRequest, NextResponse } from "next/server"
-import { createServiceRoleClient } from "@/lib/supabase"
 
-const supabase = createServiceRoleClient()
+const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const { data: roomTypes, error } = await supabase.from("room_types").select("*").eq("is_active", true).order("name")
 
@@ -12,9 +12,9 @@ export async function GET() {
       return NextResponse.json({ error: "Failed to fetch room types" }, { status: 500 })
     }
 
-    return NextResponse.json({ roomTypes })
+    return NextResponse.json({ room_types: roomTypes || [] })
   } catch (error) {
-    console.error("Error in GET /api/room-types:", error)
+    console.error("Room types API error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
@@ -22,7 +22,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { name, description, color, default_capacity } = body
+    const { name, description, color, icon, max_capacity } = body
 
     if (!name) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 })
@@ -32,10 +32,11 @@ export async function POST(request: NextRequest) {
       .from("room_types")
       .insert([
         {
-          name: name.trim(),
-          description: description?.trim() || null,
-          color: color || "#6366f1",
-          default_capacity: default_capacity || 1,
+          name,
+          description,
+          color: color || "#3B82F6",
+          icon: icon || "room",
+          max_capacity: max_capacity || 1,
           is_active: true,
         },
       ])
@@ -44,15 +45,12 @@ export async function POST(request: NextRequest) {
 
     if (error) {
       console.error("Error creating room type:", error)
-      if (error.code === "23505") {
-        return NextResponse.json({ error: "Room type name already exists" }, { status: 409 })
-      }
       return NextResponse.json({ error: "Failed to create room type" }, { status: 500 })
     }
 
-    return NextResponse.json({ roomType }, { status: 201 })
+    return NextResponse.json({ room_type: roomType }, { status: 201 })
   } catch (error) {
-    console.error("Error in POST /api/room-types:", error)
+    console.error("Room type creation error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }

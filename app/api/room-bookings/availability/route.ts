@@ -1,64 +1,128 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+import { supabase } from "@/lib/supabase"
+import { parse, addMinutes } from "date-fns"
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const roomId = searchParams.get("room_id")
-    const startTime = searchParams.get("start_time")
-    const endTime = searchParams.get("end_time")
-    const excludeBookingId = searchParams.get("exclude_booking_id")
+    const locationId = searchParams.get("locationId")
+    const treatmentId = searchParams.get("treatmentId")
+    const date = searchParams.get("date")
 
-    if (!roomId || !startTime || !endTime) {
-      return NextResponse.json(
-        {
-          error: "Room ID, start time, and end time are required",
-        },
-        { status: 400 },
-      )
+    if (!locationId || !treatmentId || !date) {
+      return NextResponse.json({ error: "Location ID, treatment ID, and date are required" }, { status: 400 })
     }
 
-    // Check room availability using the database function
-    const { data: isAvailable, error } = await supabase.rpc("check_room_availability", {
-      p_room_id: roomId,
-      p_start_time: startTime,
-      p_end_time: endTime,
-      p_exclude_booking_id: excludeBookingId || null,
-    })
+    // Get treatment details
+    const { data: treatment, error: treatmentError } = await supabase
+      .from("treatments")
+      .select("duration_minutes")
+      .eq("id", treatmentId)
+      .single()
 
-    if (error) {
-      console.error("Error checking room availability:", error)
-      return NextResponse.json({ error: "Failed to check availability" }, { status: 500 })
+    if (treatmentError || !treatment) {
+      return NextResponse.json({ error: "Treatment not found" }, { status: 404 })
     }
 
-    // Get conflicting bookings for more details
-    const { data: conflicts } = await supabase
-      .from("room_bookings")
+    // Get compatible rooms for this treatment at this location
+    const { data: compatibleRooms, error: roomsError } = await supabase
+      .from("rooms")
       .select(`
         id,
-        title,
-        start_time,
-        end_time,
-        status,
-        client_profiles:client_id (
-          first_name,
-          last_name
+        name,
+        capacity,
+        room_types (
+          id,
+          name,
+          color,
+          icon
         )
       `)
-      .eq("room_id", roomId)
-      .neq("status", "cancelled")
-      .or(
-        `and(start_time.lte.${startTime},end_time.gt.${startTime}),and(start_time.lt.${endTime},end_time.gte.${endTime}),and(start_time.gte.${startTime},end_time.lte.${endTime})`,
+      .eq("location_id", locationId)
+      .eq("is_active", true)
+      .in(
+        "room_type_id",
+        supabase.from("treatment_room_requirements").select("room_type_id").eq("treatment_id", treatmentId),
       )
 
+    if (roomsError) {
+      console.error("Error fetching compatible rooms:", roomsError)
+      return NextResponse.json({ error: "Failed to fetch compatible rooms" }, { status: 500 })
+    }
+
+    if (!compatibleRooms || compatibleRooms.length === 0) {
+      return NextResponse.json({
+        success: true,
+        timeSlots: [],
+      })
+    }
+
+    // Get existing bookings for this date
+    const { data: existingBookings, error: bookingsError } = await supabase
+      .from("room_bookings")
+      .select("room_id, start_time, end_time")
+      .eq("status", "confirmed")
+      .gte("start_time", `${date}T00:00:00`)
+      .lt("start_time", `${date}T23:59:59`)
+      .in(
+        "room_id",
+        compatibleRooms.map((r) => r.id),
+      )
+
+    if (bookingsError) {
+      console.error("Error fetching existing bookings:", bookingsError)
+      return NextResponse.json({ error: "Failed to fetch existing bookings" }, { status: 500 })
+    }
+
+    // Generate time slots (9 AM to 6 PM, every 30 minutes)
+    const timeSlots = []
+    const startHour = 9
+    const endHour = 18
+    const slotInterval = 30 // minutes
+
+    for (let hour = startHour; hour < endHour; hour++) {
+      for (let minute = 0; minute < 60; minute += slotInterval) {
+        const timeString = `${hour.toString().padStart(2, "0")}:${minute.toString().padStart(2, "0")}`
+        const startTime = parse(`${date} ${timeString}`, "yyyy-MM-dd HH:mm", new Date())
+        const endTime = addMinutes(startTime, treatment.duration_minutes)
+
+        // Check if this time slot conflicts with existing bookings for each room
+        for (const room of compatibleRooms) {
+          const hasConflict = existingBookings?.some((booking) => {
+            if (booking.room_id !== room.id) return false
+
+            const bookingStart = new Date(booking.start_time)
+            const bookingEnd = new Date(booking.end_time)
+
+            return (
+              (startTime >= bookingStart && startTime < bookingEnd) ||
+              (endTime > bookingStart && endTime <= bookingEnd) ||
+              (startTime <= bookingStart && endTime >= bookingEnd)
+            )
+          })
+
+          if (!hasConflict) {
+            timeSlots.push({
+              time: timeString,
+              available: true,
+              room: {
+                id: room.id,
+                name: room.name,
+                room_type: room.room_types,
+              },
+            })
+            break // Only need one available room per time slot
+          }
+        }
+      }
+    }
+
     return NextResponse.json({
-      available: isAvailable,
-      conflicts: conflicts || [],
+      success: true,
+      timeSlots: timeSlots.slice(0, 20), // Limit to first 20 available slots
     })
   } catch (error) {
-    console.error("Availability check error:", error)
+    console.error("Error in room availability API:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }

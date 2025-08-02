@@ -1,57 +1,62 @@
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
+
 export default function IntegratedBookingLoading() {
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white shadow-sm border-b">
-        <div className="max-w-4xl mx-auto px-6 py-4">
-          <div className="h-8 bg-gray-200 rounded w-64 animate-pulse"></div>
-          <div className="h-4 bg-gray-200 rounded w-96 mt-2 animate-pulse"></div>
-        </div>
+    <div className="container mx-auto px-4 py-8">
+      <div className="mb-8">
+        <Skeleton className="h-8 w-64 mb-2" />
+        <Skeleton className="h-4 w-96" />
       </div>
 
-      <div className="max-w-4xl mx-auto p-6 py-8">
-        {/* Progress Steps Skeleton */}
-        <div className="flex items-center justify-between mb-8">
-          {[1, 2, 3, 4].map((step) => (
-            <div key={step} className="flex items-center">
-              <div className="w-8 h-8 rounded-full bg-gray-200 animate-pulse"></div>
-              <div className="ml-2 h-4 bg-gray-200 rounded w-24 animate-pulse"></div>
-              {step < 4 && <div className="w-16 h-px bg-gray-200 mx-4"></div>}
-            </div>
-          ))}
-        </div>
+      <Card className="mb-8">
+        <CardHeader>
+          <CardTitle>Select Location</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Skeleton className="h-10 w-full mb-4" />
+          <div className="p-4 bg-muted rounded-lg">
+            <Skeleton className="h-5 w-48 mb-1" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+        </CardContent>
+      </Card>
 
-        {/* Content Skeleton */}
-        <div className="space-y-6">
-          <div className="bg-white rounded-lg border p-6">
-            <div className="h-6 bg-gray-200 rounded w-48 mb-4 animate-pulse"></div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="border rounded-lg p-4">
-                  <div className="h-5 bg-gray-200 rounded w-32 mb-2 animate-pulse"></div>
-                  <div className="h-4 bg-gray-200 rounded w-full mb-1 animate-pulse"></div>
-                  <div className="h-4 bg-gray-200 rounded w-24 animate-pulse"></div>
+      <div className="grid gap-8 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <Card>
+            <CardHeader>
+              <CardTitle>Select Treatment</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="border rounded-lg p-4 animate-pulse">
+                  <div className="flex justify-between items-start mb-2">
+                    <Skeleton className="h-5 w-48" />
+                    <Skeleton className="h-5 w-16" />
+                  </div>
+                  <Skeleton className="h-4 w-full mb-2" />
+                  <Skeleton className="h-4 w-3/4" />
                 </div>
               ))}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg border p-6">
-            <div className="h-6 bg-gray-200 rounded w-40 mb-4 animate-pulse"></div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {[1, 2].map((i) => (
-                <div key={i} className="border rounded-lg p-4">
-                  <div className="h-5 bg-gray-200 rounded w-40 mb-2 animate-pulse"></div>
-                  <div className="h-4 bg-gray-200 rounded w-full mb-2 animate-pulse"></div>
-                  <div className="h-4 bg-gray-200 rounded w-3/4 animate-pulse"></div>
-                </div>
-              ))}
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         </div>
 
-        {/* Button Skeleton */}
-        <div className="flex justify-end mt-6">
-          <div className="h-10 bg-gray-200 rounded w-32 animate-pulse"></div>
+        <div>
+          <Card className="sticky top-4">
+            <CardHeader>
+              <CardTitle>Booking Summary</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-4 w-1/2" />
+              <hr />
+              <Skeleton className="h-6 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>
