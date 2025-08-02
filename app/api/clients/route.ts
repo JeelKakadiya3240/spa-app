@@ -7,26 +7,41 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const search = searchParams.get("search")
-    const active = searchParams.get("active")
+    const limit = Number.parseInt(searchParams.get("limit") || "50")
 
-    let query = supabase.from("client_profiles").select("*").order("last_name")
+    let query = supabase
+      .from("client_profiles")
+      .select(`
+        id,
+        full_name,
+        email,
+        phone,
+        date_of_birth,
+        emergency_contact_name,
+        emergency_contact_phone,
+        is_active,
+        created_at,
+        updated_at
+      `)
+      .eq("is_active", true)
+      .order("full_name")
+      .limit(limit)
 
     if (search) {
-      query = query.or(`first_name.ilike.%${search}%,last_name.ilike.%${search}%,email.ilike.%${search}%`)
+      query = query.or(`full_name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%`)
     }
 
-    if (active !== null) {
-      query = query.eq("is_active", active === "true")
-    }
-
-    const { data, error } = await query
+    const { data: clients, error } = await query
 
     if (error) {
       console.error("Error fetching clients:", error)
       return NextResponse.json({ error: "Failed to fetch clients" }, { status: 500 })
     }
 
-    return NextResponse.json(data)
+    return NextResponse.json({
+      success: true,
+      clients: clients || [],
+    })
   } catch (error) {
     console.error("Clients API error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -36,24 +51,32 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { first_name, last_name, email, phone, date_of_birth, is_active = true } = body
+    const { full_name, email, phone, date_of_birth, emergency_contact_name, emergency_contact_phone } = body
 
-    if (!first_name || !last_name || !email) {
-      return NextResponse.json({ error: "First name, last name, and email are required" }, { status: 400 })
+    if (!full_name || !email || !phone) {
+      return NextResponse.json({ error: "Missing required fields: full_name, email, phone" }, { status: 400 })
     }
 
-    const { data, error } = await supabase
+    // Check if client already exists
+    const { data: existingClient } = await supabase.from("client_profiles").select("id").eq("email", email).single()
+
+    if (existingClient) {
+      return NextResponse.json({ error: "Client with this email already exists" }, { status: 409 })
+    }
+
+    const { data: client, error } = await supabase
       .from("client_profiles")
-      .insert([
-        {
-          first_name,
-          last_name,
-          email,
-          phone,
-          date_of_birth,
-          is_active,
-        },
-      ])
+      .insert({
+        full_name,
+        email,
+        phone,
+        date_of_birth: date_of_birth || null,
+        emergency_contact_name: emergency_contact_name || null,
+        emergency_contact_phone: emergency_contact_phone || null,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
       .select()
       .single()
 
@@ -62,7 +85,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to create client" }, { status: 500 })
     }
 
-    return NextResponse.json(data, { status: 201 })
+    return NextResponse.json({
+      success: true,
+      client,
+    })
   } catch (error) {
     console.error("Client creation error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

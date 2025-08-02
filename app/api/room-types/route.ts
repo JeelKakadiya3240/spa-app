@@ -1,10 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+import { createClient } from "@/lib/supabase"
 
 export async function GET(request: NextRequest) {
   try {
+    const supabase = createClient()
+
     const { data: roomTypes, error } = await supabase.from("room_types").select("*").order("name")
 
     if (error) {
@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Failed to fetch room types" }, { status: 500 })
     }
 
-    return NextResponse.json(roomTypes)
+    return NextResponse.json(roomTypes || [])
   } catch (error) {
     console.error("Unexpected error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -22,21 +22,19 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { name, description, color, capacity_min, capacity_max } = body
-
-    if (!name) {
-      return NextResponse.json({ error: "Name is required" }, { status: 400 })
-    }
+    const supabase = createClient()
 
     const { data: roomType, error } = await supabase
       .from("room_types")
       .insert([
         {
-          name,
-          description,
-          color,
-          capacity_min: capacity_min || 1,
-          capacity_max: capacity_max || 10,
+          name: body.name,
+          description: body.description,
+          color: body.color || "#3B82F6",
+          icon: body.icon || "square",
+          is_active: body.is_active ?? true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         },
       ])
       .select()
@@ -47,7 +45,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to create room type" }, { status: 500 })
     }
 
-    return NextResponse.json(roomType, { status: 201 })
+    return NextResponse.json(roomType)
   } catch (error) {
     console.error("Unexpected error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

@@ -1,32 +1,86 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getAllActiveLocations, getLocationBySlug } from "@/lib/locations"
+import { createClient } from "@supabase/supabase-js"
+
+const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url)
-    const slug = searchParams.get("slug")
+    const { data: locations, error } = await supabase
+      .from("locations")
+      .select(`
+        id,
+        name,
+        slug,
+        address,
+        city,
+        state,
+        zip_code,
+        phone,
+        email,
+        website,
+        description,
+        is_active,
+        created_at,
+        updated_at
+      `)
+      .eq("is_active", true)
+      .order("name")
 
-    if (slug) {
-      // Get location by slug
-      const result = await getLocationBySlug(slug)
-
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 404 })
-      }
-
-      return NextResponse.json([result.location])
-    } else {
-      // Get all active locations
-      const result = await getAllActiveLocations()
-
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 500 })
-      }
-
-      return NextResponse.json(result.locations)
+    if (error) {
+      console.error("Error fetching locations:", error)
+      return NextResponse.json({ error: "Failed to fetch locations" }, { status: 500 })
     }
+
+    return NextResponse.json({
+      success: true,
+      locations: locations || [],
+    })
   } catch (error) {
-    console.error("Error in locations API:", error)
+    console.error("Locations API error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json()
+    const { name, slug, address, city, state, zip_code, phone, email, website, description } = body
+
+    if (!name || !address || !city || !state) {
+      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    }
+
+    const { data: location, error } = await supabase
+      .from("locations")
+      .insert({
+        name,
+        slug: slug || name.toLowerCase().replace(/\s+/g, "-"),
+        address,
+        city,
+        state,
+        zip_code,
+        phone,
+        email,
+        website,
+        description,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .select()
+      .single()
+
+    if (error) {
+      console.error("Error creating location:", error)
+      return NextResponse.json({ error: "Failed to create location" }, { status: 500 })
+    }
+
+    return NextResponse.json({
+      success: true,
+      location,
+    })
+  } catch (error) {
+    console.error("Location creation error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }

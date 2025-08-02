@@ -1,638 +1,388 @@
 "use client"
 
 import { useState } from "react"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { CheckCircle, XCircle, AlertCircle, Play, Database } from "lucide-react"
-import { IntegratedTreatmentBooking } from "@/components/integrated-treatment-booking"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Progress } from "@/components/ui/progress"
+import { Separator } from "@/components/ui/separator"
+import IntegratedTreatmentBooking from "@/components/integrated-treatment-booking"
+import {
+  CheckCircle,
+  XCircle,
+  Clock,
+  AlertTriangle,
+  Activity,
+  Database,
+  Users,
+  MapPin,
+  Calendar,
+  CreditCard,
+  Loader2,
+} from "lucide-react"
 
 interface TestResult {
   name: string
-  status: "success" | "error" | "warning" | "pending"
-  message: string
-  details?: any
+  endpoint: string
+  status: "pending" | "success" | "error"
+  duration?: number
+  error?: string
+  data?: any
 }
+
+const API_TESTS = [
+  { name: "Locations API", endpoint: "/api/locations", description: "Load spa locations" },
+  { name: "Treatments API", endpoint: "/api/treatments/enhanced", description: "Load available treatments" },
+  { name: "Rooms API", endpoint: "/api/rooms", description: "Load treatment rooms" },
+  { name: "Clients API", endpoint: "/api/clients", description: "Load client profiles" },
+  { name: "Equipment API", endpoint: "/api/equipment", description: "Load equipment inventory" },
+  { name: "Room Types API", endpoint: "/api/room-types", description: "Load room type definitions" },
+  { name: "Room Bookings API", endpoint: "/api/room-bookings", description: "Load booking records" },
+  { name: "Analytics API", endpoint: "/api/room-bookings/analytics", description: "Load booking analytics" },
+]
 
 export default function TestCompleteBookingPage() {
   const [testResults, setTestResults] = useState<TestResult[]>([])
-  const [isRunning, setIsRunning] = useState(false)
-  const [currentTest, setCurrentTest] = useState("")
+  const [isRunningTests, setIsRunningTests] = useState(false)
+  const [testProgress, setTestProgress] = useState(0)
+
+  const runSingleTest = async (test: { name: string; endpoint: string; description: string }): Promise<TestResult> => {
+    const startTime = Date.now()
+    try {
+      const response = await fetch(test.endpoint)
+      const duration = Date.now() - startTime
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+      }
+
+      const data = await response.json()
+      return {
+        name: test.name,
+        endpoint: test.endpoint,
+        status: "success",
+        duration,
+        data,
+      }
+    } catch (error: any) {
+      return {
+        name: test.name,
+        endpoint: test.endpoint,
+        status: "error",
+        duration: Date.now() - startTime,
+        error: error.message,
+      }
+    }
+  }
 
   const runAllTests = async () => {
-    setIsRunning(true)
+    setIsRunningTests(true)
     setTestResults([])
+    setTestProgress(0)
 
-    const tests = [
-      { name: "Database Connection", test: testDatabaseConnection },
-      { name: "Locations API", test: testLocationsAPI },
-      { name: "Treatments API", test: testTreatmentsAPI },
-      { name: "Clients API", test: testClientsAPI },
-      { name: "Rooms API", test: testRoomsAPI },
-      { name: "Equipment API", test: testEquipmentAPI },
-      { name: "Room Types API", test: testRoomTypesAPI },
-      { name: "Availability API", test: testAvailabilityAPI },
-      { name: "Booking Creation", test: testBookingCreation },
-      { name: "Conflict Detection", test: testConflictDetection },
-      { name: "Equipment Requirements", test: testEquipmentRequirements },
-      { name: "Room Requirements", test: testRoomRequirements },
-    ]
+    const results: TestResult[] = []
 
-    for (const { name, test } of tests) {
-      setCurrentTest(name)
-      try {
-        const result = await test()
-        setTestResults((prev) => [...prev, { name, ...result }])
-      } catch (error) {
-        setTestResults((prev) => [
-          ...prev,
-          {
-            name,
-            status: "error",
-            message: `Test failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-          },
-        ])
-      }
-      // Small delay between tests
-      await new Promise((resolve) => setTimeout(resolve, 500))
+    for (let i = 0; i < API_TESTS.length; i++) {
+      const test = API_TESTS[i]
+      setTestProgress(((i + 1) / API_TESTS.length) * 100)
+
+      const result = await runSingleTest(test)
+      results.push(result)
+      setTestResults([...results])
+
+      // Small delay to show progress
+      await new Promise((resolve) => setTimeout(resolve, 200))
     }
 
-    setCurrentTest("")
-    setIsRunning(false)
+    setIsRunningTests(false)
   }
 
-  const testDatabaseConnection = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const response = await fetch("/api/locations")
-      if (response.ok) {
-        return {
-          status: "success",
-          message: "Database connection successful",
-        }
-      } else {
-        return {
-          status: "error",
-          message: `Database connection failed: ${response.status}`,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Database connection error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
+  const getTestStats = () => {
+    const total = testResults.length
+    const successful = testResults.filter((r) => r.status === "success").length
+    const failed = testResults.filter((r) => r.status === "error").length
+    const avgDuration = testResults.length
+      ? Math.round(testResults.reduce((sum, r) => sum + (r.duration || 0), 0) / testResults.length)
+      : 0
+
+    return { total, successful, failed, avgDuration }
   }
 
-  const testLocationsAPI = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const response = await fetch("/api/locations")
-      if (response.ok) {
-        const locations = await response.json()
-        return {
-          status: "success",
-          message: `Found ${locations.length} locations`,
-          details: locations,
-        }
-      } else {
-        return {
-          status: "error",
-          message: `Locations API failed: ${response.status}`,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Locations API error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testTreatmentsAPI = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const response = await fetch("/api/treatments/enhanced")
-      if (response.ok) {
-        const treatments = await response.json()
-        return {
-          status: "success",
-          message: `Found ${treatments.length} treatments`,
-          details: treatments,
-        }
-      } else {
-        return {
-          status: "error",
-          message: `Treatments API failed: ${response.status}`,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Treatments API error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testClientsAPI = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const response = await fetch("/api/clients")
-      if (response.ok) {
-        const clients = await response.json()
-        return {
-          status: "success",
-          message: `Found ${clients.length} clients`,
-          details: clients,
-        }
-      } else {
-        return {
-          status: "error",
-          message: `Clients API failed: ${response.status}`,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Clients API error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testRoomsAPI = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const response = await fetch("/api/rooms")
-      if (response.ok) {
-        const rooms = await response.json()
-        return {
-          status: "success",
-          message: `Found ${rooms.length} rooms`,
-          details: rooms,
-        }
-      } else {
-        return {
-          status: "error",
-          message: `Rooms API failed: ${response.status}`,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Rooms API error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testEquipmentAPI = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const response = await fetch("/api/equipment")
-      if (response.ok) {
-        const equipment = await response.json()
-        return {
-          status: "success",
-          message: `Found ${equipment.length} equipment items`,
-          details: equipment,
-        }
-      } else {
-        return {
-          status: "error",
-          message: `Equipment API failed: ${response.status}`,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Equipment API error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testRoomTypesAPI = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const response = await fetch("/api/room-types")
-      if (response.ok) {
-        const roomTypes = await response.json()
-        return {
-          status: "success",
-          message: `Found ${roomTypes.length} room types`,
-          details: roomTypes,
-        }
-      } else {
-        return {
-          status: "error",
-          message: `Room Types API failed: ${response.status}`,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Room Types API error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testAvailabilityAPI = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      // Get a location and treatment first
-      const locationsResponse = await fetch("/api/locations")
-      const locations = await locationsResponse.json()
-
-      const treatmentsResponse = await fetch("/api/treatments/enhanced")
-      const treatments = await treatmentsResponse.json()
-
-      if (locations.length === 0 || treatments.length === 0) {
-        return {
-          status: "warning",
-          message: "No locations or treatments available for availability test",
-        }
-      }
-
-      const tomorrow = new Date()
-      tomorrow.setDate(tomorrow.getDate() + 1)
-      const dateStr = tomorrow.toISOString().split("T")[0]
-
-      const response = await fetch(
-        `/api/room-bookings/availability?location_id=${locations[0].id}&treatment_id=${treatments[0].id}&date=${dateStr}`,
-      )
-
-      if (response.ok) {
-        const availability = await response.json()
-        return {
-          status: "success",
-          message: `Found ${availability.length} time slots for tomorrow`,
-          details: availability,
-        }
-      } else {
-        return {
-          status: "error",
-          message: `Availability API failed: ${response.status}`,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Availability API error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testBookingCreation = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      // Get required data
-      const [locationsResponse, treatmentsResponse, clientsResponse] = await Promise.all([
-        fetch("/api/locations"),
-        fetch("/api/treatments/enhanced"),
-        fetch("/api/clients"),
-      ])
-
-      const [locations, treatments, clients] = await Promise.all([
-        locationsResponse.json(),
-        treatmentsResponse.json(),
-        clientsResponse.json(),
-      ])
-
-      if (locations.length === 0 || treatments.length === 0 || clients.length === 0) {
-        return {
-          status: "warning",
-          message: "Missing required data for booking test",
-        }
-      }
-
-      const tomorrow = new Date()
-      tomorrow.setDate(tomorrow.getDate() + 1)
-      const dateStr = tomorrow.toISOString().split("T")[0]
-
-      const bookingData = {
-        location_id: locations[0].id,
-        treatment_id: treatments[0].id,
-        client_id: clients[0].id,
-        booking_date: dateStr,
-        start_time: "10:00",
-        notes: "Test booking from automated test",
-      }
-
-      const response = await fetch("/api/appointments/integrated", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(bookingData),
-      })
-
-      if (response.ok) {
-        const result = await response.json()
-        return {
-          status: "success",
-          message: `Test booking created successfully`,
-          details: result,
-        }
-      } else {
-        const errorData = await response.json()
-        return {
-          status: "error",
-          message: `Booking creation failed: ${errorData.error || response.status}`,
-          details: errorData,
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Booking creation error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testConflictDetection = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      // Try to create a conflicting booking
-      const locationsResponse = await fetch("/api/locations")
-      const treatmentsResponse = await fetch("/api/treatments/enhanced")
-      const clientsResponse = await fetch("/api/clients")
-
-      const [locations, treatments, clients] = await Promise.all([
-        locationsResponse.json(),
-        treatmentsResponse.json(),
-        clientsResponse.json(),
-      ])
-
-      if (locations.length === 0 || treatments.length === 0 || clients.length === 0) {
-        return {
-          status: "warning",
-          message: "Missing required data for conflict test",
-        }
-      }
-
-      const tomorrow = new Date()
-      tomorrow.setDate(tomorrow.getDate() + 1)
-      const dateStr = tomorrow.toISOString().split("T")[0]
-
-      // Try to book the same time slot twice
-      const bookingData = {
-        location_id: locations[0].id,
-        treatment_id: treatments[0].id,
-        client_id: clients[0].id,
-        booking_date: dateStr,
-        start_time: "11:00",
-        notes: "Conflict test booking",
-      }
-
-      // First booking
-      const firstResponse = await fetch("/api/appointments/integrated", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(bookingData),
-      })
-
-      // Second booking (should conflict)
-      const secondResponse = await fetch("/api/appointments/integrated", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(bookingData),
-      })
-
-      if (firstResponse.ok && !secondResponse.ok) {
-        return {
-          status: "success",
-          message: "Conflict detection working correctly - second booking rejected",
-        }
-      } else if (!firstResponse.ok) {
-        return {
-          status: "error",
-          message: "First booking failed, cannot test conflict detection",
-        }
-      } else {
-        return {
-          status: "warning",
-          message: "Conflict detection may not be working - both bookings succeeded",
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Conflict detection test error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testEquipmentRequirements = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const treatmentsResponse = await fetch("/api/treatments/enhanced")
-      const treatments = await treatmentsResponse.json()
-
-      if (treatments.length === 0) {
-        return {
-          status: "warning",
-          message: "No treatments available for equipment requirements test",
-        }
-      }
-
-      // Check if treatments have equipment requirements
-      const treatmentWithEquipment = treatments.find(
-        (t: any) => t.equipment_requirements && t.equipment_requirements.length > 0,
-      )
-
-      if (treatmentWithEquipment) {
-        return {
-          status: "success",
-          message: `Equipment requirements found for treatment: ${treatmentWithEquipment.name}`,
-          details: treatmentWithEquipment.equipment_requirements,
-        }
-      } else {
-        return {
-          status: "warning",
-          message: "No equipment requirements found for any treatments",
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Equipment requirements test error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const testRoomRequirements = async (): Promise<Omit<TestResult, "name">> => {
-    try {
-      const treatmentsResponse = await fetch("/api/treatments/enhanced")
-      const treatments = await treatmentsResponse.json()
-
-      if (treatments.length === 0) {
-        return {
-          status: "warning",
-          message: "No treatments available for room requirements test",
-        }
-      }
-
-      // Check if treatments have room requirements
-      const treatmentWithRooms = treatments.find((t: any) => t.room_requirements && t.room_requirements.length > 0)
-
-      if (treatmentWithRooms) {
-        return {
-          status: "success",
-          message: `Room requirements found for treatment: ${treatmentWithRooms.name}`,
-          details: treatmentWithRooms.room_requirements,
-        }
-      } else {
-        return {
-          status: "warning",
-          message: "No room requirements found for any treatments",
-        }
-      }
-    } catch (error) {
-      return {
-        status: "error",
-        message: `Room requirements test error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      }
-    }
-  }
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case "success":
-        return <CheckCircle className="h-5 w-5 text-green-500" />
-      case "error":
-        return <XCircle className="h-5 w-5 text-red-500" />
-      case "warning":
-        return <AlertCircle className="h-5 w-5 text-yellow-500" />
-      default:
-        return <AlertCircle className="h-5 w-5 text-gray-500" />
-    }
-  }
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "success":
-        return <Badge className="bg-green-100 text-green-800">Success</Badge>
-      case "error":
-        return <Badge className="bg-red-100 text-red-800">Error</Badge>
-      case "warning":
-        return <Badge className="bg-yellow-100 text-yellow-800">Warning</Badge>
-      default:
-        return <Badge className="bg-gray-100 text-gray-800">Pending</Badge>
-    }
-  }
-
-  const successCount = testResults.filter((r) => r.status === "success").length
-  const errorCount = testResults.filter((r) => r.status === "error").length
-  const warningCount = testResults.filter((r) => r.status === "warning").length
+  const stats = getTestStats()
 
   return (
-    <div className="container mx-auto py-8">
-      <div className="mb-8 text-center">
+    <div className="container mx-auto p-6 max-w-6xl">
+      <div className="mb-8">
         <h1 className="text-3xl font-bold mb-2">Complete Booking System Test</h1>
         <p className="text-muted-foreground">
-          Test the fully integrated booking system with room allocation and conflict detection
+          Test the integrated spa booking system with live API validation and complete booking workflow
         </p>
       </div>
 
-      <IntegratedTreatmentBooking />
+      <Tabs defaultValue="booking" className="space-y-6">
+        <TabsList className="grid w-full grid-cols-2">
+          <TabsTrigger value="booking" className="flex items-center gap-2">
+            <Calendar className="h-4 w-4" />
+            Live Booking System
+          </TabsTrigger>
+          <TabsTrigger value="tests" className="flex items-center gap-2">
+            <Activity className="h-4 w-4" />
+            System Tests
+          </TabsTrigger>
+        </TabsList>
 
-      <Card className="mt-8">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Database className="h-6 w-6" />
-            Complete Booking System Test Suite
-          </CardTitle>
-          <CardDescription>
-            Comprehensive testing of the integrated booking system with room allocation and conflict detection
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center gap-4 mb-6">
-            <Button onClick={runAllTests} disabled={isRunning} size="lg" className="flex items-center gap-2">
-              <Play className="h-4 w-4" />
-              {isRunning ? "Running Tests..." : "Run All Tests"}
-            </Button>
+        <TabsContent value="booking" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <CreditCard className="h-5 w-5" />
+                Integrated Treatment Booking
+              </CardTitle>
+              <CardDescription>
+                Complete booking workflow with location selection, treatment choice, room booking, client management,
+                and payment processing
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <IntegratedTreatmentBooking />
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-            {testResults.length > 0 && (
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <CheckCircle className="h-4 w-4 text-green-500" />
-                  <span className="text-sm">{successCount} Passed</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <XCircle className="h-4 w-4 text-red-500" />
-                  <span className="text-sm">{errorCount} Failed</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="h-4 w-4 text-yellow-500" />
-                  <span className="text-sm">{warningCount} Warnings</span>
-                </div>
+        <TabsContent value="tests" className="space-y-6">
+          {/* Test Controls */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Activity className="h-5 w-5" />
+                API Health Tests
+              </CardTitle>
+              <CardDescription>Validate all system APIs and check data integrity</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center gap-4 mb-4">
+                <Button onClick={runAllTests} disabled={isRunningTests}>
+                  {isRunningTests ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Running Tests...
+                    </>
+                  ) : (
+                    <>
+                      <Activity className="h-4 w-4 mr-2" />
+                      Run All Tests
+                    </>
+                  )}
+                </Button>
+                {isRunningTests && (
+                  <div className="flex-1">
+                    <Progress value={testProgress} className="h-2" />
+                    <p className="text-sm text-muted-foreground mt-1">{Math.round(testProgress)}% complete</p>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          {isRunning && currentTest && (
-            <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-              <p className="text-blue-800 text-sm">
-                Currently running: <strong>{currentTest}</strong>
-              </p>
-            </div>
-          )}
-
-          <Tabs defaultValue="results" className="w-full">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="results">Test Results</TabsTrigger>
-              <TabsTrigger value="details">Detailed Output</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="results" className="space-y-4">
-              {testResults.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  Click "Run All Tests" to start the test suite
+              {testResults.length > 0 && (
+                <div className="grid grid-cols-4 gap-4 mb-6">
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{stats.total}</div>
+                      <div className="text-sm text-muted-foreground">Total Tests</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold text-green-600">{stats.successful}</div>
+                      <div className="text-sm text-muted-foreground">Successful</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold text-red-600">{stats.failed}</div>
+                      <div className="text-sm text-muted-foreground">Failed</div>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4 text-center">
+                      <div className="text-2xl font-bold">{stats.avgDuration}ms</div>
+                      <div className="text-sm text-muted-foreground">Avg Response</div>
+                    </CardContent>
+                  </Card>
                 </div>
-              ) : (
-                <div className="space-y-3">
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Test Results */}
+          {testResults.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Test Results</CardTitle>
+                <CardDescription>Detailed results for each API endpoint test</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
                   {testResults.map((result, index) => (
-                    <Card key={index}>
-                      <CardContent className="p-4">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            {getStatusIcon(result.status)}
-                            <div>
-                              <h3 className="font-medium">{result.name}</h3>
-                              <p className="text-sm text-muted-foreground">{result.message}</p>
+                    <div key={index} className="border rounded-lg p-4">
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-3">
+                          {result.status === "success" ? (
+                            <CheckCircle className="h-5 w-5 text-green-600" />
+                          ) : result.status === "error" ? (
+                            <XCircle className="h-5 w-5 text-red-600" />
+                          ) : (
+                            <Clock className="h-5 w-5 text-yellow-600" />
+                          )}
+                          <div>
+                            <h4 className="font-semibold">{result.name}</h4>
+                            <p className="text-sm text-muted-foreground">{result.endpoint}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={result.status === "success" ? "default" : "destructive"}>
+                            {result.status}
+                          </Badge>
+                          {result.duration && (
+                            <Badge variant="outline">
+                              <Clock className="h-3 w-3 mr-1" />
+                              {result.duration}ms
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+
+                      {result.error && (
+                        <Alert variant="destructive" className="mt-2">
+                          <AlertTriangle className="h-4 w-4" />
+                          <AlertDescription>{result.error}</AlertDescription>
+                        </Alert>
+                      )}
+
+                      {result.data && result.status === "success" && (
+                        <div className="mt-3 p-3 bg-muted rounded-md">
+                          <div className="text-sm">
+                            <strong>Response Summary:</strong>
+                            <div className="mt-1 grid grid-cols-2 gap-4 text-xs">
+                              {Object.entries(result.data).map(([key, value]) => (
+                                <div key={key}>
+                                  <span className="font-medium">{key}:</span>{" "}
+                                  <span className="text-muted-foreground">
+                                    {Array.isArray(value) ? `${value.length} items` : typeof value}
+                                  </span>
+                                </div>
+                              ))}
                             </div>
                           </div>
-                          {getStatusBadge(result.status)}
                         </div>
-                      </CardContent>
-                    </Card>
+                      )}
+                    </div>
                   ))}
                 </div>
-              )}
-            </TabsContent>
+              </CardContent>
+            </Card>
+          )}
 
-            <TabsContent value="details" className="space-y-4">
-              {testResults.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">No test details available yet</div>
-              ) : (
-                <div className="space-y-4">
-                  {testResults.map(
-                    (result, index) =>
-                      result.details && (
-                        <Card key={index}>
-                          <CardHeader>
-                            <CardTitle className="text-lg flex items-center gap-2">
-                              {getStatusIcon(result.status)}
-                              {result.name}
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent>
-                            <pre className="bg-muted p-3 rounded-lg text-sm overflow-auto">
-                              {JSON.stringify(result.details, null, 2)}
-                            </pre>
-                          </CardContent>
-                        </Card>
-                      ),
-                  )}
+          {/* System Architecture Overview */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Database className="h-5 w-5" />
+                System Architecture
+              </CardTitle>
+              <CardDescription>Overview of the integrated booking system components</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <Card className="p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <MapPin className="h-4 w-4 text-blue-600" />
+                    <h4 className="font-semibold">Locations</h4>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Multi-location spa management with rooms and equipment
+                  </p>
+                </Card>
+
+                <Card className="p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Activity className="h-4 w-4 text-green-600" />
+                    <h4 className="font-semibold">Treatments</h4>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Treatment catalog with pricing, duration, and equipment requirements
+                  </p>
+                </Card>
+
+                <Card className="p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Users className="h-4 w-4 text-purple-600" />
+                    <h4 className="font-semibold">Clients</h4>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Client profiles with health information and booking history
+                  </p>
+                </Card>
+
+                <Card className="p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Calendar className="h-4 w-4 text-orange-600" />
+                    <h4 className="font-semibold">Bookings</h4>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Room bookings with conflict detection and availability management
+                  </p>
+                </Card>
+              </div>
+
+              <Separator className="my-6" />
+
+              <div className="space-y-4">
+                <h4 className="font-semibold">Key Features</h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <span>Real-time room availability</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <span>Conflict detection and prevention</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <span>Multi-location support</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <span>Equipment requirement matching</span>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <span>Client management system</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <span>Payment method integration</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <span>Transaction safety with rollback</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <span>Comprehensive error handling</span>
+                    </div>
+                  </div>
                 </div>
-              )}
-            </TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

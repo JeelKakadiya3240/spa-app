@@ -7,66 +7,66 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const locationId = searchParams.get("location_id")
-    const active = searchParams.get("active")
-    const roomTypeId = searchParams.get("room_type_id")
+    const treatmentId = searchParams.get("treatment_id")
 
     let query = supabase
       .from("rooms")
       .select(`
         id,
         name,
-        description,
         capacity,
-        is_active,
-        created_at,
-        updated_at,
         location_id,
-        room_type_id,
-        location:locations (
+        is_active,
+        room_type:room_types(
           id,
           name,
-          slug
+          color
         ),
-        room_type:room_types (
-          id,
-          name,
-          color,
-          icon
-        ),
-        room_equipment (
-          id,
-          quantity,
-          is_built_in,
-          equipment:equipment (
+        equipment:room_equipment(
+          equipment:equipment(
             id,
             name,
-            description,
-            is_portable
+            type
           )
         )
       `)
-      .order("name")
+      .eq("is_active", true)
 
     if (locationId) {
       query = query.eq("location_id", locationId)
     }
 
-    if (roomTypeId) {
-      query = query.eq("room_type_id", roomTypeId)
-    }
-
-    if (active !== null) {
-      query = query.eq("is_active", active === "true")
-    }
-
-    const { data: rooms, error } = await query
+    const { data: rooms, error } = await query.order("name")
 
     if (error) {
       console.error("Error fetching rooms:", error)
       return NextResponse.json({ error: "Failed to fetch rooms" }, { status: 500 })
     }
 
-    return NextResponse.json({ rooms: rooms || [] })
+    // If treatment_id is provided, filter rooms that have required equipment
+    let filteredRooms = rooms || []
+
+    if (treatmentId && rooms) {
+      // Get treatment equipment requirements
+      const { data: requirements } = await supabase
+        .from("treatment_equipment_requirements")
+        .select("equipment_id")
+        .eq("treatment_id", treatmentId)
+
+      if (requirements && requirements.length > 0) {
+        const requiredEquipmentIds = requirements.map((r) => r.equipment_id)
+
+        filteredRooms = rooms.filter((room) => {
+          const roomEquipmentIds = room.equipment?.map((e: any) => e.equipment.id) || []
+          return requiredEquipmentIds.every((reqId) => roomEquipmentIds.includes(reqId))
+        })
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      rooms: filteredRooms,
+    })
   } catch (error) {
     console.error("Rooms API error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -76,62 +76,36 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { location_id, room_type_id, name, description, capacity = 1, is_active = true } = body
+    const { name, location_id, room_type_id, capacity, description } = body
 
-    if (!location_id || !room_type_id || !name) {
-      return NextResponse.json(
-        {
-          error: "Location ID, room type ID, and name are required",
-        },
-        { status: 400 },
-      )
+    if (!name || !location_id || !room_type_id) {
+      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
 
     const { data: room, error } = await supabase
       .from("rooms")
-      .insert([
-        {
-          location_id,
-          room_type_id,
-          name,
-          description,
-          capacity,
-          is_active,
-        },
-      ])
-      .select(`
-        id,
+      .insert({
         name,
-        description,
-        capacity,
-        is_active,
-        created_at,
-        updated_at,
         location_id,
         room_type_id,
-        location:locations (
-          id,
-          name,
-          slug
-        ),
-        room_type:room_types (
-          id,
-          name,
-          color,
-          icon
-        )
-      `)
+        capacity: capacity || 1,
+        description,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .select()
       .single()
 
     if (error) {
       console.error("Error creating room:", error)
-      if (error.code === "23505") {
-        return NextResponse.json({ error: "Room name already exists at this location" }, { status: 400 })
-      }
       return NextResponse.json({ error: "Failed to create room" }, { status: 500 })
     }
 
-    return NextResponse.json({ room }, { status: 201 })
+    return NextResponse.json({
+      success: true,
+      room,
+    })
   } catch (error) {
     console.error("Room creation error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
