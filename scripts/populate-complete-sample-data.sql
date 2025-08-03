@@ -1,23 +1,36 @@
 -- Complete Sample Data Population Script
 -- Run this script to populate your spa management system with sample data
 
--- First, let's ensure all tables exist and clear any existing data
-TRUNCATE TABLE IF EXISTS 
-  users, 
-  locations, 
-  treatments, 
-  treatment_categories,
-  rooms,
-  room_types,
-  equipment,
-  room_equipment,
-  clients,
-  appointments,
-  room_bookings,
-  packages,
-  products,
-  product_categories
-CASCADE;
+-- First, let's clear any existing data in proper dependency order
+DO $$ 
+BEGIN
+    -- Clear data in reverse dependency order to avoid foreign key violations
+    DELETE FROM stock_adjustments;
+    DELETE FROM product_transactions;
+    DELETE FROM appointment_treatments;
+    DELETE FROM package_sessions;
+    DELETE FROM client_packages;
+    DELETE FROM room_bookings;
+    DELETE FROM appointments;
+    DELETE FROM room_equipment;
+    DELETE FROM treatment_equipment_requirements;
+    DELETE FROM treatment_location_settings;
+    DELETE FROM treatment_addon_associations;
+    DELETE FROM products;
+    DELETE FROM product_categories;
+    DELETE FROM packages;
+    DELETE FROM package_treatments;
+    DELETE FROM clients;
+    DELETE FROM client_profiles;
+    DELETE FROM treatments;
+    DELETE FROM treatment_categories;
+    DELETE FROM rooms;
+    DELETE FROM equipment;
+    DELETE FROM room_types;
+    DELETE FROM users;
+    DELETE FROM locations;
+    DELETE FROM promotions;
+END $$;
 
 -- Insert Treatment Categories
 INSERT INTO treatment_categories (id, name, description, created_at) VALUES
