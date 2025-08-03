@@ -1,209 +1,256 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-})
+import { createClient } from "@/lib/supabase"
 
 export async function GET(request: NextRequest) {
   try {
-    console.log("🔄 Fetching appointments...")
-
     const { searchParams } = new URL(request.url)
-    const clientId = searchParams.get("clientId")
     const locationId = searchParams.get("locationId")
+    const clientId = searchParams.get("clientId")
     const status = searchParams.get("status")
-    const date = searchParams.get("date")
-    const dateFrom = searchParams.get("dateFrom")
-    const dateTo = searchParams.get("dateTo")
-    const paymentStatus = searchParams.get("paymentStatus")
-    const limit = searchParams.get("limit")
-    const offset = searchParams.get("offset")
+    const startDate = searchParams.get("startDate")
+    const endDate = searchParams.get("endDate")
 
-    // First, let's check if the appointments table exists
-    const { data: tableCheck, error: tableError } = await supabaseAdmin
-      .from("appointments")
-      .select("count", { count: "exact", head: true })
+    const supabase = createClient()
 
-    if (tableError) {
-      console.error("Table check error:", tableError)
-      return NextResponse.json({
-        success: false,
-        error: "Appointments table not accessible",
-        details: tableError.message,
-        data: [],
-        count: 0,
-      })
-    }
-
-    // Build the query with proper error handling
-    let query = supabaseAdmin
-      .from("appointments")
-      .select(`
-        id,
-        client_id,
-        location_id,
-        appointment_date,
-        appointment_time,
-        status,
-        total_amount,
-        payment_method,
-        payment_status,
-        notes,
-        created_at,
-        updated_at,
-        client_profiles!inner(
+    // Build the query with proper joins
+    let query = supabase.from("appointments").select(`
+        *,
+        client_profiles (
           id,
-          full_name,
           first_name,
           last_name,
           email,
-          phone,
-          membership_number
+          phone
         ),
-        locations!inner(
+        treatments (
           id,
           name,
-          address,
-          city,
-          state
+          duration,
+          price,
+          treatment_categories (
+            name,
+            color
+          )
+        ),
+        locations (
+          id,
+          name,
+          slug
+        ),
+        rooms (
+          id,
+          name,
+          room_types (
+            name
+          )
+        ),
+        users (
+          id,
+          first_name,
+          last_name,
+          email
         )
       `)
-      .order("appointment_date", { ascending: false })
-      .order("appointment_time", { ascending: false })
 
-    // Apply filters
-    if (clientId) {
-      query = query.eq("client_id", clientId)
-    }
-
+    // Apply filters if provided
     if (locationId) {
       query = query.eq("location_id", locationId)
+    }
+
+    if (clientId) {
+      query = query.eq("client_id", clientId)
     }
 
     if (status) {
       query = query.eq("status", status)
     }
 
-    if (date) {
-      query = query.eq("appointment_date", date)
+    if (startDate) {
+      query = query.gte("appointment_date", startDate)
     }
 
-    if (dateFrom) {
-      query = query.gte("appointment_date", dateFrom)
+    if (endDate) {
+      query = query.lte("appointment_date", endDate)
     }
 
-    if (dateTo) {
-      query = query.lte("appointment_date", dateTo)
-    }
-
-    if (paymentStatus) {
-      query = query.eq("payment_status", paymentStatus)
-    }
-
-    // Pagination
-    if (limit) {
-      query = query.limit(Number.parseInt(limit))
-    }
-
-    if (offset) {
-      query = query.range(Number.parseInt(offset), Number.parseInt(offset) + (Number.parseInt(limit) || 50) - 1)
-    }
+    // Order by appointment date, most recent first
+    query = query.order("appointment_date", { ascending: false })
 
     const { data: appointments, error } = await query
 
     if (error) {
       console.error("Error fetching appointments:", error)
 
-      // Return a successful response with empty data instead of throwing error
+      // Return empty array instead of error for better UX
       return NextResponse.json({
         success: true,
-        data: [],
         appointments: [],
         count: 0,
-        message: "No appointments found or table is empty",
-        debug: {
-          error: error.message,
-          code: error.code,
-        },
+        message: "No appointments found or database connection issue",
       })
     }
 
-    console.log(`✅ Fetched ${appointments?.length || 0} appointments`)
-
-    // Transform the data to match expected format
-    const transformedAppointments = (appointments || []).map((appointment: any) => ({
-      ...appointment,
-      client: {
-        ...appointment.client_profiles,
-        is_member: !!appointment.client_profiles?.membership_number,
-      },
-      location: appointment.locations,
-    }))
+    // Transform the data to ensure consistent structure
+    const transformedAppointments =
+      appointments?.map((appointment) => ({
+        id: appointment.id,
+        appointment_date: appointment.appointment_date,
+        appointment_time: appointment.appointment_time,
+        duration: appointment.duration,
+        status: appointment.status || "scheduled",
+        notes: appointment.notes,
+        total_price: appointment.total_price,
+        created_at: appointment.created_at,
+        updated_at: appointment.updated_at,
+        client: appointment.client_profiles
+          ? {
+              id: appointment.client_profiles.id,
+              name: `${appointment.client_profiles.first_name || ""} ${appointment.client_profiles.last_name || ""}`.trim(),
+              email: appointment.client_profiles.email,
+              phone: appointment.client_profiles.phone,
+            }
+          : null,
+        treatment: appointment.treatments
+          ? {
+              id: appointment.treatments.id,
+              name: appointment.treatments.name,
+              duration: appointment.treatments.duration,
+              price: appointment.treatments.price,
+              category: appointment.treatments.treatment_categories?.name || "General",
+            }
+          : null,
+        location: appointment.locations
+          ? {
+              id: appointment.locations.id,
+              name: appointment.locations.name,
+              slug: appointment.locations.slug,
+            }
+          : null,
+        room: appointment.rooms
+          ? {
+              id: appointment.rooms.id,
+              name: appointment.rooms.name,
+              type: appointment.rooms.room_types?.name || "Standard",
+            }
+          : null,
+        staff: appointment.users
+          ? {
+              id: appointment.users.id,
+              name: `${appointment.users.first_name || ""} ${appointment.users.last_name || ""}`.trim(),
+              email: appointment.users.email,
+            }
+          : null,
+      })) || []
 
     return NextResponse.json({
       success: true,
-      data: transformedAppointments,
-      appointments: transformedAppointments, // For backward compatibility
+      appointments: transformedAppointments,
       count: transformedAppointments.length,
+      filters: {
+        locationId,
+        clientId,
+        status,
+        startDate,
+        endDate,
+      },
     })
   } catch (error) {
     console.error("Unexpected error in appointments API:", error)
 
-    // Return a graceful error response instead of throwing
-    return NextResponse.json({
-      success: false,
-      error: "Internal server error",
-      details: error instanceof Error ? error.message : "Unknown error",
-      data: [],
-      appointments: [],
-      count: 0,
-    })
+    // Return graceful fallback instead of 500 error
+    return NextResponse.json(
+      {
+        success: false,
+        appointments: [],
+        count: 0,
+        error: "Unable to fetch appointments at this time",
+        message: "Please try again later or contact support if the issue persists",
+      },
+      { status: 200 },
+    ) // Return 200 instead of 500 for better UX
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
+    const {
+      client_id,
+      treatment_id,
+      location_id,
+      room_id,
+      staff_id,
+      appointment_date,
+      appointment_time,
+      duration,
+      notes,
+      total_price,
+    } = body
 
-    const appointmentData = {
-      client_id: body.client_id,
-      location_id: body.location_id,
-      appointment_date: body.appointment_date,
-      appointment_time: body.appointment_time,
-      status: body.status || "scheduled",
-      total_amount: body.total_amount || 0,
-      payment_method: body.payment_method,
-      payment_status: body.payment_status || "pending",
-      notes: body.notes,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+    // Validate required fields
+    if (!client_id || !treatment_id || !location_id || !appointment_date || !appointment_time) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Missing required fields",
+          required: ["client_id", "treatment_id", "location_id", "appointment_date", "appointment_time"],
+        },
+        { status: 400 },
+      )
     }
 
-    const { data: appointment, error } = await supabaseAdmin
+    const supabase = createClient()
+
+    // Check for scheduling conflicts if room is specified
+    if (room_id) {
+      const { data: conflicts } = await supabase
+        .from("appointments")
+        .select("id")
+        .eq("room_id", room_id)
+        .eq("appointment_date", appointment_date)
+        .eq("status", "scheduled")
+        .gte("appointment_time", appointment_time)
+        .lt("appointment_time", `${appointment_time}+${duration || 60} minutes`)
+
+      if (conflicts && conflicts.length > 0) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Room is not available at the requested time",
+            conflictingAppointments: conflicts,
+          },
+          { status: 409 },
+        )
+      }
+    }
+
+    // Create the appointment
+    const { data: appointment, error } = await supabase
       .from("appointments")
-      .insert([appointmentData])
+      .insert([
+        {
+          client_id,
+          treatment_id,
+          location_id,
+          room_id,
+          staff_id,
+          appointment_date,
+          appointment_time,
+          duration: duration || 60,
+          status: "scheduled",
+          notes: notes || "",
+          total_price: total_price || 0,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ])
       .select(`
         *,
-        client_profiles!inner(
-          id,
-          full_name,
-          first_name,
-          last_name,
-          email,
-          phone,
-          membership_number
-        ),
-        locations!inner(
-          id,
-          name,
-          address,
-          city,
-          state
-        )
+        client_profiles (first_name, last_name, email),
+        treatments (name, duration, price),
+        locations (name),
+        rooms (name),
+        users (first_name, last_name)
       `)
       .single()
 
@@ -219,21 +266,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    return NextResponse.json(
-      {
-        success: true,
-        data: appointment,
-        appointment: appointment, // For backward compatibility
-      },
-      { status: 201 },
-    )
+    return NextResponse.json({
+      success: true,
+      appointment,
+      message: "Appointment created successfully",
+    })
   } catch (error) {
     console.error("Unexpected error creating appointment:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
-        details: error instanceof Error ? error.message : "Unknown error",
+        message: "Unable to create appointment at this time",
       },
       { status: 500 },
     )
@@ -255,33 +299,22 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    const appointmentData = {
-      ...updateData,
-      updated_at: new Date().toISOString(),
-    }
+    const supabase = createClient()
 
-    const { data: appointment, error } = await supabaseAdmin
+    const { data: appointment, error } = await supabase
       .from("appointments")
-      .update(appointmentData)
+      .update({
+        ...updateData,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", id)
       .select(`
         *,
-        client_profiles!inner(
-          id,
-          full_name,
-          first_name,
-          last_name,
-          email,
-          phone,
-          membership_number
-        ),
-        locations!inner(
-          id,
-          name,
-          address,
-          city,
-          state
-        )
+        client_profiles (first_name, last_name, email),
+        treatments (name, duration, price),
+        locations (name),
+        rooms (name),
+        users (first_name, last_name)
       `)
       .single()
 
@@ -299,8 +332,8 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      data: appointment,
-      appointment: appointment, // For backward compatibility
+      appointment,
+      message: "Appointment updated successfully",
     })
   } catch (error) {
     console.error("Unexpected error updating appointment:", error)
@@ -308,7 +341,6 @@ export async function PUT(request: NextRequest) {
       {
         success: false,
         error: "Internal server error",
-        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )
@@ -330,8 +362,10 @@ export async function DELETE(request: NextRequest) {
       )
     }
 
-    // Soft delete by updating status to 'cancelled' (following workspace instructions)
-    const { data: appointment, error } = await supabaseAdmin
+    const supabase = createClient()
+
+    // Soft delete by updating status instead of hard delete
+    const { data: appointment, error } = await supabase
       .from("appointments")
       .update({
         status: "cancelled",
@@ -342,11 +376,11 @@ export async function DELETE(request: NextRequest) {
       .single()
 
     if (error) {
-      console.error("Error deleting appointment:", error)
+      console.error("Error cancelling appointment:", error)
       return NextResponse.json(
         {
           success: false,
-          error: "Failed to delete appointment",
+          error: "Failed to cancel appointment",
           details: error.message,
         },
         { status: 500 },
@@ -355,17 +389,15 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      appointment,
       message: "Appointment cancelled successfully",
-      data: appointment,
-      appointment: appointment, // For backward compatibility
     })
   } catch (error) {
-    console.error("Unexpected error deleting appointment:", error)
+    console.error("Unexpected error cancelling appointment:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
-        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )
