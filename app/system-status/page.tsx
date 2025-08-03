@@ -1,409 +1,397 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { ChevronDown, ChevronRight, RefreshCw, CheckCircle, XCircle, AlertCircle } from "lucide-react"
-import { toast } from "@/hooks/use-toast"
-import { EnvironmentChecker } from "@/components/environment-checker"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  CheckCircle,
+  XCircle,
+  AlertTriangle,
+  RefreshCw,
+  Database,
+  Server,
+  Activity,
+  Users,
+  MapPin,
+  Stethoscope,
+  Calendar,
+  Building2,
+  Package,
+  ShoppingCart,
+} from "lucide-react"
 
 interface SystemCheck {
   name: string
-  status: "success" | "error" | "warning"
+  status: "success" | "error" | "warning" | "loading"
   message: string
-  details?: {
-    statusCode?: number
-    error?: string
-    url?: string
-    timestamp?: string
-    responseBody?: any
-  }
+  details?: any
+  count?: number
+  responseTime?: number
 }
 
 export default function SystemStatusPage() {
   const [checks, setChecks] = useState<SystemCheck[]>([])
   const [isLoading, setIsLoading] = useState(false)
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set())
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
-  const toggleSection = (sectionName: string) => {
-    const newExpanded = new Set(expandedSections)
-    if (newExpanded.has(sectionName)) {
-      newExpanded.delete(sectionName)
-    } else {
-      newExpanded.add(sectionName)
-    }
-    setExpandedSections(newExpanded)
-  }
+  const systemChecks = [
+    { name: "Users", endpoint: "/api/users", icon: Users },
+    { name: "Locations", endpoint: "/api/locations", icon: MapPin },
+    { name: "Treatments", endpoint: "/api/treatments", icon: Stethoscope },
+    { name: "Appointments", endpoint: "/api/appointments", icon: Calendar },
+    { name: "Clients", endpoint: "/api/clients", icon: Users },
+    { name: "Rooms", endpoint: "/api/rooms", icon: Building2 },
+    { name: "Room Bookings", endpoint: "/api/room-bookings", icon: Building2 },
+    { name: "Packages", endpoint: "/api/packages", icon: Package },
+    { name: "Products", endpoint: "/api/products", icon: ShoppingCart },
+  ]
 
-  const runSystemChecks = async () => {
+  const runSystemCheck = async () => {
     setIsLoading(true)
-    const newChecks: SystemCheck[] = []
+    const results: SystemCheck[] = []
 
-    // Check if environment variables are set
-    const hasRequiredEnvVars = !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
-
-    if (!hasRequiredEnvVars) {
-      newChecks.push({
-        name: "Environment Configuration",
-        status: "error",
-        message: "Required environment variables are missing",
-        details: {
-          error: "NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY must be configured",
-          timestamp: new Date().toISOString(),
-        },
-      })
-    } else {
-      newChecks.push({
-        name: "Environment Configuration",
-        status: "success",
-        message: "All required environment variables are configured",
-      })
-    }
-
-    // Database Connection Check
-    try {
-      const dbResponse = await fetch("/api/locations")
-      let dbData
+    for (const check of systemChecks) {
+      const startTime = Date.now()
 
       try {
-        dbData = await dbResponse.json()
-      } catch {
-        dbData = await dbResponse.text()
-      }
+        const response = await fetch(check.endpoint)
+        const responseTime = Date.now() - startTime
+        const data = await response.json()
 
-      if (dbResponse.ok) {
-        const locationCount = Array.isArray(dbData) ? dbData.length : dbData?.locations?.length || 0
-        newChecks.push({
-          name: "Database Connection",
-          status: "success",
-          message: `Database connected successfully (${locationCount} locations found)`,
-          details: {
-            statusCode: dbResponse.status,
-            url: "/api/locations",
-            timestamp: new Date().toISOString(),
-            responseBody: dbData,
-          },
-        })
-      } else {
-        newChecks.push({
-          name: "Database Connection",
-          status: "error",
-          message: "Failed to connect to database",
-          details: {
-            statusCode: dbResponse.status,
-            error: typeof dbData === "string" ? dbData : dbData?.error || "Unknown error",
-            url: "/api/locations",
-            timestamp: new Date().toISOString(),
-            responseBody: dbData,
-          },
-        })
-      }
-    } catch (error) {
-      newChecks.push({
-        name: "Database Connection",
-        status: "error",
-        message: "Failed to connect to database",
-        details: {
-          error: error instanceof Error ? error.message : "Unknown error",
-          url: "/api/locations",
-          timestamp: new Date().toISOString(),
-        },
-      })
-    }
+        let count = 0
+        let status: "success" | "error" | "warning" = "success"
+        let message = "OK"
 
-    // API Endpoint Checks
-    const apiChecks = [
-      { name: "Locations API", url: "/api/locations" },
-      { name: "Treatments API", url: "/api/treatments" },
-      { name: "Rooms API", url: "/api/rooms" },
-      { name: "Room Types API", url: "/api/room-types" },
-      { name: "Equipment API", url: "/api/equipment" },
-      { name: "Clients API", url: "/api/clients" },
-    ]
-
-    for (const check of apiChecks) {
-      try {
-        const response = await fetch(check.url)
-        let responseBody
-
-        try {
-          const responseText = await response.text()
-          responseBody = responseText ? JSON.parse(responseText) : {}
-        } catch {
-          responseBody = "Invalid JSON response"
-        }
-
-        if (response.ok) {
-          let count = 0
-          const itemType = check.name.toLowerCase().replace(" api", "")
-
-          if (Array.isArray(responseBody)) {
-            count = responseBody.length
-          } else if (responseBody?.data && Array.isArray(responseBody.data)) {
-            count = responseBody.data.length
-          } else if (responseBody?.locations && Array.isArray(responseBody.locations)) {
-            count = responseBody.locations.length
-          } else if (typeof responseBody === "object" && responseBody !== null) {
-            count = Object.keys(responseBody).length
+        if (!response.ok) {
+          status = "error"
+          message = `HTTP ${response.status}: ${data.error || "Request failed"}`
+        } else {
+          // Determine count based on response structure
+          if (data.success && Array.isArray(data.data)) {
+            count = data.data.length
+          } else if (Array.isArray(data)) {
+            count = data.length
+          } else if (data.count !== undefined) {
+            count = data.count
           }
 
-          newChecks.push({
-            name: check.name,
-            status: "success",
-            message: `${count} ${itemType} available`,
-            details: {
-              statusCode: response.status,
-              url: check.url,
-              timestamp: new Date().toISOString(),
-              responseBody: Array.isArray(responseBody) ? responseBody.slice(0, 3) : responseBody,
-            },
-          })
-        } else {
-          newChecks.push({
-            name: check.name,
-            status: "error",
-            message: `Failed to fetch ${check.name.toLowerCase().replace(" api", "")}`,
-            details: {
-              statusCode: response.status,
-              error: responseBody?.error || responseBody?.message || responseBody,
-              url: check.url,
-              timestamp: new Date().toISOString(),
-              responseBody: responseBody,
-            },
-          })
+          if (count === 0) {
+            status = "warning"
+            message = "No data found - consider running sample data script"
+          } else {
+            message = `${count} records found`
+          }
         }
+
+        results.push({
+          name: check.name,
+          status,
+          message,
+          count,
+          responseTime,
+          details: data,
+        })
       } catch (error) {
-        newChecks.push({
+        results.push({
           name: check.name,
           status: "error",
-          message: `Failed to fetch ${check.name.toLowerCase().replace(" api", "")}`,
-          details: {
-            error: error instanceof Error ? error.message : "Network error",
-            url: check.url,
-            timestamp: new Date().toISOString(),
-          },
+          message: `Connection failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+          responseTime: Date.now() - startTime,
         })
       }
     }
 
-    setChecks(newChecks)
+    setChecks(results)
+    setLastUpdated(new Date())
     setIsLoading(false)
-
-    // Show toast notification
-    const errorCount = newChecks.filter((c) => c.status === "error").length
-    const successCount = newChecks.filter((c) => c.status === "success").length
-
-    if (errorCount === 0) {
-      toast({
-        title: "🎉 System Status: All Systems Operational!",
-        description: `All ${successCount} checks passed successfully! Database setup complete.`,
-      })
-    } else {
-      toast({
-        title: "⚠️ System Status Issues",
-        description: `${errorCount} errors found, ${successCount} checks passed`,
-        variant: "destructive",
-      })
-    }
   }
 
   useEffect(() => {
-    runSystemChecks()
+    runSystemCheck()
   }, [])
 
   const getStatusIcon = (status: string) => {
     switch (status) {
       case "success":
-        return <CheckCircle className="h-5 w-5 text-green-500" />
+        return <CheckCircle className="h-4 w-4 text-green-500" />
       case "error":
-        return <XCircle className="h-5 w-5 text-red-500" />
+        return <XCircle className="h-4 w-4 text-red-500" />
       case "warning":
-        return <AlertCircle className="h-5 w-5 text-yellow-500" />
+        return <AlertTriangle className="h-4 w-4 text-yellow-500" />
+      case "loading":
+        return <RefreshCw className="h-4 w-4 text-blue-500 animate-spin" />
       default:
-        return null
+        return <div className="h-4 w-4 rounded-full bg-gray-300" />
     }
   }
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "success":
-        return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Success</Badge>
+        return <Badge variant="default">Success</Badge>
       case "error":
-        return <Badge className="bg-red-100 text-red-800 hover:bg-red-100">Error</Badge>
+        return <Badge variant="destructive">Error</Badge>
       case "warning":
-        return <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">Warning</Badge>
+        return <Badge variant="secondary">Warning</Badge>
+      case "loading":
+        return <Badge variant="outline">Loading</Badge>
       default:
-        return null
+        return <Badge variant="outline">Unknown</Badge>
     }
   }
 
-  const healthyCount = checks.filter((c) => c.status === "success").length
-  const warningCount = checks.filter((c) => c.status === "warning").length
+  const successCount = checks.filter((c) => c.status === "success").length
   const errorCount = checks.filter((c) => c.status === "error").length
+  const warningCount = checks.filter((c) => c.status === "warning").length
+  const totalRecords = checks.reduce((sum, check) => sum + (check.count || 0), 0)
 
   return (
     <div className="container mx-auto p-6 space-y-6">
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold">System Status</h1>
-          <p className="text-muted-foreground">Monitor the health of all system components</p>
+          <h1 className="text-3xl font-bold tracking-tight">System Status</h1>
+          <p className="text-muted-foreground">Comprehensive system health check and diagnostics</p>
         </div>
-        <div className="flex items-center gap-2">
-          {errorCount > 0 && <Badge variant="destructive">Error</Badge>}
-          <Button onClick={runSystemChecks} disabled={isLoading}>
-            <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
-            Refresh Checks
-          </Button>
-        </div>
+        <Button onClick={runSystemCheck} disabled={isLoading}>
+          <RefreshCw className={`mr-2 h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
+          {isLoading ? "Checking..." : "Refresh"}
+        </Button>
       </div>
 
-      {/* System Overview */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            {errorCount > 0 ? (
-              <XCircle className="h-5 w-5 text-red-500" />
-            ) : (
-              <CheckCircle className="h-5 w-5 text-green-500" />
-            )}
-            System Overview
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-3 gap-4 text-center">
-            <div>
-              <div className="text-2xl font-bold text-green-600">{healthyCount}</div>
-              <div className="text-sm text-muted-foreground">Healthy</div>
+      {/* Summary Cards */}
+      <div className="grid gap-4 md:grid-cols-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">System Health</CardTitle>
+            <Activity className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-600">
+              {successCount}/{checks.length}
             </div>
-            <div>
-              <div className="text-2xl font-bold text-yellow-600">{warningCount}</div>
-              <div className="text-sm text-muted-foreground">Warnings</div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-red-600">{errorCount}</div>
-              <div className="text-sm text-muted-foreground">Errors</div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+            <p className="text-xs text-muted-foreground">
+              {checks.length > 0 ? Math.round((successCount / checks.length) * 100) : 0}% healthy
+            </p>
+          </CardContent>
+        </Card>
 
-      {/* Environment Configuration */}
-      <EnvironmentChecker />
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Records</CardTitle>
+            <Database className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{totalRecords.toLocaleString()}</div>
+            <p className="text-xs text-muted-foreground">Across all entities</p>
+          </CardContent>
+        </Card>
 
-      {/* Individual Checks */}
-      <div className="space-y-4">
-        {checks.map((check, index) => (
-          <Card key={index}>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Errors</CardTitle>
+            <XCircle className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className={`text-2xl font-bold ${errorCount > 0 ? "text-red-600" : "text-green-600"}`}>
+              {errorCount}
+            </div>
+            <p className="text-xs text-muted-foreground">Need attention</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Warnings</CardTitle>
+            <AlertTriangle className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className={`text-2xl font-bold ${warningCount > 0 ? "text-yellow-600" : "text-green-600"}`}>
+              {warningCount}
+            </div>
+            <p className="text-xs text-muted-foreground">May need data</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Alerts */}
+      {errorCount > 0 && (
+        <Alert variant="destructive">
+          <XCircle className="h-4 w-4" />
+          <AlertDescription>
+            {errorCount} system component{errorCount > 1 ? "s" : ""} {errorCount > 1 ? "are" : "is"} experiencing
+            errors. Check the details below and run diagnostics.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {warningCount > 0 && totalRecords === 0 && (
+        <Alert>
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription>
+            No sample data found in the system. Run the sample data population script to add test data.
+            <Button variant="outline" size="sm" className="ml-2 bg-transparent" asChild>
+              <a href="/admin/management">Populate Sample Data</a>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* System Checks */}
+      <Tabs defaultValue="overview" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="details">Detailed Results</TabsTrigger>
+          <TabsTrigger value="solutions">Solutions</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview" className="space-y-4">
+          <Card>
             <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  {getStatusIcon(check.status)}
-                  {check.name}
-                </div>
-                {getStatusBadge(check.status)}
-              </CardTitle>
+              <CardTitle>System Components Status</CardTitle>
+              <CardDescription>
+                Status of all system APIs and data sources
+                {lastUpdated && <span className="block mt-1">Last updated: {lastUpdated.toLocaleTimeString()}</span>}
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-2">
-                {check.details?.statusCode && (
-                  <p className="text-sm text-muted-foreground">HTTP {check.details.statusCode}:</p>
-                )}
-                <p className="text-sm">{check.message}</p>
-
-                {check.details && (
-                  <Collapsible>
-                    <CollapsibleTrigger
-                      className="flex items-center gap-1 text-sm text-blue-600 hover:text-blue-800"
-                      onClick={() => toggleSection(`${check.name}-details`)}
-                    >
-                      {expandedSections.has(`${check.name}-details`) ? (
-                        <ChevronDown className="h-4 w-4" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4" />
-                      )}
-                      View {check.status === "error" ? "Error" : "Response"} Details
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="mt-2">
-                      <div className="bg-gray-50 p-3 rounded-md text-xs space-y-2">
-                        {check.details.statusCode && (
-                          <div>
-                            <strong>Status Code:</strong> {check.details.statusCode}
+              <div className="space-y-3">
+                {checks.map((check, index) => {
+                  const IconComponent = systemChecks.find((sc) => sc.name === check.name)?.icon || Server
+                  return (
+                    <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
+                      <div className="flex items-center gap-3">
+                        {getStatusIcon(check.status)}
+                        <IconComponent className="h-4 w-4 text-muted-foreground" />
+                        <div>
+                          <div className="font-medium">{check.name}</div>
+                          <div className="text-sm text-muted-foreground">
+                            {check.message}
+                            {check.responseTime && <span className="ml-2">({check.responseTime}ms)</span>}
                           </div>
-                        )}
-                        {check.details.error && (
-                          <div>
-                            <strong>Error:</strong> {check.details.error}
-                          </div>
-                        )}
-                        {check.details.url && (
-                          <div>
-                            <strong>URL:</strong> {check.details.url}
-                          </div>
-                        )}
-                        {check.details.timestamp && (
-                          <div>
-                            <strong>Time:</strong> {check.details.timestamp}
-                          </div>
-                        )}
-                        {check.details.responseBody && (
-                          <div>
-                            <strong>Response Body:</strong>
-                            <pre className="mt-1 bg-white p-2 rounded border text-xs overflow-auto max-h-40">
-                              {typeof check.details.responseBody === "string"
-                                ? check.details.responseBody
-                                : JSON.stringify(check.details.responseBody, null, 2)}
-                            </pre>
-                          </div>
-                        )}
+                        </div>
                       </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-                )}
+                      <div className="flex items-center gap-2">
+                        {check.count !== undefined && <Badge variant="outline">{check.count} records</Badge>}
+                        {getStatusBadge(check.status)}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             </CardContent>
           </Card>
-        ))}
-      </div>
+        </TabsContent>
 
-      {/* Debug Information */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Debug Information</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <strong>Environment:</strong> {process.env.NODE_ENV || "development"}
-            </div>
-            <div>
-              <strong>Timestamp:</strong> {new Date().toLocaleString()}
-            </div>
-            <div>
-              <strong>User Agent:</strong>{" "}
-              {typeof navigator !== "undefined" ? navigator.userAgent.substring(0, 50) + "..." : "N/A"}
-            </div>
-            <div>
-              <strong>URL:</strong> {typeof window !== "undefined" ? window.location.href : "N/A"}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+        <TabsContent value="details" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Detailed Error Information</CardTitle>
+              <CardDescription>Complete error details and response data</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {checks
+                  .filter((check) => check.status === "error" || check.status === "warning")
+                  .map((check, index) => (
+                    <details key={index} className="border rounded-lg">
+                      <summary className="p-3 cursor-pointer hover:bg-gray-50 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          {getStatusIcon(check.status)}
+                          <span className="font-medium">{check.name}</span>
+                        </div>
+                        {getStatusBadge(check.status)}
+                      </summary>
+                      <div className="p-3 border-t bg-gray-50">
+                        <div className="space-y-2">
+                          <div>
+                            <strong>Message:</strong> {check.message}
+                          </div>
+                          {check.responseTime && (
+                            <div>
+                              <strong>Response Time:</strong> {check.responseTime}ms
+                            </div>
+                          )}
+                          {check.details && (
+                            <div>
+                              <strong>Details:</strong>
+                              <pre className="text-xs mt-1 p-2 bg-gray-100 rounded overflow-auto max-h-40">
+                                {JSON.stringify(check.details, null, 2)}
+                              </pre>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </details>
+                  ))}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-      {/* Summary */}
-      {checks.length > 0 && (
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2 text-sm">
-              <AlertCircle className="h-4 w-4" />
-              <span>
-                System check completed with {errorCount} errors and {warningCount} warnings
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+        <TabsContent value="solutions" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Recommended Solutions</CardTitle>
+              <CardDescription>Steps to resolve identified issues</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {errorCount > 0 && (
+                <div className="border-l-4 border-red-500 pl-4">
+                  <h4 className="font-medium text-red-800">API Errors Detected</h4>
+                  <p className="text-sm text-red-700 mt-1">Some APIs are returning errors. This could be due to:</p>
+                  <ul className="text-sm text-red-700 mt-2 space-y-1">
+                    <li>• Database connection issues</li>
+                    <li>• Missing environment variables</li>
+                    <li>• Authentication/permission problems</li>
+                    <li>• Database table structure issues</li>
+                  </ul>
+                  <div className="mt-3 space-x-2">
+                    <Button variant="outline" size="sm" asChild>
+                      <a href="/test-all-apis">Run Full API Tests</a>
+                    </Button>
+                    <Button variant="outline" size="sm" asChild>
+                      <a href="/admin/management">Database Management</a>
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {warningCount > 0 && (
+                <div className="border-l-4 border-yellow-500 pl-4">
+                  <h4 className="font-medium text-yellow-800">No Sample Data</h4>
+                  <p className="text-sm text-yellow-700 mt-1">
+                    Your system is working but has no sample data. To get started:
+                  </p>
+                  <ul className="text-sm text-yellow-700 mt-2 space-y-1">
+                    <li>• Run the sample data population script</li>
+                    <li>• Add your first location and users</li>
+                    <li>• Create treatments and services</li>
+                    <li>• Set up rooms and equipment</li>
+                  </ul>
+                  <div className="mt-3">
+                    <Button variant="outline" size="sm" asChild>
+                      <a href="/user-guide">View Setup Guide</a>
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {errorCount === 0 && warningCount === 0 && (
+                <div className="border-l-4 border-green-500 pl-4">
+                  <h4 className="font-medium text-green-800">System Healthy</h4>
+                  <p className="text-sm text-green-700 mt-1">
+                    All system components are working correctly. Your spa management system is ready for use!
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }
