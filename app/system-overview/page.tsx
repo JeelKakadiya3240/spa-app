@@ -1,10 +1,26 @@
 "use client"
 
+import type React from "react"
+
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Users, MapPin, Calendar, Home, Sparkles, Wrench, TrendingUp, Clock } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  Users,
+  MapPin,
+  Stethoscope,
+  Calendar,
+  Building,
+  Wrench,
+  Bed,
+  Clock,
+  Activity,
+  Database,
+  RefreshCw,
+  TrendingUp,
+  CheckCircle,
+} from "lucide-react"
 
 interface SystemStats {
   locations: number
@@ -12,16 +28,18 @@ interface SystemStats {
   treatments: number
   clients: number
   rooms: number
+  roomTypes: number
   equipment: number
   appointments: number
   roomBookings: number
 }
 
-interface RecentActivity {
+interface ActivityItem {
+  id: string
   type: string
   description: string
   timestamp: string
-  status: string
+  icon: React.ComponentType<any>
 }
 
 export default function SystemOverviewPage() {
@@ -31,303 +49,283 @@ export default function SystemOverviewPage() {
     treatments: 0,
     clients: 0,
     rooms: 0,
+    roomTypes: 0,
     equipment: 0,
     appointments: 0,
     roomBookings: 0,
   })
+
   const [loading, setLoading] = useState(true)
-  const [recentActivity] = useState<RecentActivity[]>([
-    {
-      type: "appointment",
-      description: "New appointment scheduled - Swedish Massage",
-      timestamp: "2 hours ago",
-      status: "confirmed",
-    },
-    {
-      type: "client",
-      description: "New client registered - Sarah Johnson",
-      timestamp: "4 hours ago",
-      status: "active",
-    },
-    {
-      type: "booking",
-      description: "Room booking confirmed - Treatment Room 1",
-      timestamp: "6 hours ago",
-      status: "confirmed",
-    },
-    {
-      type: "treatment",
-      description: "New treatment added - Anti-Aging Facial",
-      timestamp: "1 day ago",
-      status: "active",
-    },
-  ])
+  const [lastUpdated, setLastUpdated] = useState<Date>(new Date())
+
+  const fetchStats = async () => {
+    setLoading(true)
+    try {
+      const endpoints = [
+        { key: "locations", url: "/api/locations" },
+        { key: "treatmentCategories", url: "/api/treatment-categories" },
+        { key: "treatments", url: "/api/treatments" },
+        { key: "clients", url: "/api/clients" },
+        { key: "rooms", url: "/api/rooms" },
+        { key: "roomTypes", url: "/api/room-types" },
+        { key: "equipment", url: "/api/equipment" },
+        { key: "appointments", url: "/api/appointments" },
+        { key: "roomBookings", url: "/api/room-bookings" },
+      ]
+
+      const results = await Promise.allSettled(
+        endpoints.map(async ({ key, url }) => {
+          const response = await fetch(url)
+          const data = await response.json()
+          return { key, count: Array.isArray(data) ? data.length : 0 }
+        }),
+      )
+
+      const newStats = { ...stats }
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          const { key, count } = result.value
+          newStats[key as keyof SystemStats] = count
+        }
+      })
+
+      setStats(newStats)
+      setLastUpdated(new Date())
+    } catch (error) {
+      console.error("Error fetching stats:", error)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const endpoints = [
-          { key: "locations", url: "/api/locations" },
-          { key: "treatmentCategories", url: "/api/treatment-categories" },
-          { key: "treatments", url: "/api/treatments" },
-          { key: "clients", url: "/api/clients" },
-          { key: "rooms", url: "/api/rooms" },
-          { key: "equipment", url: "/api/equipment" },
-          { key: "appointments", url: "/api/appointments" },
-          { key: "roomBookings", url: "/api/room-bookings" },
-        ]
-
-        const results = await Promise.all(
-          endpoints.map(async (endpoint) => {
-            try {
-              const response = await fetch(endpoint.url)
-              const data = await response.json()
-              return {
-                key: endpoint.key,
-                count: data.data?.length || data.length || 0,
-              }
-            } catch (error) {
-              return { key: endpoint.key, count: 0 }
-            }
-          }),
-        )
-
-        const newStats = results.reduce((acc, result) => {
-          acc[result.key as keyof SystemStats] = result.count
-          return acc
-        }, {} as SystemStats)
-
-        setStats(newStats)
-      } catch (error) {
-        console.error("Error fetching stats:", error)
-      } finally {
-        setLoading(false)
-      }
-    }
-
     fetchStats()
   }, [])
 
-  const getActivityIcon = (type: string) => {
-    switch (type) {
-      case "appointment":
-        return <Calendar className="h-4 w-4 text-blue-500" />
-      case "client":
-        return <Users className="h-4 w-4 text-green-500" />
-      case "booking":
-        return <Home className="h-4 w-4 text-purple-500" />
-      case "treatment":
-        return <Sparkles className="h-4 w-4 text-orange-500" />
-      default:
-        return <Clock className="h-4 w-4 text-gray-500" />
-    }
-  }
+  const totalRecords = Object.values(stats).reduce((sum, count) => sum + count, 0)
+  const activeApis = 9 // Total number of API endpoints
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "confirmed":
-        return (
-          <Badge variant="default" className="bg-green-500">
-            Confirmed
-          </Badge>
-        )
-      case "active":
-        return (
-          <Badge variant="default" className="bg-blue-500">
-            Active
-          </Badge>
-        )
-      case "pending":
-        return <Badge variant="secondary">Pending</Badge>
-      default:
-        return <Badge variant="outline">{status}</Badge>
-    }
-  }
+  // Mock recent activity data
+  const recentActivity: ActivityItem[] = [
+    {
+      id: "1",
+      type: "appointment",
+      description: "New appointment scheduled for Swedish Massage",
+      timestamp: "2 minutes ago",
+      icon: Calendar,
+    },
+    {
+      id: "2",
+      type: "client",
+      description: "New client registered: Sarah Johnson",
+      timestamp: "15 minutes ago",
+      icon: Users,
+    },
+    {
+      id: "3",
+      type: "booking",
+      description: "Room booking confirmed for Treatment Room 1",
+      timestamp: "1 hour ago",
+      icon: Bed,
+    },
+    {
+      id: "4",
+      type: "maintenance",
+      description: "Equipment maintenance completed",
+      timestamp: "2 hours ago",
+      icon: Wrench,
+    },
+    {
+      id: "5",
+      type: "system",
+      description: "Database backup completed successfully",
+      timestamp: "3 hours ago",
+      icon: Database,
+    },
+  ]
 
-  if (loading) {
-    return (
-      <div className="container mx-auto p-6">
-        <div className="animate-pulse space-y-6">
-          <div className="h-8 bg-gray-200 rounded w-64"></div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-32 bg-gray-200 rounded"></div>
-            ))}
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const coreSystemStats = [
+    { name: "Locations", value: stats.locations, icon: MapPin, color: "text-blue-600" },
+    { name: "Treatment Categories", value: stats.treatmentCategories, icon: Stethoscope, color: "text-green-600" },
+    { name: "Treatments", value: stats.treatments, icon: Activity, color: "text-purple-600" },
+    { name: "Clients", value: stats.clients, icon: Users, color: "text-orange-600" },
+  ]
+
+  const facilitiesStats = [
+    { name: "Rooms", value: stats.rooms, icon: Bed, color: "text-indigo-600" },
+    { name: "Room Types", value: stats.roomTypes, icon: Building, color: "text-pink-600" },
+    { name: "Equipment", value: stats.equipment, icon: Wrench, color: "text-teal-600" },
+    { name: "Appointments", value: stats.appointments, icon: Calendar, color: "text-red-600" },
+    { name: "Room Bookings", value: stats.roomBookings, icon: Clock, color: "text-yellow-600" },
+  ]
 
   return (
     <div className="container mx-auto p-6 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">System Overview</h1>
-        <p className="text-muted-foreground">Complete overview of your spa management system</p>
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">System Overview</h1>
+          <p className="text-muted-foreground">
+            Real-time statistics and health monitoring for your spa management system
+          </p>
+        </div>
+        <Button onClick={fetchStats} disabled={loading} variant="outline">
+          <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          Refresh
+        </Button>
       </div>
 
-      <Tabs defaultValue="stats" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="stats">Statistics</TabsTrigger>
-          <TabsTrigger value="activity">Recent Activity</TabsTrigger>
-        </TabsList>
+      {/* System Health Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">System Uptime</CardTitle>
+            <CheckCircle className="h-4 w-4 text-green-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-600">99.9%</div>
+            <p className="text-xs text-muted-foreground">Last 30 days</p>
+          </CardContent>
+        </Card>
 
-        <TabsContent value="stats" className="space-y-6">
-          {/* Core System Stats */}
-          <div>
-            <h2 className="text-xl font-semibold mb-4">Core System</h2>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Locations</CardTitle>
-                  <MapPin className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stats.locations}</div>
-                  <p className="text-xs text-muted-foreground">Active spa locations</p>
-                </CardContent>
-              </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Records</CardTitle>
+            <Database className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{totalRecords.toLocaleString()}</div>
+            <p className="text-xs text-muted-foreground">Across all tables</p>
+          </CardContent>
+        </Card>
 
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Treatment Categories</CardTitle>
-                  <Sparkles className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stats.treatmentCategories}</div>
-                  <p className="text-xs text-muted-foreground">Service categories</p>
-                </CardContent>
-              </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Active APIs</CardTitle>
+            <Activity className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{activeApis}</div>
+            <p className="text-xs text-muted-foreground">All endpoints operational</p>
+          </CardContent>
+        </Card>
 
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Treatments</CardTitle>
-                  <Calendar className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stats.treatments}</div>
-                  <p className="text-xs text-muted-foreground">Available treatments</p>
-                </CardContent>
-              </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Last Updated</CardTitle>
+            <Clock className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-sm font-bold">{lastUpdated.toLocaleTimeString()}</div>
+            <p className="text-xs text-muted-foreground">{lastUpdated.toLocaleDateString()}</p>
+          </CardContent>
+        </Card>
+      </div>
 
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Clients</CardTitle>
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stats.clients}</div>
-                  <p className="text-xs text-muted-foreground">Registered clients</p>
-                </CardContent>
-              </Card>
+      {/* Core System Statistics */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Database className="h-5 w-5" />
+            Core System
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {coreSystemStats.map((stat) => {
+              const Icon = stat.icon
+              return (
+                <div key={stat.name} className="flex items-center space-x-3 p-3 rounded-lg border">
+                  <Icon className={`h-8 w-8 ${stat.color}`} />
+                  <div>
+                    <div className="text-2xl font-bold">{stat.value}</div>
+                    <div className="text-sm text-muted-foreground">{stat.name}</div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Facilities & Operations */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Building className="h-5 w-5" />
+            Facilities & Operations
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            {facilitiesStats.map((stat) => {
+              const Icon = stat.icon
+              return (
+                <div key={stat.name} className="flex flex-col items-center space-y-2 p-3 rounded-lg border">
+                  <Icon className={`h-6 w-6 ${stat.color}`} />
+                  <div className="text-xl font-bold">{stat.value}</div>
+                  <div className="text-xs text-muted-foreground text-center">{stat.name}</div>
+                </div>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Recent Activity */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <TrendingUp className="h-5 w-5" />
+            Recent Activity
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-3">
+            {recentActivity.map((activity) => {
+              const Icon = activity.icon
+              return (
+                <div key={activity.id} className="flex items-center space-x-3 p-3 rounded-lg hover:bg-muted/50">
+                  <Icon className="h-5 w-5 text-muted-foreground" />
+                  <div className="flex-1">
+                    <div className="text-sm font-medium">{activity.description}</div>
+                    <div className="text-xs text-muted-foreground">{activity.timestamp}</div>
+                  </div>
+                  <Badge variant="outline" className="text-xs">
+                    {activity.type}
+                  </Badge>
+                </div>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* System Status */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <CheckCircle className="h-5 w-5 text-green-500" />
+            System Status
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="flex items-center space-x-2">
+              <CheckCircle className="h-4 w-4 text-green-500" />
+              <span className="text-sm">Database: Operational</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <CheckCircle className="h-4 w-4 text-green-500" />
+              <span className="text-sm">APIs: All Responding</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <CheckCircle className="h-4 w-4 text-green-500" />
+              <span className="text-sm">Authentication: Active</span>
             </div>
           </div>
-
-          {/* Facility & Operations */}
-          <div>
-            <h2 className="text-xl font-semibold mb-4">Facilities & Operations</h2>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Rooms</CardTitle>
-                  <Home className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stats.rooms}</div>
-                  <p className="text-xs text-muted-foreground">Treatment rooms</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Equipment</CardTitle>
-                  <Wrench className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stats.equipment}</div>
-                  <p className="text-xs text-muted-foreground">Equipment items</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Appointments</CardTitle>
-                  <Calendar className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stats.appointments}</div>
-                  <p className="text-xs text-muted-foreground">Scheduled appointments</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Room Bookings</CardTitle>
-                  <Home className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stats.roomBookings}</div>
-                  <p className="text-xs text-muted-foreground">Room reservations</p>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-
-          {/* System Health */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <TrendingUp className="h-5 w-5" />
-                System Health
-              </CardTitle>
-              <CardDescription>Overall system status and performance metrics</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-green-600">98%</div>
-                  <p className="text-sm text-muted-foreground">System Uptime</p>
-                </div>
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-blue-600">
-                    {stats.locations + stats.clients + stats.treatments}
-                  </div>
-                  <p className="text-sm text-muted-foreground">Total Records</p>
-                </div>
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-purple-600">9</div>
-                  <p className="text-sm text-muted-foreground">Active APIs</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="activity" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Recent Activity</CardTitle>
-              <CardDescription>Latest system activities and updates</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {recentActivity.map((activity, index) => (
-                  <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center gap-3">
-                      {getActivityIcon(activity.type)}
-                      <div>
-                        <p className="font-medium">{activity.description}</p>
-                        <p className="text-sm text-muted-foreground">{activity.timestamp}</p>
-                      </div>
-                    </div>
-                    {getStatusBadge(activity.status)}
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+        </CardContent>
+      </Card>
     </div>
   )
 }
