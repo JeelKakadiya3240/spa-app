@@ -87,17 +87,32 @@ export async function GET(request: NextRequest) {
 
     if (error) {
       console.error("Error fetching appointments:", error)
-      return NextResponse.json({ error: "Failed to fetch appointments", details: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to fetch appointments",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
 
     return NextResponse.json({
       success: true,
       data: appointments || [],
+      appointments: appointments || [], // For backward compatibility
       count: appointments?.length || 0,
     })
   } catch (error) {
     console.error("Unexpected error in appointments API:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
@@ -145,19 +160,34 @@ export async function POST(request: NextRequest) {
 
     if (error) {
       console.error("Error creating appointment:", error)
-      return NextResponse.json({ error: "Failed to create appointment", details: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to create appointment",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
 
     return NextResponse.json(
       {
         success: true,
         data: appointment,
+        appointment: appointment, // For backward compatibility
       },
       { status: 201 },
     )
   } catch (error) {
     console.error("Unexpected error creating appointment:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
@@ -167,7 +197,13 @@ export async function PUT(request: NextRequest) {
     const { id, ...updateData } = body
 
     if (!id) {
-      return NextResponse.json({ error: "Appointment ID is required" }, { status: 400 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Appointment ID is required",
+        },
+        { status: 400 },
+      )
     }
 
     const appointmentData = {
@@ -202,16 +238,31 @@ export async function PUT(request: NextRequest) {
 
     if (error) {
       console.error("Error updating appointment:", error)
-      return NextResponse.json({ error: "Failed to update appointment", details: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to update appointment",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
 
     return NextResponse.json({
       success: true,
       data: appointment,
+      appointment: appointment, // For backward compatibility
     })
   } catch (error) {
     console.error("Unexpected error updating appointment:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
@@ -221,29 +272,53 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get("id")
 
     if (!id) {
-      return NextResponse.json({ error: "Appointment ID is required" }, { status: 400 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Appointment ID is required",
+        },
+        { status: 400 },
+      )
     }
 
-    // Hard delete for appointments (or you could soft delete by updating status to 'cancelled')
+    // Soft delete by updating status to 'cancelled'
     const { data: appointment, error } = await supabaseAdmin
       .from("appointments")
-      .delete()
+      .update({
+        status: "cancelled",
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", id)
       .select()
       .single()
 
     if (error) {
       console.error("Error deleting appointment:", error)
-      return NextResponse.json({ error: "Failed to delete appointment", details: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to delete appointment",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
 
     return NextResponse.json({
       success: true,
-      message: "Appointment deleted successfully",
+      message: "Appointment cancelled successfully",
       data: appointment,
+      appointment: appointment, // For backward compatibility
     })
   } catch (error) {
     console.error("Unexpected error deleting appointment:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
