@@ -2,38 +2,57 @@ import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 
 // Initialize Supabase client
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+function getSupabaseClient() {
+  const supabaseUrl = process.env.SUPABASE_URL
+  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
-if (!supabaseUrl || !supabaseKey) {
-  console.error("Missing Supabase environment variables")
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error("Missing Supabase environment variables")
+  }
+
+  return createClient(supabaseUrl, supabaseKey)
 }
 
-const supabase = createClient(supabaseUrl!, supabaseKey!)
-
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
-    // Validate environment variables
-    if (!supabaseUrl || !supabaseKey) {
+    // Environment validation
+    if (!process.env.SUPABASE_URL) {
       return NextResponse.json(
         {
-          error: "Server configuration error",
-          details: "Missing required environment variables",
-          code: "CONFIG_ERROR",
+          success: false,
+          error: "SUPABASE_URL environment variable is not set",
+          code: "ENV_MISSING_URL",
+          hint: "Check your environment variables configuration",
         },
         { status: 500 },
       )
     }
 
-    // Test database connection
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "SUPABASE_SERVICE_ROLE_KEY environment variable is not set",
+          code: "ENV_MISSING_KEY",
+          hint: "Check your environment variables configuration",
+        },
+        { status: 500 },
+      )
+    }
+
+    const supabase = getSupabaseClient()
+
+    // Test database connection first
     const { data: connectionTest, error: connectionError } = await supabase.from("users").select("count").limit(1)
 
     if (connectionError) {
       return NextResponse.json(
         {
+          success: false,
           error: "Database connection failed",
           details: connectionError.message,
-          code: "DB_CONNECTION_ERROR",
+          code: connectionError.code || "DB_CONNECTION_ERROR",
+          hint: "Check your database connection and table structure",
         },
         { status: 503 },
       )
@@ -43,15 +62,7 @@ export async function GET(request: NextRequest) {
     const { data: users, error } = await supabase
       .from("users")
       .select(`
-        id,
-        email,
-        first_name,
-        last_name,
-        role,
-        is_active,
-        created_at,
-        updated_at,
-        location_id,
+        *,
         locations (
           id,
           name,
@@ -59,34 +70,38 @@ export async function GET(request: NextRequest) {
           state
         )
       `)
+      .eq("is_active", true)
       .order("created_at", { ascending: false })
 
     if (error) {
-      console.error("Supabase query error:", error)
       return NextResponse.json(
         {
+          success: false,
           error: "Failed to fetch users",
           details: error.message,
-          code: error.code || "QUERY_ERROR",
+          code: error.code || "FETCH_ERROR",
+          hint: error.hint || "Check your database permissions and table structure",
         },
         { status: 500 },
       )
     }
 
-    // Return successful response
     return NextResponse.json({
       success: true,
       data: users || [],
       count: users?.length || 0,
-      message: users?.length ? `Found ${users.length} users` : "No users found",
+      message: "Users fetched successfully",
     })
   } catch (error) {
-    console.error("Unexpected error in users API:", error)
+    console.error("Users API Error:", error)
+
     return NextResponse.json(
       {
+        success: false,
         error: "Internal server error",
         details: error instanceof Error ? error.message : "Unknown error",
         code: "INTERNAL_ERROR",
+        hint: "Check server logs for more details",
       },
       { status: 500 },
     )
@@ -95,39 +110,35 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    // Validate environment variables
-    if (!supabaseUrl || !supabaseKey) {
-      return NextResponse.json(
-        {
-          error: "Server configuration error",
-          details: "Missing required environment variables",
-        },
-        { status: 500 },
-      )
-    }
-
+    const supabase = getSupabaseClient()
     const body = await request.json()
-    const { email, first_name, last_name, role, location_id } = body
 
     // Validate required fields
-    if (!email || !first_name || !last_name || !role) {
+    const requiredFields = ["email", "first_name", "last_name", "role"]
+    const missingFields = requiredFields.filter((field) => !body[field])
+
+    if (missingFields.length > 0) {
       return NextResponse.json(
         {
+          success: false,
           error: "Missing required fields",
-          details: "email, first_name, last_name, and role are required",
+          details: `Required fields: ${missingFields.join(", ")}`,
+          code: "VALIDATION_ERROR",
         },
         { status: 400 },
       )
     }
 
     // Check if user already exists
-    const { data: existingUser } = await supabase.from("users").select("id, email").eq("email", email).single()
+    const { data: existingUser } = await supabase.from("users").select("id, email").eq("email", body.email).single()
 
     if (existingUser) {
       return NextResponse.json(
         {
+          success: false,
           error: "User already exists",
-          details: `A user with email ${email} already exists`,
+          details: `A user with email ${body.email} already exists`,
+          code: "DUPLICATE_USER",
         },
         { status: 409 },
       )
@@ -138,23 +149,25 @@ export async function POST(request: NextRequest) {
       .from("users")
       .insert([
         {
-          email,
-          first_name,
-          last_name,
-          role,
-          location_id,
-          is_active: true,
+          email: body.email,
+          first_name: body.first_name,
+          last_name: body.last_name,
+          role: body.role,
+          location_id: body.location_id || null,
+          is_active: body.is_active !== undefined ? body.is_active : true,
         },
       ])
       .select()
       .single()
 
     if (error) {
-      console.error("Error creating user:", error)
       return NextResponse.json(
         {
+          success: false,
           error: "Failed to create user",
           details: error.message,
+          code: error.code || "CREATE_ERROR",
+          hint: error.hint || "Check your data and try again",
         },
         { status: 500 },
       )
@@ -169,11 +182,14 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     )
   } catch (error) {
-    console.error("Unexpected error creating user:", error)
+    console.error("Create User Error:", error)
+
     return NextResponse.json(
       {
+        success: false,
         error: "Internal server error",
         details: error instanceof Error ? error.message : "Unknown error",
+        code: "INTERNAL_ERROR",
       },
       { status: 500 },
     )
