@@ -1,4 +1,4 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export default function TestRoomEquipmentAPILoading() {
@@ -9,41 +9,27 @@ export default function TestRoomEquipmentAPILoading() {
           <Skeleton className="h-8 w-64" />
           <Skeleton className="h-4 w-96" />
         </div>
-        <Skeleton className="h-10 w-32" />
+        <Skeleton className="h-10 w-24" />
       </div>
-
-      <Card>
-        <CardContent className="p-6">
-          <div className="flex items-center gap-4">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-6 w-20" />
-            <Skeleton className="h-6 w-20" />
-            <Skeleton className="h-6 w-20" />
-          </div>
-        </CardContent>
-      </Card>
 
       <div className="grid gap-4">
         {Array.from({ length: 5 }).map((_, index) => (
           <Card key={index}>
             <CardHeader>
-              <CardTitle className="flex items-center justify-between">
+              <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Skeleton className="h-5 w-5 rounded-full" />
-                  <Skeleton className="h-5 w-32" />
+                  <Skeleton className="h-6 w-32" />
                 </div>
                 <div className="flex items-center gap-2">
                   <Skeleton className="h-6 w-16" />
                   <Skeleton className="h-6 w-20" />
                 </div>
-              </CardTitle>
+              </div>
             </CardHeader>
             <CardContent>
-              <Skeleton className="h-4 w-full mb-4" />
-              <div className="space-y-2">
-                <Skeleton className="h-3 w-32" />
-                <Skeleton className="h-20 w-full" />
-              </div>
+              <Skeleton className="h-4 w-full mb-3" />
+              <Skeleton className="h-4 w-24" />
             </CardContent>
           </Card>
         ))}
