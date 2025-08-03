@@ -15,6 +15,8 @@ export async function GET(request: NextRequest) {
     const roomId = searchParams.get("room_id")
     const locationId = searchParams.get("location_id")
 
+    console.log("🔍 Availability check request:", { date, roomId, locationId })
+
     // Validate date parameter
     if (!date) {
       return NextResponse.json(
@@ -40,8 +42,8 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Build query for room availability
-    let query = supabaseAdmin
+    // First, get all rooms
+    let roomsQuery = supabaseAdmin
       .from("rooms")
       .select(`
         id,
@@ -56,45 +58,51 @@ export async function GET(request: NextRequest) {
       .eq("is_active", true)
 
     if (locationId) {
-      query = query.eq("location_id", locationId)
+      roomsQuery = roomsQuery.eq("location_id", locationId)
     }
 
     if (roomId) {
-      query = query.eq("id", roomId)
+      roomsQuery = roomsQuery.eq("id", roomId)
     }
 
-    const { data: rooms, error: roomsError } = await query
+    const { data: rooms, error: roomsError } = await roomsQuery
 
     if (roomsError) {
-      console.error("Error fetching rooms:", roomsError)
+      console.error("❌ Error fetching rooms:", roomsError)
       return NextResponse.json(
         {
           success: false,
           error: "Failed to fetch rooms",
           message: roomsError.message,
+          details: roomsError,
         },
         { status: 500 },
       )
     }
 
-    // Get existing bookings for the date
+    console.log("✅ Found rooms:", rooms?.length || 0)
+
+    // Get existing bookings for the date using the correct column name
     const { data: bookings, error: bookingsError } = await supabaseAdmin
       .from("room_bookings")
-      .select("room_id, start_time, end_time, status")
+      .select("room_id, start_time, end_time, status, booking_date")
       .eq("booking_date", date)
       .neq("status", "cancelled")
 
     if (bookingsError) {
-      console.error("Error fetching bookings:", bookingsError)
+      console.error("❌ Error fetching bookings:", bookingsError)
       return NextResponse.json(
         {
           success: false,
           error: "Failed to fetch bookings",
           message: bookingsError.message,
+          details: bookingsError,
         },
         { status: 500 },
       )
     }
+
+    console.log("✅ Found bookings:", bookings?.length || 0)
 
     // Calculate availability for each room
     const availability =
@@ -125,8 +133,11 @@ export async function GET(request: NextRequest) {
           timeSlots,
           totalSlots: timeSlots.length,
           availableSlots: timeSlots.filter((slot) => slot.available).length,
+          bookings: roomBookings,
         }
       }) || []
+
+    console.log("✅ Calculated availability for", availability.length, "rooms")
 
     return NextResponse.json({
       success: true,
@@ -136,15 +147,17 @@ export async function GET(request: NextRequest) {
         date,
         totalRooms: availability.length,
         roomsWithAvailability: availability.filter((room) => room.availableSlots > 0).length,
+        totalBookings: bookings?.length || 0,
       },
     })
   } catch (error) {
-    console.error("Availability check error:", error)
+    console.error("❌ Availability check error:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
         message: error instanceof Error ? error.message : "Unknown error",
+        details: error,
       },
       { status: 500 },
     )

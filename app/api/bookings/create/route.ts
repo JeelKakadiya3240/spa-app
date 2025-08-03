@@ -18,11 +18,13 @@ export async function GET(request: NextRequest) {
     const limit = Number.parseInt(searchParams.get("limit") || "50")
     const offset = Number.parseInt(searchParams.get("offset") || "0")
 
+    console.log("🔍 Fetching bookings with filters:", { clientId, locationId, date, status, limit, offset })
+
     let query = supabaseAdmin
       .from("appointments")
       .select(`
         *,
-        client_profiles(
+        client_profiles!inner(
           id,
           first_name,
           last_name,
@@ -73,16 +75,19 @@ export async function GET(request: NextRequest) {
     const { data: bookings, error, count } = await query
 
     if (error) {
-      console.error("Error fetching bookings:", error)
+      console.error("❌ Error fetching bookings:", error)
       return NextResponse.json(
         {
           success: false,
           error: "Failed to fetch bookings",
           message: error.message,
+          details: error,
         },
         { status: 500 },
       )
     }
+
+    console.log("✅ Successfully fetched", bookings?.length || 0, "bookings")
 
     return NextResponse.json({
       success: true,
@@ -96,12 +101,13 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error) {
-    console.error("Unexpected error fetching bookings:", error)
+    console.error("❌ Unexpected error fetching bookings:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
         message: error instanceof Error ? error.message : "Unknown error",
+        details: error,
       },
       { status: 500 },
     )
@@ -125,6 +131,15 @@ export async function POST(request: NextRequest) {
       status = "scheduled",
     } = body
 
+    console.log("🔍 Creating booking with data:", {
+      client_id,
+      treatment_id,
+      location_id,
+      room_id,
+      appointment_date,
+      appointment_time,
+    })
+
     // Validate required fields
     if (!client_id || !treatment_id || !location_id || !appointment_date || !appointment_time) {
       return NextResponse.json(
@@ -132,6 +147,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: "Missing required fields",
           message: "client_id, treatment_id, location_id, appointment_date, and appointment_time are required",
+          received: { client_id, treatment_id, location_id, appointment_date, appointment_time },
         },
         { status: 400 },
       )
@@ -163,22 +179,38 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Verify client exists
+    const { data: client, error: clientError } = await supabaseAdmin
+      .from("client_profiles")
+      .select("id, first_name, last_name, email")
+      .eq("id", client_id)
+      .single()
+
+    if (clientError || !client) {
+      console.error("❌ Client not found:", clientError)
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Client not found",
+          message: `No client found with ID: ${client_id}`,
+        },
+        { status: 404 },
+      )
+    }
+
     // Check if room is available (if room_id provided)
     if (room_id) {
       const endTime = calculateEndTime(appointment_time, duration || 60)
 
       const { data: conflictingBookings, error: availabilityError } = await supabaseAdmin
         .from("room_bookings")
-        .select("id")
+        .select("id, start_time, end_time")
         .eq("room_id", room_id)
         .eq("booking_date", appointment_date)
         .neq("status", "cancelled")
-        .or(
-          `and(start_time.lte.${appointment_time},end_time.gt.${appointment_time}),and(start_time.lt.${endTime},end_time.gte.${endTime}),and(start_time.gte.${appointment_time},end_time.lte.${endTime})`,
-        )
 
       if (availabilityError) {
-        console.error("Error checking room availability:", availabilityError)
+        console.error("❌ Error checking room availability:", availabilityError)
         return NextResponse.json(
           {
             success: false,
@@ -189,12 +221,24 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      if (conflictingBookings && conflictingBookings.length > 0) {
+      // Check for time conflicts
+      const hasConflict = conflictingBookings?.some((booking) => {
+        const bookingStart = booking.start_time
+        const bookingEnd = booking.end_time
+        return (
+          (appointment_time >= bookingStart && appointment_time < bookingEnd) ||
+          (endTime > bookingStart && endTime <= bookingEnd) ||
+          (appointment_time <= bookingStart && endTime >= bookingEnd)
+        )
+      })
+
+      if (hasConflict) {
         return NextResponse.json(
           {
             success: false,
             error: "Room not available",
             message: "The room is already booked for the specified time slot",
+            conflictingBookings,
           },
           { status: 409 },
         )
@@ -218,28 +262,33 @@ export async function POST(request: NextRequest) {
       updated_at: new Date().toISOString(),
     }
 
+    console.log("🔄 Inserting appointment:", appointmentData)
+
     const { data: appointment, error: appointmentError } = await supabaseAdmin
       .from("appointments")
       .insert([appointmentData])
       .select(`
         *,
-        client_profiles(id, first_name, last_name, email),
+        client_profiles!inner(id, first_name, last_name, email, full_name),
         treatments(id, name, duration, base_price),
         locations(id, name, city, state)
       `)
       .single()
 
     if (appointmentError) {
-      console.error("Error creating appointment:", appointmentError)
+      console.error("❌ Error creating appointment:", appointmentError)
       return NextResponse.json(
         {
           success: false,
           error: "Failed to create appointment",
           message: appointmentError.message,
+          details: appointmentError,
         },
         { status: 500 },
       )
     }
+
+    console.log("✅ Appointment created successfully:", appointment.id)
 
     // Create room booking if room_id provided
     if (room_id) {
@@ -250,8 +299,8 @@ export async function POST(request: NextRequest) {
         start_time: appointment_time,
         end_time: calculateEndTime(appointment_time, duration || 60),
         status: "confirmed",
-        purpose: "treatment",
-        notes: `Appointment: ${appointment.id}`,
+        title: `Appointment: ${client.first_name} ${client.last_name}`,
+        description: `Treatment appointment for ${client.first_name} ${client.last_name}`,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }
@@ -259,8 +308,10 @@ export async function POST(request: NextRequest) {
       const { error: roomBookingError } = await supabaseAdmin.from("room_bookings").insert([roomBookingData])
 
       if (roomBookingError) {
-        console.error("Error creating room booking:", roomBookingError)
+        console.error("❌ Error creating room booking:", roomBookingError)
         // Don't fail the appointment creation, but log the error
+      } else {
+        console.log("✅ Room booking created successfully")
       }
     }
 
@@ -273,12 +324,13 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     )
   } catch (error) {
-    console.error("Unexpected error creating appointment:", error)
+    console.error("❌ Unexpected error creating appointment:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
         message: error instanceof Error ? error.message : "Unknown error",
+        details: error,
       },
       { status: 500 },
     )

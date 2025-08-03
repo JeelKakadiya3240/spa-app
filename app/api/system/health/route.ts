@@ -1,116 +1,120 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 
+const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+  },
+})
+
 export async function GET() {
   try {
-    const checks = {
-      database: false,
-      api: false,
-      authentication: false,
-      environment: false,
+    const healthChecks = {
+      database: { status: "unknown", responseTime: 0, error: null },
+      authentication: { status: "unknown", responseTime: 0, error: null },
+      storage: { status: "unknown", responseTime: 0, error: null },
+      api: { status: "unknown", responseTime: 0, error: null },
     }
 
-    const details: any = {}
-
-    // Check environment variables
+    // Database health check
+    const dbStart = Date.now()
     try {
-      const hasRequiredEnv = !!(
-        process.env.NEXT_PUBLIC_SUPABASE_URL &&
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
-        process.env.SUPABASE_SERVICE_ROLE_KEY
-      )
-      checks.environment = hasRequiredEnv
-      details.environment = { hasRequiredEnv }
-    } catch (error) {
-      checks.environment = false
-      details.environment = { error: error instanceof Error ? error.message : "Unknown error" }
-    }
+      const { data, error } = await supabaseAdmin.from("locations").select("id").limit(1)
 
-    // Check database connection
-    try {
-      if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-        const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
-          auth: {
-            autoRefreshToken: false,
-            persistSession: false,
-          },
-        })
-
-        const { data, error } = await supabase.from("locations").select("count", { count: "exact", head: true })
-
-        checks.database = !error
-        details.database = {
-          connected: !error,
-          error: error?.message,
-          tablesAccessible: !error,
-        }
+      healthChecks.database = {
+        status: error ? "unhealthy" : "healthy",
+        responseTime: Date.now() - dbStart,
+        error: error?.message || null,
       }
     } catch (error) {
-      checks.database = false
-      details.database = {
-        connected: false,
-        error: error instanceof Error ? error.message : "Unknown error",
+      healthChecks.database = {
+        status: "unhealthy",
+        responseTime: Date.now() - dbStart,
+        error: error instanceof Error ? error.message : "Database connection failed",
       }
     }
 
-    // Check authentication
+    // Authentication health check
+    const authStart = Date.now()
     try {
-      checks.authentication = !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
-      details.authentication = { configured: checks.authentication }
-    } catch (error) {
-      checks.authentication = false
-      details.authentication = {
-        configured: false,
-        error: error instanceof Error ? error.message : "Unknown error",
-      }
-    }
+      const { data, error } = await supabaseAdmin.auth.admin.listUsers({
+        page: 1,
+        perPage: 1,
+      })
 
-    // Check API endpoints
-    try {
-      const apiEndpoints = [
-        "/api/locations",
-        "/api/rooms",
-        "/api/treatments",
-        "/api/users/profiles",
-        "/api/bookings/create",
-      ]
-
-      checks.api = true // Assume API is healthy if we can respond
-      details.api = {
-        healthy: apiEndpoints.length,
-        total: apiEndpoints.length,
-        endpoints: apiEndpoints,
+      healthChecks.authentication = {
+        status: error ? "unhealthy" : "healthy",
+        responseTime: Date.now() - authStart,
+        error: error?.message || null,
       }
     } catch (error) {
-      checks.api = false
-      details.api = {
-        healthy: 0,
-        error: error instanceof Error ? error.message : "Unknown error",
+      healthChecks.authentication = {
+        status: "unhealthy",
+        responseTime: Date.now() - authStart,
+        error: error instanceof Error ? error.message : "Auth service failed",
       }
     }
 
-    const passedChecks = Object.values(checks).filter(Boolean).length
-    const totalChecks = Object.keys(checks).length
-    const healthScore = Math.round((passedChecks / totalChecks) * 100)
+    // Storage health check
+    const storageStart = Date.now()
+    try {
+      const { data, error } = await supabaseAdmin.storage.listBuckets()
+
+      healthChecks.storage = {
+        status: error ? "unhealthy" : "healthy",
+        responseTime: Date.now() - storageStart,
+        error: error?.message || null,
+      }
+    } catch (error) {
+      healthChecks.storage = {
+        status: "unhealthy",
+        responseTime: Date.now() - storageStart,
+        error: error instanceof Error ? error.message : "Storage service failed",
+      }
+    }
+
+    // API health check
+    const apiStart = Date.now()
+    try {
+      const { data, error } = await supabaseAdmin.from("treatments").select("id").limit(1)
+
+      healthChecks.api = {
+        status: error ? "unhealthy" : "healthy",
+        responseTime: Date.now() - apiStart,
+        error: error?.message || null,
+      }
+    } catch (error) {
+      healthChecks.api = {
+        status: "unhealthy",
+        responseTime: Date.now() - apiStart,
+        error: error instanceof Error ? error.message : "API service failed",
+      }
+    }
+
+    const healthyServices = Object.values(healthChecks).filter((check) => check.status === "healthy").length
+    const totalServices = Object.keys(healthChecks).length
+    const overallScore = Math.round((healthyServices / totalServices) * 100)
 
     return NextResponse.json({
-      success: healthScore >= 75,
-      message: `System health: ${healthScore}% (${passedChecks}/${totalChecks} checks passed)`,
-      data: {
-        score: healthScore,
-        passed: passedChecks,
-        total: totalChecks,
+      success: true,
+      data: healthChecks,
+      score: overallScore,
+      status: overallScore >= 75 ? "healthy" : overallScore >= 50 ? "warning" : "critical",
+      summary: {
+        healthy: healthyServices,
+        total: totalServices,
+        avgResponseTime: Math.round(
+          Object.values(healthChecks).reduce((sum, check) => sum + check.responseTime, 0) / totalServices,
+        ),
       },
-      checks,
-      details,
     })
   } catch (error) {
-    console.error("Health check error:", error)
     return NextResponse.json(
       {
         success: false,
-        message: "Health check failed",
-        error: error instanceof Error ? error.message : "Unknown error",
+        error: "Health check failed",
+        message: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )
