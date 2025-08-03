@@ -1,5 +1,59 @@
+import { createServerClient } from "@supabase/ssr"
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
+
+export async function POST(request: NextRequest) {
+  try {
+    const { access_token, refresh_token } = await request.json()
+
+    if (!access_token || !refresh_token) {
+      return NextResponse.json({ error: "Missing tokens" }, { status: 400 })
+    }
+
+    const response = NextResponse.json({ success: true })
+
+    const supabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        cookies: {
+          get() {
+            return undefined
+          },
+          set(name: string, value: string, options: any) {
+            response.cookies.set({
+              name,
+              value,
+              ...options,
+            })
+          },
+          remove(name: string, options: any) {
+            response.cookies.set({
+              name,
+              value: "",
+              ...options,
+            })
+          },
+        },
+      },
+    )
+
+    // Set the session using the tokens
+    const { error } = await supabase.auth.setSession({
+      access_token,
+      refresh_token,
+    })
+
+    if (error) {
+      console.error("❌ Error setting session:", error)
+      return NextResponse.json({ error: "Failed to set session", details: error.message }, { status: 500 })
+    }
+
+    return response
+  } catch (error) {
+    console.error("❌ Error setting session:", error)
+    return NextResponse.json({ error: "Failed to set session" }, { status: 500 })
+  }
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -15,46 +69,51 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Create Supabase client
-    const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+    const response = NextResponse.json({ success: true })
 
-    // Try to get session from Authorization header
-    const authHeader = request.headers.get("Authorization")
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return NextResponse.json({
-        success: true,
-        authenticated: false,
-        message: "No authentication token provided",
-        data: null,
-      })
-    }
+    const supabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        cookies: {
+          get(name: string) {
+            return request.cookies.get(name)?.value
+          },
+          set(name: string, value: string, options: any) {
+            response.cookies.set({
+              name,
+              value,
+              ...options,
+            })
+          },
+          remove(name: string, options: any) {
+            response.cookies.set({
+              name,
+              value: "",
+              ...options,
+            })
+          },
+        },
+      },
+    )
 
-    const token = authHeader.replace("Bearer ", "")
-
-    // Verify the token
+    // Get session
     const {
-      data: { user },
+      data: { session },
       error,
-    } = await supabase.auth.getUser(token)
+    } = await supabase.auth.getSession()
 
-    if (error || !user) {
+    if (error || !session) {
       return NextResponse.json({
         success: true,
         authenticated: false,
-        message: "Invalid or expired token",
+        message: "No valid session found",
         data: null,
       })
     }
 
     // Get user profile if user exists
-    const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    })
-
-    const { data: profile, error: profileError } = await supabaseAdmin
+    const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select(`
         *,
@@ -64,7 +123,7 @@ export async function GET(request: NextRequest) {
           locations(id, name, city, state)
         )
       `)
-      .eq("id", user.id)
+      .eq("id", session.user.id)
       .single()
 
     if (profileError && profileError.code !== "PGRST116") {
@@ -77,13 +136,18 @@ export async function GET(request: NextRequest) {
       message: "User authenticated successfully",
       data: {
         user: {
-          id: user.id,
-          email: user.email,
-          email_confirmed_at: user.email_confirmed_at,
-          last_sign_in_at: user.last_sign_in_at,
-          created_at: user.created_at,
+          id: session.user.id,
+          email: session.user.email,
+          email_confirmed_at: session.user.email_confirmed_at,
+          last_sign_in_at: session.user.last_sign_in_at,
+          created_at: session.user.created_at,
         },
         profile: profile || null,
+        session: {
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+          expires_at: session.expires_at,
+        },
       },
     })
   } catch (error) {
@@ -92,63 +156,6 @@ export async function GET(request: NextRequest) {
       {
         success: false,
         error: "Session check failed",
-        message: error instanceof Error ? error.message : "Unknown error",
-      },
-      { status: 500 },
-    )
-  }
-}
-
-export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json()
-    const { email, password } = body
-
-    if (!email || !password) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Missing credentials",
-          message: "Email and password are required",
-        },
-        { status: 400 },
-      )
-    }
-
-    // Create Supabase client
-    const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
-
-    // Attempt to sign in
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
-
-    if (error) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Authentication failed",
-          message: error.message,
-        },
-        { status: 401 },
-      )
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: "Authentication successful",
-      data: {
-        user: data.user,
-        session: data.session,
-      },
-    })
-  } catch (error) {
-    console.error("Authentication error:", error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Authentication failed",
         message: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
