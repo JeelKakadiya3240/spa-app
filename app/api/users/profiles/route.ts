@@ -8,318 +8,206 @@ const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, proces
   },
 })
 
+const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const userId = searchParams.get("user_id")
-    const role = searchParams.get("role")
-    const locationId = searchParams.get("location_id")
-    const isActive = searchParams.get("is_active")
-    const limit = Number.parseInt(searchParams.get("limit") || "50")
-    const offset = Number.parseInt(searchParams.get("offset") || "0")
+    const userId = searchParams.get("userId")
+    const includeLocations = searchParams.get("includeLocations") === "true"
 
-    console.log("🔍 Fetching user profiles with filters:", { userId, role, locationId, isActive, limit, offset })
-
-    let query = supabaseAdmin
-      .from("user_profiles")
-      .select(`
-        *,
-        user_location_assignments(
-          location_id,
-          locations(id, name, city, state)
-        )
-      `)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1)
-
-    // Apply filters
     if (userId) {
-      query = query.eq("id", userId)
-    }
+      // Get specific user profile
+      const { data: profile, error: profileError } = await supabase
+        .from("user_profiles")
+        .select("*")
+        .eq("id", userId)
+        .single()
 
-    if (role) {
-      query = query.eq("role", role)
-    }
+      if (profileError) {
+        console.error("Profile fetch error:", profileError)
+        return NextResponse.json({ error: "Profile not found" }, { status: 404 })
+      }
 
-    if (locationId) {
-      query = query.eq("user_location_assignments.location_id", locationId)
-    }
+      let locationAssignments = []
+      if (includeLocations) {
+        // Fetch location assignments separately to avoid relationship conflicts
+        const { data: assignments, error: assignmentError } = await supabase
+          .from("user_location_assignments")
+          .select(`
+            *,
+            locations (
+              id,
+              name,
+              slug,
+              address,
+              city,
+              state,
+              zip_code,
+              phone,
+              email
+            )
+          `)
+          .eq("user_id", userId)
+          .eq("is_active", true)
 
-    if (isActive !== null) {
-      query = query.eq("is_active", isActive === "true")
-    }
+        if (!assignmentError && assignments) {
+          locationAssignments = assignments
+        }
+      }
 
-    const { data: profiles, error, count } = await query
-
-    if (error) {
-      console.error("❌ Error fetching user profiles:", error)
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Failed to fetch user profiles",
-          message: error.message,
-          details: error,
+      return NextResponse.json({
+        success: true,
+        data: {
+          ...profile,
+          locationAssignments: includeLocations ? locationAssignments : undefined,
         },
-        { status: 500 },
-      )
+      })
     }
 
-    console.log("✅ Successfully fetched", profiles?.length || 0, "user profiles")
+    // Get all user profiles
+    const { data: profiles, error: profilesError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .order("created_at", { ascending: false })
 
-    // Transform the data to include location information
-    const transformedProfiles =
-      profiles?.map((profile) => ({
-        ...profile,
-        locations: profile.user_location_assignments?.map((assignment: any) => assignment.locations) || [],
-        location_count: profile.user_location_assignments?.length || 0,
-      })) || []
+    if (profilesError) {
+      console.error("Profiles fetch error:", profilesError)
+      return NextResponse.json({ error: "Failed to fetch profiles" }, { status: 500 })
+    }
+
+    // If including locations, fetch assignments for all users
+    if (includeLocations && profiles) {
+      const userIds = profiles.map((p) => p.id)
+      const { data: allAssignments } = await supabase
+        .from("user_location_assignments")
+        .select(`
+          user_id,
+          locations (
+            id,
+            name,
+            slug,
+            city,
+            state
+          )
+        `)
+        .in("user_id", userIds)
+        .eq("is_active", true)
+
+      // Group assignments by user_id
+      const assignmentsByUser = (allAssignments || []).reduce(
+        (acc, assignment) => {
+          if (!acc[assignment.user_id]) {
+            acc[assignment.user_id] = []
+          }
+          acc[assignment.user_id].push(assignment)
+          return acc
+        },
+        {} as Record<string, any[]>,
+      )
+
+      // Add assignments to profiles
+      profiles.forEach((profile) => {
+        profile.locationAssignments = assignmentsByUser[profile.id] || []
+      })
+    }
 
     return NextResponse.json({
       success: true,
-      data: transformedProfiles,
-      count: transformedProfiles.length,
-      total: count,
-      pagination: {
-        limit,
-        offset,
-        hasMore: transformedProfiles.length === limit,
-      },
+      data: profiles,
+      count: profiles.length,
     })
   } catch (error) {
-    console.error("❌ Unexpected error fetching user profiles:", error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Internal server error",
-        message: error instanceof Error ? error.message : "Unknown error",
-        details: error,
-      },
-      { status: 500 },
-    )
+    console.error("User profiles API error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-
-    const { id, first_name, last_name, email, phone, role = "staff", is_active = true, location_ids = [] } = body
-
-    console.log("🔍 Creating user profile with data:", body)
+    const {
+      email,
+      full_name,
+      role = "staff",
+      phone,
+      emergency_contact,
+      emergency_phone,
+      hire_date,
+      hourly_rate,
+      is_active = true,
+      location_ids = [],
+    } = body
 
     // Validate required fields
-    if (!id || !first_name || !last_name || !email) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Missing required fields",
-          message: "id, first_name, last_name, and email are required",
-          received: { id, first_name, last_name, email },
-        },
-        { status: 400 },
-      )
+    if (!email || !full_name) {
+      return NextResponse.json({ error: "Email and full name are required" }, { status: 400 })
     }
 
-    // Validate email format
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(email)) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Invalid email format",
-          message: "Please provide a valid email address",
-        },
-        { status: 400 },
-      )
-    }
-
-    // Create the user profile
-    const profileData = {
-      id,
-      first_name,
-      last_name,
-      full_name: `${first_name} ${last_name}`,
-      email,
-      phone,
-      role,
-      is_active,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
-
-    console.log("🔄 Inserting user profile:", profileData)
-
-    const { data: profile, error: profileError } = await supabaseAdmin
+    // Create user profile
+    const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
-      .insert([profileData])
+      .insert({
+        email,
+        full_name,
+        role,
+        phone,
+        emergency_contact,
+        emergency_phone,
+        hire_date,
+        hourly_rate,
+        is_active,
+      })
       .select()
       .single()
 
     if (profileError) {
-      console.error("❌ Error creating user profile:", profileError)
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Failed to create user profile",
-          message: profileError.message,
-          details: profileError,
-        },
-        { status: 500 },
-      )
+      console.error("Profile creation error:", profileError)
+      return NextResponse.json({ error: "Failed to create profile" }, { status: 500 })
     }
 
-    console.log("✅ User profile created successfully:", profile.id)
-
-    // Create location assignments if provided
+    // Assign to locations if provided
     if (location_ids.length > 0) {
-      const locationAssignments = location_ids.map((locationId: string) => ({
-        user_id: id,
+      const assignments = location_ids.map((locationId: string) => ({
+        user_id: profile.id,
         location_id: locationId,
-        created_at: new Date().toISOString(),
+        assigned_by: profile.id, // Self-assigned for now
+        is_active: true,
       }))
 
-      const { error: assignmentError } = await supabaseAdmin
-        .from("user_location_assignments")
-        .insert(locationAssignments)
+      const { error: assignmentError } = await supabase.from("user_location_assignments").insert(assignments)
 
       if (assignmentError) {
-        console.error("❌ Error creating location assignments:", assignmentError)
-        // Don't fail the profile creation, but log the error
-      } else {
-        console.log("✅ Location assignments created successfully")
+        console.error("Location assignment error:", assignmentError)
+        // Don't fail the whole operation, just log the error
       }
     }
 
-    return NextResponse.json(
-      {
-        success: true,
-        data: profile,
-        message: "User profile created successfully",
-      },
-      { status: 201 },
-    )
+    return NextResponse.json({
+      success: true,
+      data: profile,
+      message: "User profile created successfully",
+    })
   } catch (error) {
-    console.error("❌ Unexpected error creating user profile:", error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Internal server error",
-        message: error instanceof Error ? error.message : "Unknown error",
-        details: error,
-      },
-      { status: 500 },
-    )
+    console.error("User profile creation error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
 
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json()
-    const { id, ...updateData } = body
+    const { id, location_ids, ...updateData } = body
 
     if (!id) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "User ID is required",
-          message: "Please provide a user ID to update",
-        },
-        { status: 400 },
-      )
+      return NextResponse.json({ error: "User ID is required" }, { status: 400 })
     }
 
-    console.log("🔄 Updating user profile:", id, updateData)
-
-    // Update full_name if first_name or last_name changed
-    if (updateData.first_name || updateData.last_name) {
-      const { data: currentProfile } = await supabaseAdmin
-        .from("user_profiles")
-        .select("first_name, last_name")
-        .eq("id", id)
-        .single()
-
-      if (currentProfile) {
-        const firstName = updateData.first_name || currentProfile.first_name
-        const lastName = updateData.last_name || currentProfile.last_name
-        updateData.full_name = `${firstName} ${lastName}`
-      }
-    }
-
-    const profileData = {
-      ...updateData,
-      updated_at: new Date().toISOString(),
-    }
-
-    const { data: profile, error: profileError } = await supabaseAdmin
-      .from("user_profiles")
-      .update(profileData)
-      .eq("id", id)
-      .select(`
-        *,
-        user_location_assignments(
-          location_id,
-          locations(id, name, city, state)
-        )
-      `)
-      .single()
-
-    if (profileError) {
-      console.error("❌ Error updating user profile:", profileError)
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Failed to update user profile",
-          message: profileError.message,
-          details: profileError,
-        },
-        { status: 500 },
-      )
-    }
-
-    console.log("✅ User profile updated successfully:", profile.id)
-
-    return NextResponse.json({
-      success: true,
-      data: profile,
-      message: "User profile updated successfully",
-    })
-  } catch (error) {
-    console.error("❌ Unexpected error updating user profile:", error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Internal server error",
-        message: error instanceof Error ? error.message : "Unknown error",
-        details: error,
-      },
-      { status: 500 },
-    )
-  }
-}
-
-export async function DELETE(request: NextRequest) {
-  try {
-    const { searchParams } = new URL(request.url)
-    const id = searchParams.get("id")
-
-    if (!id) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "User ID is required",
-          message: "Please provide a user ID to delete",
-        },
-        { status: 400 },
-      )
-    }
-
-    console.log("🔄 Soft deleting user profile:", id)
-
-    // Soft delete by setting is_active to false
-    const { data: profile, error: profileError } = await supabaseAdmin
+    // Update user profile
+    const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .update({
-        is_active: false,
+        ...updateData,
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
@@ -327,19 +215,70 @@ export async function DELETE(request: NextRequest) {
       .single()
 
     if (profileError) {
-      console.error("❌ Error deleting user profile:", profileError)
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Failed to delete user profile",
-          message: profileError.message,
-          details: profileError,
-        },
-        { status: 500 },
-      )
+      console.error("Profile update error:", profileError)
+      return NextResponse.json({ error: "Failed to update profile" }, { status: 500 })
     }
 
-    console.log("✅ User profile deleted successfully:", profile.id)
+    // Update location assignments if provided
+    if (location_ids !== undefined) {
+      // Deactivate existing assignments
+      await supabase.from("user_location_assignments").update({ is_active: false }).eq("user_id", id)
+
+      // Create new assignments
+      if (location_ids.length > 0) {
+        const assignments = location_ids.map((locationId: string) => ({
+          user_id: id,
+          location_id: locationId,
+          assigned_by: id, // Self-assigned for now
+          is_active: true,
+        }))
+
+        const { error: assignmentError } = await supabase.from("user_location_assignments").insert(assignments)
+
+        if (assignmentError) {
+          console.error("Location assignment error:", assignmentError)
+        }
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: profile,
+      message: "User profile updated successfully",
+    })
+  } catch (error) {
+    console.error("User profile update error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url)
+    const userId = searchParams.get("userId")
+
+    if (!userId) {
+      return NextResponse.json({ error: "User ID is required" }, { status: 400 })
+    }
+
+    // Soft delete - set is_active to false
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .update({
+        is_active: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", userId)
+      .select()
+      .single()
+
+    if (profileError) {
+      console.error("Profile deletion error:", profileError)
+      return NextResponse.json({ error: "Failed to delete profile" }, { status: 500 })
+    }
+
+    // Deactivate location assignments
+    await supabase.from("user_location_assignments").update({ is_active: false }).eq("user_id", userId)
 
     return NextResponse.json({
       success: true,
@@ -347,15 +286,7 @@ export async function DELETE(request: NextRequest) {
       message: "User profile deleted successfully",
     })
   } catch (error) {
-    console.error("❌ Unexpected error deleting user profile:", error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Internal server error",
-        message: error instanceof Error ? error.message : "Unknown error",
-        details: error,
-      },
-      { status: 500 },
-    )
+    console.error("User profile deletion error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
