@@ -16,17 +16,33 @@ export async function GET(request: NextRequest) {
         name,
         capacity,
         location_id,
+        room_type_id,
+        description,
         is_active,
-        room_type:room_types(
+        created_at,
+        updated_at,
+        room_types(
           id,
           name,
-          color
+          description,
+          color,
+          icon
         ),
-        equipment:room_equipment(
-          equipment:equipment(
+        locations(
+          id,
+          name,
+          slug
+        ),
+        room_equipment(
+          id,
+          equipment_id,
+          quantity,
+          is_built_in,
+          equipment(
             id,
             name,
-            type
+            description,
+            is_portable
           )
         )
       `)
@@ -57,7 +73,7 @@ export async function GET(request: NextRequest) {
         const requiredEquipmentIds = requirements.map((r) => r.equipment_id)
 
         filteredRooms = rooms.filter((room) => {
-          const roomEquipmentIds = room.equipment?.map((e: any) => e.equipment.id) || []
+          const roomEquipmentIds = room.room_equipment?.map((re: any) => re.equipment.id) || []
           return requiredEquipmentIds.every((reqId) => roomEquipmentIds.includes(reqId))
         })
       }
@@ -66,6 +82,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       rooms: filteredRooms,
+      count: filteredRooms.length,
+      total_available: rooms?.length || 0,
     })
   } catch (error) {
     console.error("Rooms API error:", error)

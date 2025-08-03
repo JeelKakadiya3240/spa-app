@@ -9,7 +9,18 @@ export async function GET(request: NextRequest) {
     const portable = searchParams.get("portable")
     const active = searchParams.get("active")
 
-    let query = supabase.from("equipment").select("*").order("name")
+    let query = supabase
+      .from("equipment")
+      .select(`
+        id,
+        name,
+        description,
+        is_portable,
+        is_active,
+        created_at,
+        updated_at
+      `)
+      .order("name")
 
     if (portable !== null) {
       query = query.eq("is_portable", portable === "true")
@@ -19,14 +30,18 @@ export async function GET(request: NextRequest) {
       query = query.eq("is_active", active === "true")
     }
 
-    const { data, error } = await query
+    const { data: equipment, error } = await query
 
     if (error) {
       console.error("Error fetching equipment:", error)
       return NextResponse.json({ error: "Failed to fetch equipment" }, { status: 500 })
     }
 
-    return NextResponse.json(data)
+    return NextResponse.json({
+      success: true,
+      equipment: equipment || [],
+      count: equipment?.length || 0,
+    })
   } catch (error) {
     console.error("Equipment API error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -36,22 +51,22 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { name, description, is_portable = true, is_active = true } = body
+    const { name, description, is_portable = false, is_active = true } = body
 
     if (!name) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 })
     }
 
-    const { data, error } = await supabase
+    const { data: equipment, error } = await supabase
       .from("equipment")
-      .insert([
-        {
-          name,
-          description,
-          is_portable,
-          is_active,
-        },
-      ])
+      .insert({
+        name,
+        description,
+        is_portable,
+        is_active,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
       .select()
       .single()
 
@@ -60,7 +75,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to create equipment" }, { status: 500 })
     }
 
-    return NextResponse.json(data, { status: 201 })
+    return NextResponse.json({
+      success: true,
+      equipment,
+    })
   } catch (error) {
     console.error("Equipment creation error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

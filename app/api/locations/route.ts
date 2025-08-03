@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       locations: locations || [],
+      count: locations?.length || 0,
     })
   } catch (error) {
     console.error("Locations API error:", error)
