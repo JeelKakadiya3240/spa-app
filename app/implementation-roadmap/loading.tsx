@@ -1,36 +1,36 @@
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Badge } from "@/components/ui/badge"
+import { Shield, Calendar, TrendingUp, Rocket } from "lucide-react"
 
 export default function ImplementationRoadmapLoading() {
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div className="space-y-2">
-          <Skeleton className="h-8 w-80" />
+          <Skeleton className="h-8 w-64" />
           <Skeleton className="h-4 w-96" />
         </div>
-        <div className="text-right space-y-1">
-          <Skeleton className="h-8 w-16" />
-          <Skeleton className="h-4 w-24" />
-        </div>
+        <Skeleton className="h-6 w-32" />
       </div>
 
-      {/* Overall Progress Skeleton */}
+      {/* Overall Progress Loading */}
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-2">
             <Skeleton className="h-5 w-5" />
             <Skeleton className="h-6 w-32" />
-          </div>
+          </CardTitle>
+          <Skeleton className="h-4 w-64" />
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
             <Skeleton className="h-3 w-full" />
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="space-y-2">
-                  <Skeleton className="h-8 w-12 mx-auto" />
-                  <Skeleton className="h-4 w-20 mx-auto" />
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i}>
+                  <Skeleton className="h-8 w-12 mx-auto mb-2" />
+                  <Skeleton className="h-4 w-16 mx-auto" />
                 </div>
               ))}
             </div>
@@ -38,42 +38,55 @@ export default function ImplementationRoadmapLoading() {
         </CardContent>
       </Card>
 
-      {/* Phase Tabs Skeleton */}
-      <div className="space-y-4">
-        <div className="grid grid-cols-4 gap-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-16" />
+      {/* Phase Tabs Loading */}
+      <div className="space-y-6">
+        <div className="flex space-x-1 bg-muted p-1 rounded-lg">
+          {[
+            { icon: Shield, label: "Phase 1" },
+            { icon: Calendar, label: "Phase 2" },
+            { icon: TrendingUp, label: "Phase 3" },
+            { icon: Rocket, label: "Phase 4" },
+          ].map((phase, i) => (
+            <div key={i} className="flex items-center gap-1 px-3 py-1.5 rounded-md">
+              <phase.icon className="h-4 w-4" />
+              <Skeleton className="h-4 w-16" />
+            </div>
           ))}
         </div>
 
-        {/* Phase Content Skeleton */}
+        {/* Phase Content Loading */}
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <CardTitle className="flex items-center gap-2">
+              <Skeleton className="h-6 w-6" />
               <Skeleton className="h-6 w-48" />
-              <Skeleton className="h-6 w-20" />
+            </CardTitle>
+            <Skeleton className="h-4 w-64" />
+            <div className="pt-2">
+              <Skeleton className="h-2 w-full" />
+              <Skeleton className="h-4 w-32 mt-1" />
             </div>
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-2 w-full" />
           </CardHeader>
         </Card>
 
-        {/* Items Skeleton */}
+        {/* Roadmap Items Loading */}
         <div className="grid gap-4">
-          {Array.from({ length: 6 }).map((_, i) => (
+          {[1, 2, 3, 4, 5].map((i) => (
             <Card key={i}>
               <CardHeader>
                 <div className="flex items-start justify-between">
                   <div className="flex items-start gap-3">
                     <Skeleton className="h-4 w-4 mt-1" />
-                    <div className="space-y-2">
-                      <Skeleton className="h-6 w-64" />
+                    <div className="space-y-1">
+                      <Skeleton className="h-5 w-64" />
                       <Skeleton className="h-4 w-96" />
                     </div>
                   </div>
-                  <div className="flex flex-col items-end gap-2">
-                    <Skeleton className="h-6 w-16" />
-                    <Skeleton className="h-6 w-24" />
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-4 w-4" />
+                    <Badge variant="outline">
+                      <Skeleton className="h-3 w-12" />
+                    </Badge>
                   </div>
                 </div>
               </CardHeader>
@@ -81,10 +94,9 @@ export default function ImplementationRoadmapLoading() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-4">
                     <Skeleton className="h-4 w-16" />
-                    <Skeleton className="h-4 w-12" />
-                    <Skeleton className="h-4 w-20" />
+                    <Skeleton className="h-5 w-20" />
                   </div>
-                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-4 w-24" />
                 </div>
               </CardContent>
             </Card>
@@ -92,19 +104,16 @@ export default function ImplementationRoadmapLoading() {
         </div>
       </div>
 
-      {/* Next Steps Skeleton */}
+      {/* Quick Actions Loading */}
       <Card>
         <CardHeader>
-          <Skeleton className="h-6 w-24" />
-          <Skeleton className="h-4 w-80" />
+          <Skeleton className="h-6 w-32" />
+          <Skeleton className="h-4 w-64" />
         </CardHeader>
         <CardContent>
-          <div className="space-y-2">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <Skeleton className="h-4 w-4" />
-                <Skeleton className="h-4 w-full" />
-              </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-10 w-full" />
             ))}
           </div>
         </CardContent>
