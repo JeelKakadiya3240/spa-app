@@ -20,6 +20,8 @@ import {
   ShoppingBag,
   UserCheck,
   BookOpen,
+  TestTube,
+  Activity,
 } from "lucide-react"
 
 const navigation = [
@@ -27,6 +29,11 @@ const navigation = [
     name: "Dashboard",
     href: "/dashboard",
     icon: Home,
+  },
+  {
+    name: "System Overview",
+    href: "/system-overview",
+    icon: Activity,
   },
   {
     name: "Locations",
@@ -69,9 +76,19 @@ const navigation = [
     icon: Building2,
   },
   {
-    name: "Bookings",
-    href: "/admin/bookings",
+    name: "Room Bookings",
+    href: "/admin/room-bookings",
     icon: BookOpen,
+  },
+  {
+    name: "Analytics",
+    href: "/admin/analytics",
+    icon: BarChart3,
+  },
+  {
+    name: "Management",
+    href: "/admin/management",
+    icon: Settings,
   },
   {
     name: "Reports",
@@ -82,6 +99,17 @@ const navigation = [
     name: "Settings",
     href: "/settings",
     icon: Settings,
+  },
+  // Development/Testing Pages
+  {
+    name: "Test APIs",
+    href: "/test-all-apis",
+    icon: TestTube,
+  },
+  {
+    name: "Test System",
+    href: "/test-system",
+    icon: Activity,
   },
 ]
 
