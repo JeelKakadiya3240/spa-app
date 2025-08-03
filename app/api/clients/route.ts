@@ -7,70 +7,60 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const search = searchParams.get("search")
-    const active = searchParams.get("active")
-    const location_id = searchParams.get("location_id")
-    const limit = searchParams.get("limit")
-    const offset = searchParams.get("offset")
+    const membership_type = searchParams.get("membership_type")
+    const include_inactive = searchParams.get("include_inactive") === "true"
+    const limit = Number.parseInt(searchParams.get("limit") || "50")
+    const offset = Number.parseInt(searchParams.get("offset") || "0")
 
     let query = supabase
       .from("client_profiles")
       .select(`
         id,
-        first_name,
-        last_name,
         full_name,
         email,
         phone,
-        membership_number,
-        qr_code,
         date_of_birth,
-        preferred_location_id,
-        is_active,
-        total_visits,
-        last_visit,
-        created_at,
-        updated_at,
-        address,
-        city,
-        state,
-        zip_code,
+        membership_type,
+        membership_number,
         emergency_contact_name,
         emergency_contact_phone,
         medical_conditions,
         allergies,
-        medications,
-        marketing_consent
+        preferred_therapist,
+        marketing_consent,
+        total_visits,
+        total_spent,
+        last_visit,
+        is_active,
+        created_at,
+        updated_at,
+        appointments(
+          id,
+          appointment_date,
+          status,
+          total_amount,
+          treatment:treatments(
+            id,
+            name
+          )
+        )
       `)
       .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1)
 
-    if (active !== null) {
-      query = query.eq("is_active", active === "true")
-    }
-
-    if (location_id) {
-      query = query.eq("preferred_location_id", location_id)
+    if (!include_inactive) {
+      query = query.eq("is_active", true)
     }
 
     if (search) {
-      query = query.or(`
-        first_name.ilike.%${search}%,
-        last_name.ilike.%${search}%,
-        full_name.ilike.%${search}%,
-        email.ilike.%${search}%,
-        phone.ilike.%${search}%,
-        membership_number.ilike.%${search}%
-      `)
+      query = query.or(`full_name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%`)
     }
 
-    if (limit) {
-      query = query.limit(Number.parseInt(limit))
+    if (membership_type) {
+      query = query.eq("membership_type", membership_type)
     }
 
-    if (offset) {
-      query = query.range(Number.parseInt(offset), Number.parseInt(offset) + (Number.parseInt(limit || "50") - 1))
-    }
-
-    const { data: clients, error } = await query
+    const { data: clients, error, count } = await query
 
     if (error) {
       console.error("Error fetching clients:", error)
@@ -78,22 +68,73 @@ export async function GET(request: NextRequest) {
         {
           success: false,
           error: "Failed to fetch clients",
+          details: error.message,
         },
         { status: 500 },
       )
     }
 
-    // Get total count for pagination
-    const { count, error: countError } = await supabase
-      .from("client_profiles")
-      .select("*", { count: "exact", head: true })
-      .eq("is_active", true)
+    // Process clients to include appointment statistics
+    const processedClients = (clients || []).map((client) => {
+      const appointments = client.appointments || []
+      const completedAppointments = appointments.filter((apt) => apt.status === "completed")
+      const upcomingAppointments = appointments.filter((apt) => apt.status === "confirmed")
+      const totalSpentCalculated = completedAppointments.reduce((sum, apt) => sum + (apt.total_amount || 0), 0)
+
+      return {
+        id: client.id,
+        full_name: client.full_name,
+        email: client.email,
+        phone: client.phone,
+        date_of_birth: client.date_of_birth,
+        membership_type: client.membership_type,
+        membership_number: client.membership_number,
+        emergency_contact_name: client.emergency_contact_name,
+        emergency_contact_phone: client.emergency_contact_phone,
+        medical_conditions: client.medical_conditions,
+        allergies: client.allergies,
+        preferred_therapist: client.preferred_therapist,
+        marketing_consent: client.marketing_consent,
+        total_visits: client.total_visits || appointments.length,
+        total_spent: client.total_spent || totalSpentCalculated,
+        last_visit: client.last_visit,
+        is_active: client.is_active,
+        appointment_stats: {
+          total_appointments: appointments.length,
+          completed_appointments: completedAppointments.length,
+          upcoming_appointments: upcomingAppointments.length,
+          last_appointment_date: appointments.length > 0 ? appointments[0].appointment_date : null,
+        },
+        created_at: client.created_at,
+        updated_at: client.updated_at,
+      }
+    })
+
+    // Get membership type distribution
+    const membershipDistribution = processedClients.reduce(
+      (acc, client) => {
+        const type = client.membership_type || "None"
+        acc[type] = (acc[type] || 0) + 1
+        return acc
+      },
+      {} as Record<string, number>,
+    )
 
     return NextResponse.json({
       success: true,
-      clients: clients || [],
-      count: clients?.length || 0,
-      total: count || 0,
+      clients: processedClients,
+      total_count: count || processedClients.length,
+      membership_distribution: membershipDistribution,
+      pagination: {
+        limit,
+        offset,
+        has_more: (count || 0) > offset + limit,
+      },
+      filters_applied: {
+        search,
+        membership_type,
+        include_inactive,
+      },
     })
   } catch (error) {
     console.error("Clients API error:", error)
@@ -101,6 +142,7 @@ export async function GET(request: NextRequest) {
       {
         success: false,
         error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )
@@ -111,36 +153,30 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const {
-      first_name,
-      last_name,
+      full_name,
       email,
       phone,
       date_of_birth,
-      preferred_location_id,
-      address,
-      city,
-      state,
-      zip_code,
+      membership_type,
       emergency_contact_name,
       emergency_contact_phone,
       medical_conditions,
       allergies,
-      medications,
+      preferred_therapist,
       marketing_consent = false,
     } = body
 
-    if (!first_name || !last_name || !email || !phone) {
+    if (!full_name || !email) {
       return NextResponse.json(
         {
           success: false,
-          error: "Missing required fields",
-          required: ["first_name", "last_name", "email", "phone"],
+          error: "full_name and email are required",
         },
         { status: 400 },
       )
     }
 
-    // Check for existing client with same email
+    // Check if client with this email already exists
     const { data: existingClient, error: checkError } = await supabase
       .from("client_profiles")
       .select("id, email")
@@ -162,58 +198,52 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: "A client with this email already exists",
-          existing_client: existingClient,
+          error: "Client with this email already exists",
+          existing_client_id: existingClient.id,
         },
         { status: 409 },
       )
     }
 
-    // Generate membership number and QR code
-    const year = new Date().getFullYear()
-    const randomNum = Math.floor(Math.random() * 1000000)
-      .toString()
-      .padStart(6, "0")
-    const membership_number = `SPA-${year}-${randomNum}`
-    const qr_code = `QR-${membership_number}`
+    // Generate membership number if membership type is provided
+    let membership_number = null
+    if (membership_type && membership_type !== "none") {
+      const timestamp = Date.now().toString().slice(-6)
+      const prefix = membership_type.substring(0, 3).toUpperCase()
+      membership_number = `${prefix}${timestamp}`
+    }
 
-    const { data: client, error: clientError } = await supabase
+    const { data: client, error } = await supabase
       .from("client_profiles")
       .insert({
-        first_name,
-        last_name,
-        full_name: `${first_name} ${last_name}`,
+        full_name,
         email,
         phone,
+        date_of_birth,
+        membership_type: membership_type || "none",
         membership_number,
-        qr_code,
-        date_of_birth: date_of_birth || null,
-        preferred_location_id: preferred_location_id || null,
-        address: address || null,
-        city: city || null,
-        state: state || null,
-        zip_code: zip_code || null,
-        emergency_contact_name: emergency_contact_name || null,
-        emergency_contact_phone: emergency_contact_phone || null,
-        medical_conditions: medical_conditions || null,
-        allergies: allergies || null,
-        medications: medications || null,
+        emergency_contact_name,
+        emergency_contact_phone,
+        medical_conditions,
+        allergies,
+        preferred_therapist,
         marketing_consent,
-        is_active: true,
         total_visits: 0,
+        total_spent: 0,
+        is_active: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
       .select()
       .single()
 
-    if (clientError) {
-      console.error("Error creating client:", clientError)
+    if (error) {
+      console.error("Error creating client:", error)
       return NextResponse.json(
         {
           success: false,
           error: "Failed to create client",
-          details: clientError.message,
+          details: error.message,
         },
         { status: 500 },
       )
@@ -228,11 +258,12 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     )
   } catch (error) {
-    console.error("Client creation error:", error)
+    console.error("Create client error:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )
@@ -242,39 +273,52 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json()
-    const { id, ...updates } = body
+    const {
+      id,
+      full_name,
+      email,
+      phone,
+      date_of_birth,
+      membership_type,
+      emergency_contact_name,
+      emergency_contact_phone,
+      medical_conditions,
+      allergies,
+      preferred_therapist,
+      marketing_consent,
+      is_active,
+    } = body
 
     if (!id) {
       return NextResponse.json(
         {
           success: false,
-          error: "Client ID is required",
+          error: "id is required",
         },
         { status: 400 },
       )
     }
 
-    // Update full_name if first_name or last_name changed
-    if (updates.first_name || updates.last_name) {
-      const { data: currentClient } = await supabase
-        .from("client_profiles")
-        .select("first_name, last_name")
-        .eq("id", id)
-        .single()
-
-      if (currentClient) {
-        const firstName = updates.first_name || currentClient.first_name
-        const lastName = updates.last_name || currentClient.last_name
-        updates.full_name = `${firstName} ${lastName}`
-      }
+    const updateData: any = {
+      updated_at: new Date().toISOString(),
     }
+
+    if (full_name !== undefined) updateData.full_name = full_name
+    if (email !== undefined) updateData.email = email
+    if (phone !== undefined) updateData.phone = phone
+    if (date_of_birth !== undefined) updateData.date_of_birth = date_of_birth
+    if (membership_type !== undefined) updateData.membership_type = membership_type
+    if (emergency_contact_name !== undefined) updateData.emergency_contact_name = emergency_contact_name
+    if (emergency_contact_phone !== undefined) updateData.emergency_contact_phone = emergency_contact_phone
+    if (medical_conditions !== undefined) updateData.medical_conditions = medical_conditions
+    if (allergies !== undefined) updateData.allergies = allergies
+    if (preferred_therapist !== undefined) updateData.preferred_therapist = preferred_therapist
+    if (marketing_consent !== undefined) updateData.marketing_consent = marketing_consent
+    if (is_active !== undefined) updateData.is_active = is_active
 
     const { data: client, error } = await supabase
       .from("client_profiles")
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
+      .update(updateData)
       .eq("id", id)
       .select()
       .single()
@@ -285,6 +329,7 @@ export async function PUT(request: NextRequest) {
         {
           success: false,
           error: "Failed to update client",
+          details: error.message,
         },
         { status: 500 },
       )
@@ -296,11 +341,12 @@ export async function PUT(request: NextRequest) {
       message: "Client updated successfully",
     })
   } catch (error) {
-    console.error("Client update error:", error)
+    console.error("Update client error:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )
@@ -316,7 +362,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: "Client ID is required",
+          error: "id is required",
         },
         { status: 400 },
       )
@@ -339,6 +385,7 @@ export async function DELETE(request: NextRequest) {
         {
           success: false,
           error: "Failed to delete client",
+          details: error.message,
         },
         { status: 500 },
       )
@@ -350,11 +397,12 @@ export async function DELETE(request: NextRequest) {
       message: "Client deleted successfully",
     })
   } catch (error) {
-    console.error("Client deletion error:", error)
+    console.error("Delete client error:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )

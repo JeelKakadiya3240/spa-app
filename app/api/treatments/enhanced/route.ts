@@ -8,99 +8,158 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const location_id = searchParams.get("location_id")
     const category_id = searchParams.get("category_id")
-    const active = searchParams.get("active")
-    const search = searchParams.get("search")
+    const include_inactive = searchParams.get("include_inactive") === "true"
 
-    let query = supabase
-      .from("treatments")
-      .select(`
+    // Build the query
+    let query = supabase.from("treatments").select(`
         id,
         name,
         description,
         base_price,
         duration,
-        consent_required,
-        consent_text,
         is_active,
+        category_id,
         created_at,
         updated_at,
-        treatment_categories:treatment_categories(
+        category:treatment_categories(
           id,
           name,
-          color,
-          description
+          description,
+          color
         ),
-        equipment_requirements:treatment_equipment_requirements(
-          equipment:equipment(
+        treatment_location_settings(
+          id,
+          location_id,
+          custom_price,
+          is_available,
+          location:locations(
+            id,
+            name,
+            slug
+          )
+        ),
+        treatment_addon_associations(
+          id,
+          addon_id,
+          is_required,
+          addon:treatment_addons(
             id,
             name,
             description,
-            is_portable
+            price,
+            is_active
           )
         )
       `)
-      .order("name")
 
-    if (active !== null) {
-      query = query.eq("is_active", active === "true")
+    // Apply filters
+    if (!include_inactive) {
+      query = query.eq("is_active", true)
     }
 
     if (category_id) {
-      query = query.eq("treatment_categories", category_id)
+      query = query.eq("category_id", category_id)
     }
 
-    if (search) {
-      query = query.or(`name.ilike.%${search}%,description.ilike.%${search}%`)
-    }
+    // Order by category and name
+    query = query.order("category_id").order("name")
 
     const { data: treatments, error } = await query
 
     if (error) {
-      console.error("Error fetching treatments:", error)
+      console.error("Error fetching enhanced treatments:", error)
       return NextResponse.json(
         {
           success: false,
           error: "Failed to fetch treatments",
+          details: error.message,
         },
         { status: 500 },
       )
     }
 
-    let filteredTreatments = treatments || []
+    // Process treatments to include location-specific pricing and availability
+    const processedTreatments = (treatments || []).map((treatment) => {
+      const locationSettings = treatment.treatment_location_settings || []
+      const addons = (treatment.treatment_addon_associations || [])
+        .filter((assoc) => assoc.addon && assoc.addon.is_active)
+        .map((assoc) => ({
+          ...assoc.addon,
+          is_required: assoc.is_required,
+          association_id: assoc.id,
+        }))
 
-    // Filter by location availability if location_id is provided
-    if (location_id && treatments) {
-      const { data: locationTreatments, error: locationError } = await supabase
-        .from("location_treatments")
-        .select("treatment_id, is_active, price, duration_minutes")
-        .eq("location_id", location_id)
-        .eq("is_active", true)
-
-      if (!locationError && locationTreatments) {
-        const availableTreatmentIds = new Set(locationTreatments.map((lt) => lt.treatment_id))
-
-        filteredTreatments = treatments
-          .filter((treatment) => availableTreatmentIds.has(treatment.id))
-          .map((treatment) => {
-            const locationTreatment = locationTreatments.find((lt) => lt.treatment_id === treatment.id)
-            return {
-              ...treatment,
-              location_price: locationTreatment?.price || treatment.base_price,
-              location_duration: locationTreatment?.duration_minutes || treatment.duration,
-            }
-          })
+      // If location_id is specified, get location-specific data
+      let locationSpecific = null
+      if (location_id) {
+        const locationSetting = locationSettings.find((setting) => setting.location_id === Number.parseInt(location_id))
+        if (locationSetting) {
+          locationSpecific = {
+            location_id: locationSetting.location_id,
+            location_name: locationSetting.location?.name,
+            custom_price: locationSetting.custom_price,
+            effective_price: locationSetting.custom_price || treatment.base_price,
+            is_available: locationSetting.is_available,
+          }
+        }
       }
-    }
+
+      return {
+        id: treatment.id,
+        name: treatment.name,
+        description: treatment.description,
+        base_price: treatment.base_price,
+        duration: treatment.duration,
+        is_active: treatment.is_active,
+        category_id: treatment.category_id,
+        category: treatment.category,
+        addons,
+        location_settings: locationSettings,
+        location_specific: locationSpecific,
+        available_locations: locationSettings
+          .filter((setting) => setting.is_available)
+          .map((setting) => ({
+            location_id: setting.location_id,
+            location_name: setting.location?.name,
+            location_slug: setting.location?.slug,
+            custom_price: setting.custom_price,
+            effective_price: setting.custom_price || treatment.base_price,
+          })),
+        created_at: treatment.created_at,
+        updated_at: treatment.updated_at,
+      }
+    })
+
+    // Filter by location availability if location_id is specified
+    const filteredTreatments = location_id
+      ? processedTreatments.filter((treatment) => treatment.location_specific?.is_available)
+      : processedTreatments
+
+    // Group by category for easier frontend consumption
+    const treatmentsByCategory = filteredTreatments.reduce(
+      (acc, treatment) => {
+        const categoryName = treatment.category?.name || "Uncategorized"
+        if (!acc[categoryName]) {
+          acc[categoryName] = {
+            category: treatment.category,
+            treatments: [],
+          }
+        }
+        acc[categoryName].treatments.push(treatment)
+        return acc
+      },
+      {} as Record<string, any>,
+    )
 
     return NextResponse.json({
       success: true,
       treatments: filteredTreatments,
-      count: filteredTreatments.length,
-      total_available: treatments?.length || 0,
+      treatments_by_category: treatmentsByCategory,
+      total_count: filteredTreatments.length,
       filters_applied: {
-        location_id: !!location_id,
-        category_id: !!category_id,
-        search: !!search,
+        location_id: location_id ? Number.parseInt(location_id) : null,
+        category_id: category_id ? Number.parseInt(category_id) : null,
+        include_inactive,
       },
     })
   } catch (error) {
@@ -109,6 +168,7 @@ export async function GET(request: NextRequest) {
       {
         success: false,
         error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )
@@ -123,20 +183,16 @@ export async function POST(request: NextRequest) {
       description,
       base_price,
       duration,
-      treatment_categories,
-      consent_required = false,
-      consent_text,
-      equipment_requirements = [],
+      category_id,
       location_settings = [],
-      is_active = true,
+      addon_associations = [],
     } = body
 
     if (!name || !base_price || !duration) {
       return NextResponse.json(
         {
           success: false,
-          error: "Missing required fields",
-          required: ["name", "base_price", "duration"],
+          error: "name, base_price, and duration are required",
         },
         { status: 400 },
       )
@@ -148,12 +204,10 @@ export async function POST(request: NextRequest) {
       .insert({
         name,
         description,
-        base_price: Number.parseFloat(base_price),
-        duration: Number.parseInt(duration),
-        treatment_categories: treatment_categories,
-        consent_required,
-        consent_text,
-        is_active,
+        base_price,
+        duration,
+        category_id,
+        is_active: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
@@ -172,149 +226,111 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Add equipment requirements if provided
-    if (equipment_requirements.length > 0) {
-      const equipmentReqs = equipment_requirements.map((equipmentId: string) => ({
-        treatment_id: treatment.id,
-        equipment_id: equipmentId,
-        created_at: new Date().toISOString(),
-      }))
-
-      const { error: equipmentError } = await supabase.from("treatment_equipment_requirements").insert(equipmentReqs)
-
-      if (equipmentError) {
-        console.error("Error adding equipment requirements:", equipmentError)
-        // Don't fail the entire operation
-      }
-    }
-
-    // Add location settings if provided
+    // Create location settings if provided
     if (location_settings.length > 0) {
-      const locationTreatments = location_settings.map((setting: any) => ({
+      const locationSettingsData = location_settings.map((setting: any) => ({
         treatment_id: treatment.id,
         location_id: setting.location_id,
-        is_active: setting.is_active !== false,
-        price: setting.price || null,
-        duration_minutes: setting.duration_minutes || null,
+        custom_price: setting.custom_price || null,
+        is_available: setting.is_available !== false,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }))
 
-      const { error: locationError } = await supabase.from("location_treatments").insert(locationTreatments)
+      const { error: settingsError } = await supabase.from("treatment_location_settings").insert(locationSettingsData)
 
-      if (locationError) {
-        console.error("Error adding location settings:", locationError)
-        // Don't fail the entire operation
+      if (settingsError) {
+        console.error("Error creating location settings:", settingsError)
+        // Don't fail the entire operation, but log the error
       }
+    }
+
+    // Create addon associations if provided
+    if (addon_associations.length > 0) {
+      const addonAssociationsData = addon_associations.map((assoc: any) => ({
+        treatment_id: treatment.id,
+        addon_id: assoc.addon_id,
+        is_required: assoc.is_required || false,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }))
+
+      const { error: addonsError } = await supabase.from("treatment_addon_associations").insert(addonAssociationsData)
+
+      if (addonsError) {
+        console.error("Error creating addon associations:", addonsError)
+        // Don't fail the entire operation, but log the error
+      }
+    }
+
+    // Fetch the complete treatment with all relationships
+    const { data: completeTreatment, error: fetchError } = await supabase
+      .from("treatments")
+      .select(`
+        id,
+        name,
+        description,
+        base_price,
+        duration,
+        is_active,
+        category_id,
+        created_at,
+        updated_at,
+        category:treatment_categories(
+          id,
+          name,
+          description,
+          color
+        ),
+        treatment_location_settings(
+          id,
+          location_id,
+          custom_price,
+          is_available,
+          location:locations(
+            id,
+            name,
+            slug
+          )
+        ),
+        treatment_addon_associations(
+          id,
+          addon_id,
+          is_required,
+          addon:treatment_addons(
+            id,
+            name,
+            description,
+            price,
+            is_active
+          )
+        )
+      `)
+      .eq("id", treatment.id)
+      .single()
+
+    if (fetchError) {
+      console.error("Error fetching complete treatment:", fetchError)
+      // Return the basic treatment if we can't fetch the complete one
     }
 
     return NextResponse.json(
       {
         success: true,
-        treatment,
+        treatment: completeTreatment || treatment,
         message: "Treatment created successfully",
       },
       { status: 201 },
     )
   } catch (error) {
-    console.error("Treatment creation error:", error)
+    console.error("Create treatment error:", error)
     return NextResponse.json(
       {
         success: false,
         error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )
-  }
-}
-
-export async function PUT(request: NextRequest) {
-  try {
-    const body = await request.json()
-    const { id, name, description, category_id, base_price, duration, equipment_requirements, is_active } = body
-
-    if (!id) {
-      return NextResponse.json({ error: "Treatment ID is required" }, { status: 400 })
-    }
-
-    const updateData: any = {
-      updated_at: new Date().toISOString(),
-    }
-
-    if (name !== undefined) updateData.name = name
-    if (description !== undefined) updateData.description = description
-    if (category_id !== undefined) updateData.treatment_categories = category_id
-    if (base_price !== undefined) updateData.base_price = Number.parseFloat(base_price)
-    if (duration !== undefined) updateData.duration = Number.parseInt(duration)
-    if (is_active !== undefined) updateData.is_active = is_active
-
-    const { data, error } = await supabase.from("treatments").update(updateData).eq("id", id).select().single()
-
-    if (error) {
-      console.error("Error updating treatment:", error)
-      return NextResponse.json({ error: "Failed to update treatment" }, { status: 500 })
-    }
-
-    // Update equipment requirements if provided
-    if (equipment_requirements !== undefined) {
-      // Delete existing requirements
-      await supabase.from("treatment_equipment_requirements").delete().eq("treatment_id", id)
-
-      // Add new requirements
-      if (equipment_requirements.length > 0) {
-        const newRequirements = equipment_requirements.map((equipmentId: string) => ({
-          treatment_id: id,
-          equipment_id: equipmentId,
-          created_at: new Date().toISOString(),
-        }))
-
-        await supabase.from("treatment_equipment_requirements").insert(newRequirements)
-      }
-    }
-
-    return NextResponse.json({
-      success: true,
-      treatment: data,
-      message: "Treatment updated successfully",
-    })
-  } catch (error) {
-    console.error("Update treatment error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
-  }
-}
-
-export async function DELETE(request: NextRequest) {
-  try {
-    const { searchParams } = new URL(request.url)
-    const id = searchParams.get("id")
-
-    if (!id) {
-      return NextResponse.json({ error: "Treatment ID is required" }, { status: 400 })
-    }
-
-    // Soft delete by setting is_active to false
-    const { data, error } = await supabase
-      .from("treatments")
-      .update({
-        is_active: false,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .select()
-      .single()
-
-    if (error) {
-      console.error("Error deleting treatment:", error)
-      return NextResponse.json({ error: "Failed to delete treatment" }, { status: 500 })
-    }
-
-    return NextResponse.json({
-      success: true,
-      treatment: data,
-      message: "Treatment deleted successfully",
-    })
-  } catch (error) {
-    console.error("Delete treatment error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
