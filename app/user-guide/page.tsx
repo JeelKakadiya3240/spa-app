@@ -1,614 +1,639 @@
 "use client"
 
-import { DashboardLayout } from "@/components/dashboard-layout"
+import { useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Separator } from "@/components/ui/separator"
 import {
   BookOpen,
   Users,
   MapPin,
-  Calendar,
-  Stethoscope,
   Building2,
-  Settings,
-  TestTube,
-  Activity,
+  Stethoscope,
+  Calendar,
   Package,
-  ShoppingBag,
-  BarChart3,
+  ShoppingCart,
+  Settings,
   CheckCircle,
-  ArrowRight,
+  AlertTriangle,
+  Clock,
   Play,
-  Database,
   Monitor,
+  Database,
+  Activity,
+  HelpCircle,
+  Zap,
+  Shield,
+  BarChart3,
+  Phone,
+  Mail,
+  ExternalLink,
 } from "lucide-react"
 
 export default function UserGuidePage() {
+  const [activeSection, setActiveSection] = useState("overview")
+
   const quickStartSteps = [
     {
-      title: "1. System Health Check",
-      description: "First, verify all systems are working",
+      step: 1,
+      title: "System Health Check",
+      description: "Verify all systems are operational",
       action: "Go to System Overview",
-      href: "/system-overview",
-      icon: Monitor,
+      link: "/system-overview",
+      icon: <Monitor className="h-5 w-5" />,
+      status: "required",
     },
     {
-      title: "2. Test APIs",
-      description: "Ensure all API endpoints are responding",
+      step: 2,
+      title: "Test APIs",
+      description: "Ensure all endpoints are responding",
       action: "Run API Tests",
-      href: "/test-all-apis",
-      icon: TestTube,
+      link: "/test-all-apis",
+      icon: <Database className="h-5 w-5" />,
+      status: "required",
     },
     {
-      title: "3. Set Up Locations",
-      description: "Add your spa locations and configure them",
+      step: 3,
+      title: "Set Up Locations",
+      description: "Add and configure your spa locations",
       action: "Manage Locations",
-      href: "/admin/locations",
-      icon: MapPin,
+      link: "/admin/locations",
+      icon: <MapPin className="h-5 w-5" />,
+      status: "required",
     },
     {
-      title: "4. Configure Rooms",
+      step: 4,
+      title: "Configure Rooms",
       description: "Set up treatment rooms and equipment",
-      action: "Setup Rooms",
-      href: "/admin/rooms",
-      icon: Building2,
+      action: "Manage Rooms",
+      link: "/admin/rooms",
+      icon: <Building2 className="h-5 w-5" />,
+      status: "required",
     },
     {
-      title: "5. Add Treatments",
-      description: "Create your treatment menu and services",
-      action: "Add Treatments",
-      href: "/treatments",
-      icon: Stethoscope,
+      step: 5,
+      title: "Add Treatments",
+      description: "Create your service menu",
+      action: "Manage Treatments",
+      link: "/treatments",
+      icon: <Stethoscope className="h-5 w-5" />,
+      status: "required",
     },
     {
-      title: "6. Create User Accounts",
-      description: "Add staff members and assign roles",
+      step: 6,
+      title: "Create User Accounts",
+      description: "Add staff and assign roles",
       action: "Manage Users",
-      href: "/users",
-      icon: Users,
+      link: "/users",
+      icon: <Users className="h-5 w-5" />,
+      status: "required",
     },
   ]
 
-  const moduleGuides = [
+  const systemModules = [
     {
       name: "User Management",
       description: "Manage staff accounts, roles, and permissions",
-      features: ["Create staff accounts", "Assign roles", "Manage permissions", "Track activity"],
-      href: "/users",
-      icon: Users,
-      color: "bg-blue-500",
+      icon: <Users className="h-6 w-6" />,
+      link: "/users",
+      features: [
+        "Create staff accounts",
+        "Assign roles and permissions",
+        "Manage location access",
+        "Track user activity",
+      ],
     },
     {
       name: "Location Management",
-      description: "Configure spa locations and their settings",
-      features: ["Add locations", "Configure settings", "Manage staff assignments", "View statistics"],
-      href: "/admin/locations",
-      icon: MapPin,
-      color: "bg-green-500",
+      description: "Configure spa locations and settings",
+      icon: <MapPin className="h-6 w-6" />,
+      link: "/admin/locations",
+      features: [
+        "Add new locations",
+        "Configure location details",
+        "Manage location settings",
+        "View location statistics",
+      ],
     },
     {
       name: "Room Management",
       description: "Set up treatment rooms and equipment",
-      features: ["Create rooms", "Assign equipment", "Set availability", "Track usage"],
-      href: "/admin/rooms",
-      icon: Building2,
-      color: "bg-purple-500",
+      icon: <Building2 className="h-6 w-6" />,
+      link: "/admin/rooms",
+      features: ["Create treatment rooms", "Assign equipment", "Set room capacity", "Manage room bookings"],
     },
     {
       name: "Treatment Services",
-      description: "Manage your spa's treatment offerings",
-      features: ["Add treatments", "Set pricing", "Manage categories", "Track popularity"],
-      href: "/treatments",
-      icon: Stethoscope,
-      color: "bg-pink-500",
+      description: "Manage spa treatments and services",
+      icon: <Stethoscope className="h-6 w-6" />,
+      link: "/treatments",
+      features: ["Add new treatments", "Set pricing and duration", "Manage categories", "Configure requirements"],
     },
     {
       name: "Appointment System",
-      description: "Schedule and manage client appointments",
-      features: ["Book appointments", "Manage calendar", "Send reminders", "Track history"],
-      href: "/appointments",
-      icon: Calendar,
-      color: "bg-orange-500",
+      description: "Schedule and manage bookings",
+      icon: <Calendar className="h-6 w-6" />,
+      link: "/appointments",
+      features: ["Book appointments", "Manage schedules", "Handle cancellations", "Send reminders"],
     },
     {
       name: "Client Management",
-      description: "Maintain client profiles and preferences",
-      features: ["Client profiles", "Treatment history", "Preferences", "Membership tracking"],
-      href: "/clients",
-      icon: Users,
-      color: "bg-teal-500",
+      description: "Maintain client profiles and history",
+      icon: <Users className="h-6 w-6" />,
+      link: "/clients",
+      features: ["Create client profiles", "Track visit history", "Manage preferences", "Handle memberships"],
     },
     {
       name: "Package Management",
       description: "Create and manage treatment packages",
-      features: ["Create packages", "Set pricing", "Track usage", "Manage renewals"],
-      href: "/packages",
-      icon: Package,
-      color: "bg-indigo-500",
+      icon: <Package className="h-6 w-6" />,
+      link: "/packages",
+      features: ["Create packages", "Set package pricing", "Track usage", "Manage renewals"],
     },
     {
       name: "Product Management",
-      description: "Manage spa products and inventory",
-      features: ["Add products", "Track inventory", "Manage categories", "Monitor sales"],
-      href: "/admin/products",
-      icon: ShoppingBag,
-      color: "bg-red-500",
+      description: "Handle inventory and retail items",
+      icon: <ShoppingCart className="h-6 w-6" />,
+      link: "/test-inventory",
+      features: ["Manage inventory", "Track stock levels", "Handle sales", "Generate reports"],
     },
   ]
 
-  const troubleshootingSteps = [
+  const dailyOperations = [
     {
-      issue: "API Not Responding",
-      solution: "Check System Overview for API health status",
-      action: "View System Status",
-      href: "/system-overview",
+      time: "Morning Routine",
+      icon: <Clock className="h-5 w-5" />,
+      tasks: [
+        "Check system health status",
+        "Review today's appointments",
+        "Verify room availability",
+        "Check equipment status",
+        "Review staff schedules",
+      ],
+    },
+    {
+      time: "During the Day",
+      icon: <Activity className="h-5 w-5" />,
+      tasks: [
+        "Book new appointments",
+        "Manage client check-ins",
+        "Update treatment records",
+        "Handle room bookings",
+        "Process payments",
+      ],
+    },
+    {
+      time: "End of Day",
+      icon: <BarChart3 className="h-5 w-5" />,
+      tasks: [
+        "Review daily reports",
+        "Update inventory",
+        "Prepare tomorrow's schedule",
+        "Backup important data",
+        "Check system logs",
+      ],
+    },
+  ]
+
+  const troubleshootingGuide = [
+    {
+      issue: "API Connection Errors",
+      symptoms: ["HTTP 403 errors", "Failed API responses", "Timeout errors"],
+      solutions: [
+        "Check internet connection",
+        "Verify API credentials",
+        "Restart the application",
+        "Contact system administrator",
+      ],
+      severity: "high",
     },
     {
       issue: "Database Connection Issues",
-      solution: "Run API tests to identify specific problems",
-      action: "Test APIs",
-      href: "/test-all-apis",
-    },
-    {
-      issue: "Room Booking Conflicts",
-      solution: "Check room availability and booking rules",
-      action: "Manage Room Bookings",
-      href: "/admin/room-bookings",
+      symptoms: ["Sample data not loading", "Database connection failed", "Slow response times"],
+      solutions: [
+        "Check database status",
+        "Verify connection settings",
+        "Run database tests",
+        "Check server resources",
+      ],
+      severity: "critical",
     },
     {
       issue: "User Access Problems",
-      solution: "Verify user roles and permissions",
-      action: "Check User Settings",
-      href: "/users",
+      symptoms: ["Cannot login", "Permission denied", "Role restrictions"],
+      solutions: [
+        "Verify user credentials",
+        "Check user role assignments",
+        "Reset user password",
+        "Contact administrator",
+      ],
+      severity: "medium",
+    },
+    {
+      issue: "Booking System Errors",
+      symptoms: ["Cannot create bookings", "Room conflicts", "Schedule errors"],
+      solutions: [
+        "Check room availability",
+        "Verify treatment requirements",
+        "Update room equipment",
+        "Refresh booking calendar",
+      ],
+      severity: "medium",
     },
   ]
 
-  return (
-    <DashboardLayout>
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">User Guide</h1>
-            <p className="text-muted-foreground">Complete guide to operating your spa management system</p>
-          </div>
-          <Badge variant="outline" className="text-sm">
-            <BookOpen className="mr-1 h-3 w-3" />
-            Documentation
-          </Badge>
-        </div>
+  const quickAccessTools = [
+    { name: "System Overview", link: "/system-overview", icon: <Monitor className="h-4 w-4" /> },
+    { name: "API Testing", link: "/test-all-apis", icon: <Database className="h-4 w-4" /> },
+    { name: "Environment Check", link: "/system-status", icon: <Settings className="h-4 w-4" /> },
+    { name: "User Management", link: "/users", icon: <Users className="h-4 w-4" /> },
+    { name: "Appointments", link: "/appointments", icon: <Calendar className="h-4 w-4" /> },
+    { name: "Clients", link: "/clients", icon: <Users className="h-4 w-4" /> },
+  ]
 
-        {/* Quick Start Guide */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Play className="h-5 w-5 text-green-500" />
-              Quick Start Guide
-            </CardTitle>
-            <CardDescription>Follow these steps to get your spa management system up and running</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {quickStartSteps.map((step, index) => {
-                const IconComponent = step.icon
-                return (
-                  <Card key={index} className="relative">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-center justify-between">
-                        <IconComponent className="h-5 w-5 text-blue-500" />
-                        <Badge variant="outline" className="text-xs">
-                          Step {index + 1}
-                        </Badge>
+  return (
+    <div className="container mx-auto p-6 space-y-8">
+      {/* Header */}
+      <div className="text-center space-y-4">
+        <div className="flex items-center justify-center gap-3">
+          <BookOpen className="h-8 w-8 text-blue-600" />
+          <h1 className="text-4xl font-bold">Spa Management System</h1>
+        </div>
+        <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
+          Complete user guide and operations manual for your spa management system
+        </p>
+      </div>
+
+      {/* Quick Access Panel */}
+      <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-200">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Zap className="h-5 w-5 text-blue-600" />
+            Quick Access Panel
+          </CardTitle>
+          <CardDescription>Frequently used tools and functions</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            {quickAccessTools.map((tool, index) => (
+              <Button key={index} variant="outline" className="h-auto p-4 flex flex-col gap-2 bg-transparent" asChild>
+                <a href={tool.link}>
+                  {tool.icon}
+                  <span className="text-xs text-center">{tool.name}</span>
+                </a>
+              </Button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Main Content Tabs */}
+      <Tabs value={activeSection} onValueChange={setActiveSection} className="space-y-6">
+        <TabsList className="grid w-full grid-cols-5">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="quickstart">Quick Start</TabsTrigger>
+          <TabsTrigger value="modules">System Modules</TabsTrigger>
+          <TabsTrigger value="operations">Daily Operations</TabsTrigger>
+          <TabsTrigger value="troubleshooting">Troubleshooting</TabsTrigger>
+        </TabsList>
+
+        {/* Overview Tab */}
+        <TabsContent value="overview" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <BookOpen className="h-5 w-5" />
+                System Overview
+              </CardTitle>
+              <CardDescription>
+                Your spa management system is a comprehensive solution for managing all aspects of your spa business
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="text-lg font-semibold mb-3">Key Features</h3>
+                  <ul className="space-y-2">
+                    <li className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                      Complete appointment management
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                      Client profile management
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                      Treatment and service catalog
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                      Room and equipment management
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                      Staff and user management
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                      Package and product management
+                    </li>
+                  </ul>
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold mb-3">System Requirements</h3>
+                  <ul className="space-y-2">
+                    <li className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-blue-500" />
+                      Modern web browser
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-blue-500" />
+                      Stable internet connection
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-blue-500" />
+                      User account with appropriate permissions
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-blue-500" />
+                      Database access (for administrators)
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              <Separator />
+
+              <div>
+                <h3 className="text-lg font-semibold mb-3">Getting Help</h3>
+                <div className="grid md:grid-cols-3 gap-4">
+                  <Card>
+                    <CardContent className="p-4">
+                      <div className="flex items-center gap-2 mb-2">
+                        <HelpCircle className="h-4 w-4 text-blue-500" />
+                        <span className="font-medium">Documentation</span>
                       </div>
-                      <CardTitle className="text-base">{step.title}</CardTitle>
-                      <CardDescription className="text-sm">{step.description}</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      <Button asChild size="sm" className="w-full">
-                        <a href={step.href}>
-                          {step.action}
-                          <ArrowRight className="ml-2 h-3 w-3" />
-                        </a>
-                      </Button>
+                      <p className="text-sm text-muted-foreground">Complete user guides and API documentation</p>
                     </CardContent>
                   </Card>
-                )
-              })}
-            </div>
-          </CardContent>
-        </Card>
+                  <Card>
+                    <CardContent className="p-4">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Phone className="h-4 w-4 text-green-500" />
+                        <span className="font-medium">Support</span>
+                      </div>
+                      <p className="text-sm text-muted-foreground">24/7 technical support available</p>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Mail className="h-4 w-4 text-purple-500" />
+                        <span className="font-medium">Training</span>
+                      </div>
+                      <p className="text-sm text-muted-foreground">Staff training and onboarding sessions</p>
+                    </CardContent>
+                  </Card>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-        {/* Main Content Tabs */}
-        <Tabs defaultValue="modules" className="space-y-4">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="modules">System Modules</TabsTrigger>
-            <TabsTrigger value="operations">Daily Operations</TabsTrigger>
-            <TabsTrigger value="maintenance">Maintenance</TabsTrigger>
-            <TabsTrigger value="troubleshooting">Troubleshooting</TabsTrigger>
-          </TabsList>
-
-          {/* System Modules */}
-          <TabsContent value="modules" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>System Modules Overview</CardTitle>
-                <CardDescription>Learn how to use each module of your spa management system</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {moduleGuides.map((module) => {
-                    const IconComponent = module.icon
-                    return (
-                      <Card key={module.name} className="relative overflow-hidden">
-                        <div className={`absolute top-0 left-0 w-1 h-full ${module.color}`} />
-                        <CardHeader className="pb-3">
+        {/* Quick Start Tab */}
+        <TabsContent value="quickstart" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Play className="h-5 w-5" />
+                Quick Start Guide
+              </CardTitle>
+              <CardDescription>Follow these 6 essential steps to set up your spa management system</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {quickStartSteps.map((step, index) => (
+                  <Card key={index} className="border-l-4 border-l-blue-500">
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                          <div className="flex items-center justify-center w-8 h-8 bg-blue-100 text-blue-600 rounded-full font-bold">
+                            {step.step}
+                          </div>
                           <div className="flex items-center gap-3">
-                            <div className={`p-2 rounded-lg ${module.color} bg-opacity-10`}>
-                              <IconComponent className="h-5 w-5" />
-                            </div>
+                            {step.icon}
                             <div>
-                              <CardTitle className="text-lg">{module.name}</CardTitle>
-                              <CardDescription className="text-sm">{module.description}</CardDescription>
+                              <h3 className="font-semibold">{step.title}</h3>
+                              <p className="text-sm text-muted-foreground">{step.description}</p>
                             </div>
                           </div>
-                        </CardHeader>
-                        <CardContent className="space-y-3">
-                          <div className="space-y-1">
-                            <p className="text-sm font-medium">Key Features:</p>
-                            <ul className="text-sm text-muted-foreground space-y-1">
-                              {module.features.map((feature, index) => (
-                                <li key={index} className="flex items-center gap-2">
-                                  <CheckCircle className="h-3 w-3 text-green-500" />
-                                  {feature}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                          <Button asChild size="sm" variant="outline" className="w-full bg-transparent">
-                            <a href={module.href}>
-                              Open {module.name}
-                              <ArrowRight className="ml-2 h-3 w-3" />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={step.status === "required" ? "destructive" : "default"}>{step.status}</Badge>
+                          <Button variant="outline" size="sm" asChild>
+                            <a href={step.link} className="flex items-center gap-1">
+                              {step.action}
+                              <ExternalLink className="h-3 w-3" />
                             </a>
                           </Button>
-                        </CardContent>
-                      </Card>
-                    )
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Daily Operations */}
-          <TabsContent value="operations" className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Morning Routine</CardTitle>
-                  <CardDescription>Start your day with these essential checks</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Check system health status</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Review today's appointments</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Check room availability</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Verify staff schedules</span>
-                    </div>
-                  </div>
-                  <Button asChild size="sm" className="w-full">
-                    <a href="/dashboard">Go to Dashboard</a>
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Booking Management</CardTitle>
-                  <CardDescription>Handle appointments and room bookings</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-blue-500" />
-                      <span className="text-sm">Schedule new appointments</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Building2 className="h-4 w-4 text-purple-500" />
-                      <span className="text-sm">Manage room reservations</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Users className="h-4 w-4 text-orange-500" />
-                      <span className="text-sm">Update client information</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Package className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Process package bookings</span>
-                    </div>
-                  </div>
-                  <Button asChild size="sm" className="w-full">
-                    <a href="/appointments">Manage Appointments</a>
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Client Services</CardTitle>
-                  <CardDescription>Provide excellent client experience</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Users className="h-4 w-4 text-teal-500" />
-                      <span className="text-sm">Register new clients</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Stethoscope className="h-4 w-4 text-pink-500" />
-                      <span className="text-sm">Update treatment preferences</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Package className="h-4 w-4 text-indigo-500" />
-                      <span className="text-sm">Manage package sessions</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <BarChart3 className="h-4 w-4 text-red-500" />
-                      <span className="text-sm">Track client history</span>
-                    </div>
-                  </div>
-                  <Button asChild size="sm" className="w-full">
-                    <a href="/clients">Manage Clients</a>
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>End of Day</CardTitle>
-                  <CardDescription>Complete your daily closing procedures</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <BarChart3 className="h-4 w-4 text-blue-500" />
-                      <span className="text-sm">Review daily reports</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <ShoppingBag className="h-4 w-4 text-green-500" />
-                      <span className="text-sm">Update inventory levels</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-purple-500" />
-                      <span className="text-sm">Prepare tomorrow's schedule</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Database className="h-4 w-4 text-orange-500" />
-                      <span className="text-sm">Backup important data</span>
-                    </div>
-                  </div>
-                  <Button asChild size="sm" className="w-full">
-                    <a href="/reports">View Reports</a>
-                  </Button>
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
-
-          {/* Maintenance */}
-          <TabsContent value="maintenance" className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <CardTitle>System Monitoring</CardTitle>
-                  <CardDescription>Keep your system running smoothly</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between p-3 border rounded-lg">
-                      <div className="flex items-center gap-2">
-                        <Activity className="h-4 w-4 text-green-500" />
-                        <span className="text-sm font-medium">System Health</span>
-                      </div>
-                      <Button asChild size="sm" variant="outline">
-                        <a href="/system-overview">Check Status</a>
-                      </Button>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3 border rounded-lg">
-                      <div className="flex items-center gap-2">
-                        <TestTube className="h-4 w-4 text-blue-500" />
-                        <span className="text-sm font-medium">API Testing</span>
-                      </div>
-                      <Button asChild size="sm" variant="outline">
-                        <a href="/test-all-apis">Run Tests</a>
-                      </Button>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3 border rounded-lg">
-                      <div className="flex items-center gap-2">
-                        <Database className="h-4 w-4 text-purple-500" />
-                        <span className="text-sm font-medium">Database Health</span>
-                      </div>
-                      <Button asChild size="sm" variant="outline">
-                        <a href="/admin/management">Manage DB</a>
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Regular Maintenance Tasks</CardTitle>
-                  <CardDescription>Recommended maintenance schedule</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="font-medium text-sm mb-2">Daily</h4>
-                      <ul className="text-sm text-muted-foreground space-y-1">
-                        <li>• Check system health status</li>
-                        <li>• Review error logs</li>
-                        <li>• Verify backup completion</li>
-                      </ul>
-                    </div>
-
-                    <Separator />
-
-                    <div>
-                      <h4 className="font-medium text-sm mb-2">Weekly</h4>
-                      <ul className="text-sm text-muted-foreground space-y-1">
-                        <li>• Run comprehensive API tests</li>
-                        <li>• Clean up old data</li>
-                        <li>• Update user permissions</li>
-                      </ul>
-                    </div>
-
-                    <Separator />
-
-                    <div>
-                      <h4 className="font-medium text-sm mb-2">Monthly</h4>
-                      <ul className="text-sm text-muted-foreground space-y-1">
-                        <li>• Review system performance</li>
-                        <li>• Update treatment pricing</li>
-                        <li>• Audit user accounts</li>
-                      </ul>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
-
-          {/* Troubleshooting */}
-          <TabsContent value="troubleshooting" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>Common Issues & Solutions</CardTitle>
-                <CardDescription>Quick fixes for common problems</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {troubleshootingSteps.map((item, index) => (
-                    <div key={index} className="border rounded-lg p-4">
-                      <div className="flex items-start justify-between">
-                        <div className="space-y-2">
-                          <h4 className="font-medium text-red-600">Problem: {item.issue}</h4>
-                          <p className="text-sm text-muted-foreground">Solution: {item.solution}</p>
                         </div>
-                        <Button asChild size="sm" variant="outline">
-                          <a href={item.href}>{item.action}</a>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+
+              <div className="mt-6 p-4 bg-green-50 border border-green-200 rounded-lg">
+                <div className="flex items-center gap-2 text-green-800 mb-2">
+                  <CheckCircle className="h-5 w-5" />
+                  <span className="font-medium">Setup Complete!</span>
+                </div>
+                <p className="text-sm text-green-700">
+                  Once you've completed all 6 steps, your spa management system will be fully operational and ready for
+                  daily use.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* System Modules Tab */}
+        <TabsContent value="modules" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Settings className="h-5 w-5" />
+                System Modules
+              </CardTitle>
+              <CardDescription>Comprehensive guide to all system modules and their functionality</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid gap-6 md:grid-cols-2">
+                {systemModules.map((module, index) => (
+                  <Card key={index} className="hover:shadow-md transition-shadow">
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-3">
+                        <div className="p-2 bg-blue-100 rounded-lg text-blue-600">{module.icon}</div>
+                        {module.name}
+                      </CardTitle>
+                      <CardDescription>{module.description}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        <h4 className="font-medium">Key Features:</h4>
+                        <ul className="space-y-1">
+                          {module.features.map((feature, featureIndex) => (
+                            <li key={featureIndex} className="flex items-center gap-2 text-sm">
+                              <CheckCircle className="h-3 w-3 text-green-500" />
+                              {feature}
+                            </li>
+                          ))}
+                        </ul>
+                        <Button variant="outline" size="sm" className="w-full mt-3 bg-transparent" asChild>
+                          <a href={module.link} className="flex items-center gap-1">
+                            Open {module.name}
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
                         </Button>
                       </div>
-                    </div>
-                  ))}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Daily Operations Tab */}
+        <TabsContent value="operations" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Clock className="h-5 w-5" />
+                Daily Operations Guide
+              </CardTitle>
+              <CardDescription>Essential daily routines and operational procedures</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-6">
+                {dailyOperations.map((operation, index) => (
+                  <Card key={index} className="border-l-4 border-l-green-500">
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-3">
+                        {operation.icon}
+                        {operation.time}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="grid gap-2">
+                        {operation.tasks.map((task, taskIndex) => (
+                          <div key={taskIndex} className="flex items-center gap-2">
+                            <CheckCircle className="h-4 w-4 text-green-500" />
+                            <span className="text-sm">{task}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+
+              <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                <div className="flex items-center gap-2 text-blue-800 mb-2">
+                  <Activity className="h-5 w-5" />
+                  <span className="font-medium">Pro Tip</span>
                 </div>
-              </CardContent>
-            </Card>
+                <p className="text-sm text-blue-700">
+                  Use the System Overview dashboard to monitor all these activities in real-time and ensure smooth daily
+                  operations.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Emergency Procedures</CardTitle>
-                <CardDescription>What to do when things go wrong</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="border-l-4 border-red-500 pl-4">
-                    <h4 className="font-medium text-red-600">System Down</h4>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      1. Check System Overview for status
-                      <br />
-                      2. Run API tests to identify issues
-                      <br />
-                      3. Contact system administrator
-                      <br />
-                      4. Switch to manual operations if needed
-                    </p>
-                  </div>
+        {/* Troubleshooting Tab */}
+        <TabsContent value="troubleshooting" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5" />
+                Troubleshooting Guide
+              </CardTitle>
+              <CardDescription>Common issues and their solutions</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {troubleshootingGuide.map((issue, index) => (
+                  <Card key={index} className="border-l-4 border-l-red-500">
+                    <CardHeader>
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-lg">{issue.issue}</CardTitle>
+                        <Badge
+                          variant={
+                            issue.severity === "critical"
+                              ? "destructive"
+                              : issue.severity === "high"
+                                ? "secondary"
+                                : "outline"
+                          }
+                        >
+                          {issue.severity}
+                        </Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div>
+                        <h4 className="font-medium mb-2">Symptoms:</h4>
+                        <ul className="space-y-1">
+                          {issue.symptoms.map((symptom, symptomIndex) => (
+                            <li key={symptomIndex} className="flex items-center gap-2 text-sm">
+                              <AlertTriangle className="h-3 w-3 text-yellow-500" />
+                              {symptom}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <h4 className="font-medium mb-2">Solutions:</h4>
+                        <ul className="space-y-1">
+                          {issue.solutions.map((solution, solutionIndex) => (
+                            <li key={solutionIndex} className="flex items-center gap-2 text-sm">
+                              <CheckCircle className="h-3 w-3 text-green-500" />
+                              {solution}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
 
-                  <div className="border-l-4 border-yellow-500 pl-4">
-                    <h4 className="font-medium text-yellow-600">Data Loss</h4>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      1. Stop all data entry immediately
-                      <br />
-                      2. Check recent backups
-                      <br />
-                      3. Document what was lost
-                      <br />
-                      4. Restore from latest backup
-                    </p>
-                  </div>
-
-                  <div className="border-l-4 border-blue-500 pl-4">
-                    <h4 className="font-medium text-blue-600">Performance Issues</h4>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      1. Check system resource usage
-                      <br />
-                      2. Clear browser cache
-                      <br />
-                      3. Restart browser/application
-                      <br />
-                      4. Contact technical support
-                    </p>
-                  </div>
+              <div className="mt-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+                <div className="flex items-center gap-2 text-yellow-800 mb-2">
+                  <HelpCircle className="h-5 w-5" />
+                  <span className="font-medium">Need More Help?</span>
                 </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-
-        {/* Quick Access Panel */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Quick Access</CardTitle>
-            <CardDescription>Frequently used functions and emergency tools</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-3 md:grid-cols-4">
-              <Button asChild variant="outline" className="h-auto p-4 bg-transparent">
-                <a href="/system-overview" className="flex flex-col items-center gap-2">
-                  <Monitor className="h-5 w-5" />
-                  <span className="text-sm">System Status</span>
-                </a>
-              </Button>
-
-              <Button asChild variant="outline" className="h-auto p-4 bg-transparent">
-                <a href="/test-all-apis" className="flex flex-col items-center gap-2">
-                  <TestTube className="h-5 w-5" />
-                  <span className="text-sm">Test APIs</span>
-                </a>
-              </Button>
-
-              <Button asChild variant="outline" className="h-auto p-4 bg-transparent">
-                <a href="/appointments" className="flex flex-col items-center gap-2">
-                  <Calendar className="h-5 w-5" />
-                  <span className="text-sm">Appointments</span>
-                </a>
-              </Button>
-
-              <Button asChild variant="outline" className="h-auto p-4 bg-transparent">
-                <a href="/settings" className="flex flex-col items-center gap-2">
-                  <Settings className="h-5 w-5" />
-                  <span className="text-sm">Settings</span>
-                </a>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </DashboardLayout>
+                <p className="text-sm text-yellow-700 mb-3">
+                  If you're still experiencing issues after trying these solutions, please contact our support team.
+                </p>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" asChild>
+                    <a href="/system-status">Check System Status</a>
+                  </Button>
+                  <Button variant="outline" size="sm" asChild>
+                    <a href="/test-all-apis">Run Diagnostics</a>
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
   )
 }
