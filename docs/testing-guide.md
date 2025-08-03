@@ -1,284 +1,255 @@
-# Comprehensive Testing Guide
+# System Testing Guide
 
-This guide provides step-by-step instructions for testing your spa management application.
+This guide provides comprehensive instructions for testing your spa management application.
 
 ## Quick Start Testing
 
-### 1. Automated System Tests
-Visit `/test-system` to run comprehensive automated tests:
-- **API Tests**: Verify all API endpoints are working
-- **Database Tests**: Check database connectivity and data integrity
-- **UI Tests**: Ensure all pages load correctly
+### 1. Automated Testing
+Visit `/test-system` and click "Run All Tests" to execute the complete test suite.
 
 ### 2. System Status Check
-Visit `/system-status` to monitor:
-- Environment variable configuration
-- Database connection health
-- Individual API endpoint status
-- Real-time system metrics
+Visit `/system-status` to verify all systems are healthy (should show 8 Healthy, 0 Errors).
 
 ## Manual Testing Checklist
 
-### Environment Setup ✅
-- [ ] All environment variables configured
-- [ ] Database connection established
-- [ ] Supabase integration working
+### Environment & Configuration
+- [ ] Environment variables are properly set
+- [ ] Database connection is successful
+- [ ] All API endpoints respond correctly
 
-### Core API Functionality 🔌
-- [ ] **Locations API** (`/api/locations`)
-  - [ ] GET: Retrieve all locations
-  - [ ] POST: Create new location
-  - [ ] PUT: Update existing location
-  - [ ] DELETE: Remove location (soft delete)
+### Core Features
 
-- [ ] **Clients API** (`/api/clients`)
-  - [ ] GET: Retrieve all clients
-  - [ ] POST: Create new client profile
-  - [ ] PUT: Update client information
-  - [ ] DELETE: Deactivate client (soft delete)
+#### Locations Management
+- [ ] Visit `/locations` - displays location cards
+- [ ] Visit `/admin/locations` - admin interface loads
+- [ ] Create new location works
+- [ ] Edit existing location works
+- [ ] Location search/filter functions
 
-- [ ] **Treatments API** (`/api/treatments`)
-  - [ ] GET: List all available treatments
-  - [ ] POST: Add new treatment
-  - [ ] PUT: Modify treatment details
-  - [ ] DELETE: Remove treatment
+#### Client Management
+- [ ] Visit `/clients` - displays client list
+- [ ] Search functionality works
+- [ ] Create new client profile
+- [ ] Edit client information
+- [ ] Client details modal opens correctly
 
-- [ ] **Rooms API** (`/api/rooms`)
-  - [ ] GET: List all rooms
-  - [ ] POST: Add new room
-  - [ ] PUT: Update room details
-  - [ ] DELETE: Remove room
+#### Treatments
+- [ ] Visit `/treatments` - displays treatment list
+- [ ] Treatment categories work
+- [ ] Treatment details are accurate
+- [ ] Pricing displays correctly
 
-- [ ] **Equipment API** (`/api/equipment`)
-  - [ ] GET: List all equipment
-  - [ ] POST: Add new equipment
-  - [ ] PUT: Update equipment status
-  - [ ] DELETE: Remove equipment
+#### Booking System
+- [ ] Visit `/booking` - booking form loads
+- [ ] Room availability checks work
+- [ ] Date/time selection functions
+- [ ] Appointment creation succeeds
+- [ ] Confirmation emails (if configured)
 
-### User Interface Testing 🖥️
-- [ ] **Dashboard** (`/dashboard`)
-  - [ ] Loads without errors
-  - [ ] Displays key metrics
-  - [ ] Navigation works correctly
+#### Admin Features
+- [ ] Visit `/admin/management` - admin dashboard
+- [ ] User management functions
+- [ ] System settings work
+- [ ] Reports generate correctly
 
-- [ ] **Locations Management** (`/locations`)
-  - [ ] List view displays all locations
-  - [ ] Create new location form works
-  - [ ] Edit existing location
-  - [ ] Location details view
+### API Testing
 
-- [ ] **Client Management** (`/clients`)
-  - [ ] Client list displays correctly
-  - [ ] Client search functionality
-  - [ ] Create new client profile
-  - [ ] Edit client information
-  - [ ] View client history
+#### Test Each Endpoint
+\`\`\`bash
+# Locations
+GET /api/locations
+POST /api/locations
 
-- [ ] **Appointments** (`/appointments`)
-  - [ ] Appointment calendar view
-  - [ ] Create new appointment
-  - [ ] Edit existing appointment
-  - [ ] Cancel appointment
+# Clients  
+GET /api/clients
+POST /api/clients
 
-- [ ] **Settings** (`/settings`)
-  - [ ] System configuration options
-  - [ ] User preferences
-  - [ ] Integration settings
+# Treatments
+GET /api/treatments
+POST /api/treatments
 
-### Booking System Testing 📅
-- [ ] **Simple Booking** (`/book-appointment`)
-  - [ ] Select location
-  - [ ] Choose treatment
-  - [ ] Pick available time slot
-  - [ ] Enter client information
-  - [ ] Confirm booking
+# Rooms
+GET /api/rooms
+POST /api/rooms
 
-- [ ] **Enhanced Booking** (`/enhanced-booking`)
-  - [ ] Room availability check
-  - [ ] Equipment requirements validation
-  - [ ] Staff assignment
-  - [ ] Package integration
+# Room Types
+GET /api/room-types
+POST /api/room-types
 
-### Data Integrity Testing 🗄️
-- [ ] **Foreign Key Relationships**
-  - [ ] Appointments link to clients
-  - [ ] Treatments associate with locations
-  - [ ] Rooms belong to locations
-  - [ ] Equipment assigned to rooms
+# Equipment
+GET /api/equipment
+POST /api/equipment
+\`\`\`
 
-- [ ] **Soft Delete Functionality**
-  - [ ] Deleted records marked as inactive
-  - [ ] Deleted records excluded from lists
-  - [ ] Ability to reactivate records
+### Database Testing
 
-### Performance Testing ⚡
-- [ ] **Page Load Times**
-  - [ ] Dashboard loads < 2 seconds
-  - [ ] List pages load < 3 seconds
-  - [ ] Forms respond quickly
+#### Verify Data Integrity
+- [ ] All required tables exist
+- [ ] Foreign key relationships work
+- [ ] Sample data is present
+- [ ] CRUD operations function correctly
 
-- [ ] **API Response Times**
-  - [ ] Simple queries < 500ms
-  - [ ] Complex queries < 2 seconds
-  - [ ] Bulk operations complete reasonably
+#### Test Data Creation
+- [ ] Create test location
+- [ ] Create test client
+- [ ] Create test appointment
+- [ ] Verify data persistence
 
-### Mobile Responsiveness 📱
-- [ ] **Mobile Layout**
-  - [ ] Navigation menu works on mobile
-  - [ ] Forms are usable on small screens
-  - [ ] Tables scroll horizontally
-  - [ ] Buttons are touch-friendly
+### UI/UX Testing
 
-### Error Handling 🚨
-- [ ] **Network Errors**
-  - [ ] Graceful handling of connection issues
-  - [ ] User-friendly error messages
-  - [ ] Retry mechanisms where appropriate
+#### Responsive Design
+- [ ] Mobile view (< 768px)
+- [ ] Tablet view (768px - 1024px)
+- [ ] Desktop view (> 1024px)
+- [ ] Navigation works on all sizes
 
-- [ ] **Validation Errors**
-  - [ ] Form validation works correctly
-  - [ ] Clear error messages displayed
-  - [ ] Required fields highlighted
+#### User Experience
+- [ ] Loading states display
+- [ ] Error messages are clear
+- [ ] Success notifications appear
+- [ ] Forms validate properly
 
-## Testing Scenarios
+#### Accessibility
+- [ ] Keyboard navigation works
+- [ ] Screen reader compatibility
+- [ ] Color contrast is adequate
+- [ ] Alt text for images
 
-### Scenario 1: New Client Booking
-1. Navigate to `/clients`
-2. Create a new client profile
-3. Go to `/book-appointment`
-4. Select the new client
-5. Choose a treatment and time
-6. Confirm the booking
-7. Verify appointment appears in `/appointments`
+### Performance Testing
 
-### Scenario 2: Location Management
-1. Go to `/locations`
-2. Add a new location
-3. Add rooms to the location
-4. Assign equipment to rooms
-5. Create treatments available at location
-6. Test booking at the new location
+#### Load Times
+- [ ] Pages load under 3 seconds
+- [ ] API responses under 1 second
+- [ ] Images optimize properly
+- [ ] No console errors
 
-### Scenario 3: System Administration
-1. Visit `/system-status`
-2. Check all systems are healthy
-3. Go to `/settings`
-4. Modify system settings
-5. Verify changes take effect
-6. Test user management features
+#### Browser Compatibility
+- [ ] Chrome (latest)
+- [ ] Firefox (latest)
+- [ ] Safari (latest)
+- [ ] Edge (latest)
 
-## Troubleshooting Common Issues
+## Test Data Creation
 
-### Environment Variables Not Set
+### Sample Locations
+\`\`\`json
+{
+  "name": "Downtown Wellness Center",
+  "address": "123 Main Street",
+  "city": "Anytown",
+  "state": "CA",
+  "zip_code": "12345",
+  "phone": "(555) 123-4567",
+  "email": "info@downtown-wellness.com"
+}
+\`\`\`
+
+### Sample Clients
+\`\`\`json
+{
+  "first_name": "John",
+  "last_name": "Doe",
+  "email": "john.doe@example.com",
+  "phone": "(555) 987-6543",
+  "date_of_birth": "1985-06-15",
+  "marketing_consent": true
+}
+\`\`\`
+
+### Sample Treatments
+\`\`\`json
+{
+  "name": "Deep Tissue Massage",
+  "description": "Therapeutic massage targeting deep muscle layers",
+  "duration": 60,
+  "base_price": 120.00
+}
+\`\`\`
+
+## Troubleshooting
+
+### Common Issues
+
+#### Environment Variables Not Set
 - Check `.env.local` file exists
-- Verify all required variables are present
+- Verify variable names are correct
 - Restart development server
-- Check `/system-status` for confirmation
 
-### Database Connection Issues
+#### Database Connection Errors
 - Verify Supabase credentials
 - Check network connectivity
-- Review Supabase dashboard for issues
-- Test with simple API call
+- Confirm database is accessible
 
-### API Errors
-- Check browser developer console
-- Review network tab for failed requests
-- Verify API endpoint exists
-- Check server logs for detailed errors
+#### API Errors
+- Check console for detailed errors
+- Verify request format
+- Confirm endpoint URLs
 
-### UI Issues
+#### UI Issues
 - Clear browser cache
 - Check for JavaScript errors
-- Verify all components are imported correctly
-- Test in different browsers
+- Verify component imports
 
-## Performance Optimization
+### Debug Tools
 
-### Database Queries
-- Use indexes on frequently queried columns
-- Implement pagination for large datasets
-- Cache frequently accessed data
-- Optimize complex joins
+#### Browser DevTools
+- Network tab for API calls
+- Console for JavaScript errors
+- Elements tab for CSS issues
 
-### Frontend Performance
-- Implement lazy loading for large lists
-- Use React.memo for expensive components
-- Optimize images and assets
-- Minimize bundle size
-
-## Security Testing
-
-### Authentication
-- Test login/logout functionality
-- Verify session management
-- Check password requirements
-- Test account lockout mechanisms
-
-### Authorization
-- Verify role-based access control
-- Test API endpoint permissions
-- Check data isolation between users
-- Validate admin-only features
-
-### Data Protection
-- Ensure sensitive data is encrypted
-- Test input sanitization
-- Verify HTTPS usage
-- Check for SQL injection vulnerabilities
-
-## Automated Testing Setup
-
-### Unit Tests
-\`\`\`bash
-npm run test
-\`\`\`
-
-### Integration Tests
-\`\`\`bash
-npm run test:integration
-\`\`\`
-
-### End-to-End Tests
-\`\`\`bash
-npm run test:e2e
-\`\`\`
-
-## Monitoring and Logging
-
-### Application Monitoring
-- Set up error tracking (e.g., Sentry)
-- Monitor API response times
-- Track user interactions
-- Set up alerts for critical issues
-
-### Database Monitoring
-- Monitor query performance
-- Track connection pool usage
-- Set up backup verification
-- Monitor storage usage
+#### Application Logs
+- Server logs for API errors
+- Database logs for query issues
+- Application performance metrics
 
 ## Deployment Testing
 
-### Pre-deployment Checklist
-- [ ] All tests pass
+### Pre-Deployment Checklist
+- [ ] All tests pass locally
 - [ ] Environment variables configured
-- [ ] Database migrations applied
+- [ ] Database migrations complete
 - [ ] Static assets optimized
-- [ ] Security headers configured
 
-### Post-deployment Verification
+### Post-Deployment Verification
 - [ ] Application loads correctly
-- [ ] All features work as expected
+- [ ] All features function as expected
 - [ ] Performance meets requirements
-- [ ] Monitoring systems active
+- [ ] Error monitoring active
 
-## Conclusion
+## Continuous Testing
 
-Regular testing ensures your spa management application remains reliable and performant. Use this guide to establish a comprehensive testing routine that covers all aspects of your system.
+### Automated Test Suite
+- Set up CI/CD pipeline
+- Run tests on every commit
+- Monitor test coverage
+- Alert on test failures
 
-For automated testing, visit `/test-system` in your application.
-For real-time monitoring, check `/system-status` regularly.
-\`\`\`
+### Regular Manual Testing
+- Weekly feature testing
+- Monthly full system test
+- Quarterly performance review
+- Annual security audit
 
-Now let me create the complete API routes with proper error handling:
+## Reporting Issues
+
+When reporting bugs or issues:
+
+1. **Environment Details**
+   - Browser and version
+   - Operating system
+   - Screen resolution
+
+2. **Steps to Reproduce**
+   - Exact steps taken
+   - Expected behavior
+   - Actual behavior
+
+3. **Supporting Information**
+   - Screenshots or videos
+   - Console error messages
+   - Network request details
+
+4. **Impact Assessment**
+   - Severity level
+   - Affected users
+   - Business impact

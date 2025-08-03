@@ -32,7 +32,7 @@ export default function TestSystemPage() {
         { name: "Treatments API", endpoint: "/api/treatments", expectedFields: ["id", "name", "duration"] },
         { name: "Rooms API", endpoint: "/api/rooms", expectedFields: ["id", "name", "room_type_id"] },
         { name: "Room Types API", endpoint: "/api/room-types", expectedFields: ["id", "name"] },
-        { name: "Equipment API", endpoint: "/api/equipment", expectedFields: ["id", "name", "type"] },
+        { name: "Equipment API", endpoint: "/api/equipment", expectedFields: ["id", "name", "category"] },
       ],
     },
     {
@@ -77,11 +77,56 @@ export default function TestSystemPage() {
         }
       }
 
-      const items = data.data || data || []
-      const count = Array.isArray(items) ? items.length : 0
+      // Handle different response structures
+      let items = []
+      let count = 0
 
-      // Check if expected fields exist in first item
-      if (count > 0 && test.expectedFields) {
+      if (data.success) {
+        // Handle Supabase-style responses
+        if (data.data && Array.isArray(data.data)) {
+          items = data.data
+          count = data.data.length
+        } else if (data.locations && Array.isArray(data.locations)) {
+          items = data.locations
+          count = data.locations.length
+        } else if (data.clients && Array.isArray(data.clients)) {
+          items = data.clients
+          count = data.clients.length
+        } else if (data.treatments && Array.isArray(data.treatments)) {
+          items = data.treatments
+          count = data.treatments.length
+        } else if (data.rooms && Array.isArray(data.rooms)) {
+          items = data.rooms
+          count = data.rooms.length
+        } else if (data.room_types && Array.isArray(data.room_types)) {
+          items = data.room_types
+          count = data.room_types.length
+        } else if (data.equipment && Array.isArray(data.equipment)) {
+          items = data.equipment
+          count = data.equipment.length
+        } else {
+          // Fallback: check if data itself is an array
+          if (Array.isArray(data)) {
+            items = data
+            count = data.length
+          } else {
+            count = data.count || data.total_count || 0
+            items = []
+          }
+        }
+      } else {
+        // Handle direct array responses
+        if (Array.isArray(data)) {
+          items = data
+          count = data.length
+        } else {
+          count = 0
+          items = []
+        }
+      }
+
+      // Check if expected fields exist in first item (only if we have items)
+      if (count > 0 && test.expectedFields && items.length > 0) {
         const firstItem = items[0]
         const missingFields = test.expectedFields.filter((field: string) => !(field in firstItem))
 
@@ -90,7 +135,7 @@ export default function TestSystemPage() {
             name: test.name,
             status: "error",
             message: `Missing expected fields: ${missingFields.join(", ")}`,
-            details: { firstItem, missingFields },
+            details: { firstItem, missingFields, availableFields: Object.keys(firstItem) },
             duration,
           }
         }
@@ -100,7 +145,11 @@ export default function TestSystemPage() {
         name: test.name,
         status: "success",
         message: `${count} items retrieved successfully`,
-        details: { count, sampleData: items.slice(0, 2) },
+        details: {
+          count,
+          sampleData: items.length > 0 ? items.slice(0, 2) : [],
+          responseStructure: Object.keys(data),
+        },
         duration,
       }
     } catch (error) {
@@ -108,7 +157,7 @@ export default function TestSystemPage() {
         name: test.name,
         status: "error",
         message: `Network error: ${error instanceof Error ? error.message : "Unknown error"}`,
-        details: error,
+        details: { error: error instanceof Error ? error.stack : error },
         duration: Date.now() - startTime,
       }
     }
@@ -169,7 +218,13 @@ export default function TestSystemPage() {
         try {
           const response = await fetch("/api/locations")
           const data = await response.json()
-          const count = data.data?.length || 0
+
+          let count = 0
+          if (data.success && data.data) {
+            count = Array.isArray(data.data) ? data.data.length : 0
+          } else if (Array.isArray(data)) {
+            count = data.length
+          }
 
           return {
             name: test.name,
@@ -272,6 +327,9 @@ export default function TestSystemPage() {
 
       results.push(result)
       setTestResults((prev) => [...prev.filter((r) => r.name !== test.name), result])
+
+      // Small delay between tests for visual effect
+      await new Promise((resolve) => setTimeout(resolve, 300))
     }
 
     setIsRunning(false)
@@ -432,7 +490,9 @@ export default function TestSystemPage() {
                           {getStatusBadge(result.status)}
                         </summary>
                         <div className="p-3 border-t bg-gray-50">
-                          <pre className="text-xs overflow-auto">{JSON.stringify(result.details, null, 2)}</pre>
+                          <pre className="text-xs overflow-auto max-h-60 whitespace-pre-wrap">
+                            {JSON.stringify(result.details, null, 2)}
+                          </pre>
                         </div>
                       </details>
                     ))}

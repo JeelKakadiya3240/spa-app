@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
         room_type_id,
         created_at,
         updated_at,
-        location:locations(
+        locations(
           id,
           name,
           slug,
@@ -30,29 +30,17 @@ export async function GET(request: NextRequest) {
           city,
           state
         ),
-        room_type:room_types(
+        room_types(
           id,
           name,
           description,
           color,
           icon
-        ),
-        room_equipment(
-          id,
-          equipment_id,
-          quantity,
-          equipment:equipment(
-            id,
-            name,
-            description,
-            category
-          )
         )
       `)
       .order("location_id")
       .order("name")
 
-    // Apply filters
     if (!include_inactive) {
       query = query.eq("is_active", true)
     }
@@ -79,76 +67,11 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Process rooms to include equipment summary
-    const processedRooms = (rooms || []).map((room) => {
-      const equipment = (room.room_equipment || []).map((re) => ({
-        equipment_id: re.equipment_id,
-        name: re.equipment?.name,
-        description: re.equipment?.description,
-        category: re.equipment?.category,
-        quantity: re.quantity,
-      }))
-
-      return {
-        id: room.id,
-        name: room.name,
-        description: room.description,
-        capacity: room.capacity,
-        is_active: room.is_active,
-        location_id: room.location_id,
-        room_type_id: room.room_type_id,
-        location: room.location,
-        room_type: room.room_type,
-        equipment,
-        equipment_count: equipment.length,
-        created_at: room.created_at,
-        updated_at: room.updated_at,
-      }
-    })
-
-    // Group by location for easier frontend consumption
-    const roomsByLocation = processedRooms.reduce(
-      (acc, room) => {
-        const locationName = room.location?.name || "Unknown Location"
-        if (!acc[locationName]) {
-          acc[locationName] = {
-            location: room.location,
-            rooms: [],
-          }
-        }
-        acc[locationName].rooms.push(room)
-        return acc
-      },
-      {} as Record<string, any>,
-    )
-
-    // Group by room type
-    const roomsByType = processedRooms.reduce(
-      (acc, room) => {
-        const typeName = room.room_type?.name || "Unknown Type"
-        if (!acc[typeName]) {
-          acc[typeName] = {
-            room_type: room.room_type,
-            rooms: [],
-          }
-        }
-        acc[typeName].rooms.push(room)
-        return acc
-      },
-      {} as Record<string, any>,
-    )
-
     return NextResponse.json({
       success: true,
-      rooms: processedRooms,
-      rooms_by_location: roomsByLocation,
-      rooms_by_type: roomsByType,
-      total_count: processedRooms.length,
-      filters_applied: {
-        location_id: location_id ? Number.parseInt(location_id) : null,
-        room_type_id: room_type_id ? Number.parseInt(room_type_id) : null,
-        include_inactive,
-      },
+      data: rooms || [],
+      count: rooms?.length || 0,
+      message: `Found ${rooms?.length || 0} rooms`,
     })
   } catch (error) {
     console.error("Rooms API error:", error)
@@ -166,7 +89,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { name, description, capacity, location_id, room_type_id, equipment = [] } = body
+    const { name, description, capacity, location_id, room_type_id } = body
 
     if (!name || !location_id || !room_type_id) {
       return NextResponse.json(
@@ -178,8 +101,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Create the room
-    const { data: room, error: roomError } = await supabase
+    const { data: room, error } = await supabase
       .from("rooms")
       .insert({
         name,
@@ -194,88 +116,22 @@ export async function POST(request: NextRequest) {
       .select()
       .single()
 
-    if (roomError) {
-      console.error("Error creating room:", roomError)
+    if (error) {
+      console.error("Error creating room:", error)
       return NextResponse.json(
         {
           success: false,
           error: "Failed to create room",
-          details: roomError.message,
+          details: error.message,
         },
         { status: 500 },
       )
     }
 
-    // Add equipment if provided
-    if (equipment.length > 0) {
-      const equipmentData = equipment.map((eq: any) => ({
-        room_id: room.id,
-        equipment_id: eq.equipment_id,
-        quantity: eq.quantity || 1,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }))
-
-      const { error: equipmentError } = await supabase.from("room_equipment").insert(equipmentData)
-
-      if (equipmentError) {
-        console.error("Error adding room equipment:", equipmentError)
-        // Don't fail the entire operation, but log the error
-      }
-    }
-
-    // Fetch the complete room with all relationships
-    const { data: completeRoom, error: fetchError } = await supabase
-      .from("rooms")
-      .select(`
-        id,
-        name,
-        description,
-        capacity,
-        is_active,
-        location_id,
-        room_type_id,
-        created_at,
-        updated_at,
-        location:locations(
-          id,
-          name,
-          slug,
-          address,
-          city,
-          state
-        ),
-        room_type:room_types(
-          id,
-          name,
-          description,
-          color,
-          icon
-        ),
-        room_equipment(
-          id,
-          equipment_id,
-          quantity,
-          equipment:equipment(
-            id,
-            name,
-            description,
-            category
-          )
-        )
-      `)
-      .eq("id", room.id)
-      .single()
-
-    if (fetchError) {
-      console.error("Error fetching complete room:", fetchError)
-      // Return the basic room if we can't fetch the complete one
-    }
-
     return NextResponse.json(
       {
         success: true,
-        room: completeRoom || room,
+        data: room,
         message: "Room created successfully",
       },
       { status: 201 },
