@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { ChevronDown, ChevronRight, RefreshCw, CheckCircle, XCircle, AlertCircle } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
+import { EnvironmentChecker } from "@/components/environment-checker"
 
 interface SystemCheck {
   name: string
@@ -21,15 +22,8 @@ interface SystemCheck {
   }
 }
 
-interface EnvironmentVariable {
-  name: string
-  isSet: boolean
-  value?: string
-}
-
 export default function SystemStatusPage() {
   const [checks, setChecks] = useState<SystemCheck[]>([])
-  const [envVars, setEnvVars] = useState<EnvironmentVariable[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set())
 
@@ -47,30 +41,26 @@ export default function SystemStatusPage() {
     setIsLoading(true)
     const newChecks: SystemCheck[] = []
 
-    // Check environment variables (client-side check for public vars only)
-    const publicEnvVars = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]
+    // Check if environment variables are set
+    const hasRequiredEnvVars = !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
 
-    const envResults: EnvironmentVariable[] = publicEnvVars.map((varName) => {
-      const value = process.env[varName]
-      return {
-        name: varName,
-        isSet: !!value,
-        value: value ? `${value.substring(0, 20)}...` : undefined,
-      }
-    })
-
-    // Add server-side env vars (we can't check these directly from client)
-    const serverEnvVars = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]
-
-    serverEnvVars.forEach((varName) => {
-      envResults.push({
-        name: varName,
-        isSet: true, // Assume set if APIs work
-        value: "Server-side variable (hidden)",
+    if (!hasRequiredEnvVars) {
+      newChecks.push({
+        name: "Environment Configuration",
+        status: "error",
+        message: "Required environment variables are missing",
+        details: {
+          error: "NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY must be configured",
+          timestamp: new Date().toISOString(),
+        },
       })
-    })
-
-    setEnvVars(envResults)
+    } else {
+      newChecks.push({
+        name: "Environment Configuration",
+        status: "success",
+        message: "All required environment variables are configured",
+      })
+    }
 
     // Database Connection Check
     try {
@@ -299,6 +289,9 @@ export default function SystemStatusPage() {
         </CardContent>
       </Card>
 
+      {/* Environment Configuration */}
+      <EnvironmentChecker />
+
       {/* Individual Checks */}
       <div className="space-y-4">
         {checks.map((check, index) => (
@@ -373,60 +366,6 @@ export default function SystemStatusPage() {
           </Card>
         ))}
       </div>
-
-      {/* Environment Variables */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            {envVars.every((env) => env.isSet) ? (
-              <CheckCircle className="h-5 w-5 text-green-500" />
-            ) : (
-              <XCircle className="h-5 w-5 text-red-500" />
-            )}
-            Environment Variables
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground mb-4">
-            {envVars.filter((env) => env.isSet).length} of {envVars.length} environment variables configured
-          </p>
-          <Collapsible>
-            <CollapsibleTrigger
-              className="flex items-center gap-1 text-sm text-blue-600 hover:text-blue-800"
-              onClick={() => toggleSection("env-vars")}
-            >
-              {expandedSections.has("env-vars") ? (
-                <ChevronDown className="h-4 w-4" />
-              ) : (
-                <ChevronRight className="h-4 w-4" />
-              )}
-              View Details ({envVars.length} items)
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-2">
-              <div className="space-y-2">
-                {envVars.map((env, index) => (
-                  <div key={index} className="flex items-center justify-between p-2 bg-gray-50 rounded">
-                    <span className="font-mono text-sm">{env.name}</span>
-                    <div className="flex items-center gap-2">
-                      {env.isSet ? (
-                        <>
-                          <CheckCircle className="h-4 w-4 text-green-500" />
-                          <span className="text-xs text-muted-foreground">{env.value}</span>
-                        </>
-                      ) : (
-                        <>
-                          <XCircle className="h-4 w-4 text-red-500" />
-                          <span className="text-xs text-red-600">Not set</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </CardContent>
-      </Card>
 
       {/* Debug Information */}
       <Card>
