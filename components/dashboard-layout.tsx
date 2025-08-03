@@ -22,6 +22,7 @@ import {
   BookOpen,
   TestTube,
   Activity,
+  HelpCircle,
 } from "lucide-react"
 
 const navigation = [
@@ -34,6 +35,11 @@ const navigation = [
     name: "System Overview",
     href: "/system-overview",
     icon: Activity,
+  },
+  {
+    name: "User Guide",
+    href: "/user-guide",
+    icon: HelpCircle,
   },
   {
     name: "Locations",
@@ -126,7 +132,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         <Building2 className="h-8 w-8 text-blue-600" />
         <span className="ml-2 text-xl font-bold">Spa Manager</span>
       </div>
-      <nav className="flex-1 space-y-1 px-4 py-4">
+      <nav className="flex-1 space-y-1 px-4 py-4 overflow-y-auto">
         {navigation.map((item) => {
           const isActive = pathname === item.href
           return (
