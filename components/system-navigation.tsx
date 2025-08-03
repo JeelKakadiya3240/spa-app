@@ -2,235 +2,270 @@
 
 import type React from "react"
 
-import Link from "next/link"
-import { usePathname } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import {
-  Activity,
   Settings,
   TestTube,
-  Database,
+  BarChart3,
   Users,
   MapPin,
   Calendar,
   Package,
-  Wrench,
-  BarChart3,
+  Activity,
+  Database,
   Shield,
+  BookOpen,
   Home,
+  Building,
+  Bed,
+  Stethoscope,
 } from "lucide-react"
+import Link from "next/link"
 
 interface NavigationItem {
   title: string
-  href: string
   description: string
+  href: string
   icon: React.ReactNode
-  category: "admin" | "testing" | "management" | "dashboard"
-  status?: "new" | "updated" | "beta"
+  badge?: string
+  badgeVariant?: "default" | "secondary" | "destructive" | "outline"
 }
 
-const navigationItems: NavigationItem[] = [
-  // Dashboard & Overview
-  {
-    title: "Dashboard",
-    href: "/dashboard",
-    description: "Main dashboard overview",
-    icon: <Home className="h-4 w-4" />,
-    category: "dashboard",
-  },
-  {
-    title: "System Health",
-    href: "/system-health",
-    description: "Monitor all system components",
-    icon: <Activity className="h-4 w-4" />,
-    category: "testing",
-    status: "new",
-  },
-  {
-    title: "System Overview",
-    href: "/system-overview",
-    description: "Complete system architecture view",
-    icon: <BarChart3 className="h-4 w-4" />,
-    category: "dashboard",
-  },
-
-  // Testing Pages
-  {
-    title: "Room Equipment API Test",
-    href: "/test-room-equipment-api",
-    description: "Test room equipment APIs and structure",
-    icon: <TestTube className="h-4 w-4" />,
-    category: "testing",
-    status: "updated",
-  },
-  {
-    title: "Test All APIs",
-    href: "/test-all-apis",
-    description: "Comprehensive API testing suite",
-    icon: <Database className="h-4 w-4" />,
-    category: "testing",
-  },
-  {
-    title: "System Status",
-    href: "/system-status",
-    description: "Real-time system status monitoring",
-    icon: <Shield className="h-4 w-4" />,
-    category: "testing",
-  },
-
-  // Admin & Management
-  {
-    title: "Admin Management",
-    href: "/admin/management",
-    description: "Central admin management hub",
-    icon: <Settings className="h-4 w-4" />,
-    category: "admin",
-  },
-  {
-    title: "Room Management",
-    href: "/admin/rooms",
-    description: "Manage rooms and equipment",
-    icon: <Wrench className="h-4 w-4" />,
-    category: "admin",
-  },
-  {
-    title: "Location Management",
-    href: "/admin/locations",
-    description: "Manage spa locations",
-    icon: <MapPin className="h-4 w-4" />,
-    category: "admin",
-  },
-  {
-    title: "User Management",
-    href: "/users",
-    description: "Manage staff and users",
-    icon: <Users className="h-4 w-4" />,
-    category: "admin",
-  },
-
-  // Booking & Operations
-  {
-    title: "Room Bookings",
-    href: "/admin/room-bookings",
-    description: "Manage room bookings and schedules",
-    icon: <Calendar className="h-4 w-4" />,
-    category: "management",
-  },
-  {
-    title: "Package Management",
-    href: "/packages",
-    description: "Manage treatment packages",
-    icon: <Package className="h-4 w-4" />,
-    category: "management",
-  },
-  {
-    title: "Analytics",
-    href: "/admin/analytics",
-    description: "Booking and performance analytics",
-    icon: <BarChart3 className="h-4 w-4" />,
-    category: "dashboard",
-  },
-]
+interface NavigationSection {
+  title: string
+  description: string
+  items: NavigationItem[]
+}
 
 export default function SystemNavigation() {
-  const pathname = usePathname()
-
-  const getCategoryColor = (category: string) => {
-    switch (category) {
-      case "admin":
-        return "border-red-200 bg-red-50"
-      case "testing":
-        return "border-blue-200 bg-blue-50"
-      case "management":
-        return "border-green-200 bg-green-50"
-      case "dashboard":
-        return "border-purple-200 bg-purple-50"
-      default:
-        return "border-gray-200 bg-gray-50"
-    }
-  }
-
-  const getCategoryTitle = (category: string) => {
-    switch (category) {
-      case "admin":
-        return "Administration"
-      case "testing":
-        return "Testing & Monitoring"
-      case "management":
-        return "Operations Management"
-      case "dashboard":
-        return "Dashboards & Analytics"
-      default:
-        return "Other"
-    }
-  }
-
-  const groupedItems = navigationItems.reduce(
-    (acc, item) => {
-      if (!acc[item.category]) {
-        acc[item.category] = []
-      }
-      acc[item.category].push(item)
-      return acc
+  const navigationSections: NavigationSection[] = [
+    {
+      title: "Dashboard & Overview",
+      description: "Main dashboard and system overview pages",
+      items: [
+        {
+          title: "Main Dashboard",
+          description: "Primary dashboard with key metrics and quick actions",
+          href: "/dashboard",
+          icon: <Home className="h-5 w-5" />,
+        },
+        {
+          title: "System Overview",
+          description: "Complete system architecture and component overview",
+          href: "/system-overview",
+          icon: <Database className="h-5 w-5" />,
+        },
+        {
+          title: "User Guide",
+          description: "Comprehensive user guide and documentation",
+          href: "/user-guide",
+          icon: <BookOpen className="h-5 w-5" />,
+        },
+      ],
     },
-    {} as Record<string, NavigationItem[]>,
-  )
+    {
+      title: "Administration",
+      description: "Administrative functions and management tools",
+      items: [
+        {
+          title: "User Management",
+          description: "Manage staff users, roles, and permissions",
+          href: "/users",
+          icon: <Users className="h-5 w-5" />,
+        },
+        {
+          title: "Location Management",
+          description: "Manage business locations and settings",
+          href: "/admin/locations",
+          icon: <MapPin className="h-5 w-5" />,
+        },
+        {
+          title: "Room Management",
+          description: "Manage treatment rooms and equipment assignments",
+          href: "/admin/rooms",
+          icon: <Bed className="h-5 w-5" />,
+          badge: "Updated",
+          badgeVariant: "default",
+        },
+        {
+          title: "Treatment Management",
+          description: "Manage treatments, categories, and pricing",
+          href: "/treatments",
+          icon: <Stethoscope className="h-5 w-5" />,
+        },
+        {
+          title: "System Management",
+          description: "Advanced system configuration and settings",
+          href: "/admin/management",
+          icon: <Settings className="h-5 w-5" />,
+        },
+      ],
+    },
+    {
+      title: "Client & Booking Management",
+      description: "Client management and appointment booking",
+      items: [
+        {
+          title: "Client Management",
+          description: "Manage client profiles and information",
+          href: "/clients",
+          icon: <Users className="h-5 w-5" />,
+        },
+        {
+          title: "Appointments",
+          description: "View and manage appointments",
+          href: "/appointments",
+          icon: <Calendar className="h-5 w-5" />,
+        },
+        {
+          title: "Room Bookings",
+          description: "Advanced room booking management",
+          href: "/admin/room-bookings",
+          icon: <Calendar className="h-5 w-5" />,
+          badge: "New",
+          badgeVariant: "default",
+        },
+        {
+          title: "Package Management",
+          description: "Manage treatment packages and memberships",
+          href: "/packages",
+          icon: <Package className="h-5 w-5" />,
+        },
+      ],
+    },
+    {
+      title: "Testing & Development",
+      description: "Testing tools and development utilities",
+      items: [
+        {
+          title: "System Health",
+          description: "Monitor system health and API status",
+          href: "/system-health",
+          icon: <Activity className="h-5 w-5" />,
+          badge: "New",
+          badgeVariant: "default",
+        },
+        {
+          title: "Room Equipment API Test",
+          description: "Test room equipment APIs and database structure",
+          href: "/test-room-equipment-api",
+          icon: <TestTube className="h-5 w-5" />,
+          badge: "New",
+          badgeVariant: "default",
+        },
+        {
+          title: "System Status",
+          description: "Detailed system status and diagnostics",
+          href: "/system-status",
+          icon: <Shield className="h-5 w-5" />,
+        },
+        {
+          title: "Test All APIs",
+          description: "Comprehensive API testing suite",
+          href: "/test-all-apis",
+          icon: <TestTube className="h-5 w-5" />,
+        },
+        {
+          title: "Test Complete Booking",
+          description: "Test the complete booking workflow",
+          href: "/test-complete-booking",
+          icon: <Calendar className="h-5 w-5" />,
+        },
+        {
+          title: "Test Integrated Booking",
+          description: "Test integrated booking with room assignments",
+          href: "/integrated-booking",
+          icon: <Building className="h-5 w-5" />,
+        },
+      ],
+    },
+    {
+      title: "Analytics & Reports",
+      description: "Business analytics and reporting tools",
+      items: [
+        {
+          title: "Analytics Dashboard",
+          description: "Booking analytics and business insights",
+          href: "/admin/analytics",
+          icon: <BarChart3 className="h-5 w-5" />,
+        },
+        {
+          title: "Reports",
+          description: "Generate business reports and summaries",
+          href: "/reports",
+          icon: <BarChart3 className="h-5 w-5" />,
+        },
+      ],
+    },
+    {
+      title: "Client Portal",
+      description: "Client-facing pages and booking interfaces",
+      items: [
+        {
+          title: "Client Login",
+          description: "Client authentication and account access",
+          href: "/client-login",
+          icon: <Shield className="h-5 w-5" />,
+        },
+        {
+          title: "My Account",
+          description: "Client account management and booking history",
+          href: "/my-account",
+          icon: <Users className="h-5 w-5" />,
+        },
+        {
+          title: "Book Appointment",
+          description: "Simple appointment booking interface",
+          href: "/book-appointment",
+          icon: <Calendar className="h-5 w-5" />,
+        },
+        {
+          title: "Location Booking",
+          description: "Location-specific booking pages",
+          href: "/locations",
+          icon: <MapPin className="h-5 w-5" />,
+        },
+      ],
+    },
+  ]
 
   return (
-    <div className="space-y-6">
-      <div className="text-center space-y-2">
-        <h1 className="text-3xl font-bold">JSO Spa System Navigation</h1>
-        <p className="text-muted-foreground">Access all system components, testing tools, and management interfaces</p>
-      </div>
-
-      {Object.entries(groupedItems).map(([category, items]) => (
-        <Card key={category} className={getCategoryColor(category)}>
-          <CardHeader>
-            <CardTitle className="text-lg">{getCategoryTitle(category)}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {items.map((item) => (
-                <Link key={item.href} href={item.href}>
-                  <Button
-                    variant={pathname === item.href ? "default" : "outline"}
-                    className="w-full h-auto p-4 justify-start"
-                  >
-                    <div className="flex items-start gap-3 text-left">
-                      <div className="mt-0.5">{item.icon}</div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-medium text-sm">{item.title}</span>
-                          {item.status && (
-                            <Badge variant="secondary" className="text-xs px-1.5 py-0.5">
-                              {item.status}
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground line-clamp-2">{item.description}</p>
-                      </div>
-                    </div>
-                  </Button>
-                </Link>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-
-      <Card className="border-yellow-200 bg-yellow-50">
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2 text-sm">
-            <TestTube className="h-4 w-4 text-yellow-600" />
-            <span className="font-medium">Quick Testing Tip:</span>
-            <span className="text-muted-foreground">
-              Start with "System Health" to verify all components, then use specific test pages for detailed debugging.
-            </span>
+    <div className="space-y-8">
+      {navigationSections.map((section, sectionIndex) => (
+        <div key={sectionIndex}>
+          <div className="mb-4">
+            <h2 className="text-2xl font-bold">{section.title}</h2>
+            <p className="text-muted-foreground">{section.description}</p>
           </div>
-        </CardContent>
-      </Card>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {section.items.map((item, itemIndex) => (
+              <Card key={itemIndex} className="hover:shadow-md transition-shadow">
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center justify-between text-lg">
+                    <div className="flex items-center gap-2">
+                      {item.icon}
+                      <span>{item.title}</span>
+                    </div>
+                    {item.badge && (
+                      <Badge variant={item.badgeVariant || "secondary"} className="text-xs">
+                        {item.badge}
+                      </Badge>
+                    )}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <p className="text-sm text-muted-foreground mb-4">{item.description}</p>
+                  <Button asChild className="w-full">
+                    <Link href={item.href}>Visit Page</Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
