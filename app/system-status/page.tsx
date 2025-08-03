@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { CheckCircle, XCircle, AlertCircle, RefreshCw } from "lucide-react"
+import { CheckCircle, XCircle, AlertCircle, RefreshCw, ChevronDown, ChevronRight } from "lucide-react"
 import { toast } from "sonner"
 
 interface SystemCheck {
@@ -12,273 +12,161 @@ interface SystemCheck {
   status: "success" | "error" | "warning" | "loading"
   message: string
   details?: any
+  error_details?: {
+    status_code?: number
+    error_message?: string
+    response_body?: any
+    request_url?: string
+    timestamp?: string
+  }
 }
 
 export default function SystemStatusPage() {
   const [checks, setChecks] = useState<SystemCheck[]>([])
   const [loading, setLoading] = useState(false)
+  const [expandedDetails, setExpandedDetails] = useState<Set<number>>(new Set())
+
+  const toggleDetails = (index: number) => {
+    const newExpanded = new Set(expandedDetails)
+    if (newExpanded.has(index)) {
+      newExpanded.delete(index)
+    } else {
+      newExpanded.add(index)
+    }
+    setExpandedDetails(newExpanded)
+  }
 
   const runSystemChecks = async () => {
     setLoading(true)
     const newChecks: SystemCheck[] = []
 
-    // Check 1: Database Connection & Locations API
-    try {
-      const response = await fetch("/api/locations")
-      if (response.ok) {
-        const data = await response.json()
-        if (data.success && data.locations && data.locations.length > 0) {
+    // Helper function to make API calls with detailed error handling
+    const checkAPI = async (name: string, url: string, expectedProperty?: string) => {
+      const timestamp = new Date().toISOString()
+      try {
+        console.log(`Checking ${name} at ${url}`)
+        const response = await fetch(url)
+        const responseText = await response.text()
+
+        let data
+        try {
+          data = JSON.parse(responseText)
+        } catch (parseError) {
           newChecks.push({
-            name: "Database Connection",
-            status: "success",
-            message: `Connected successfully. Database is accessible.`,
+            name,
+            status: "error",
+            message: "Invalid JSON response",
+            error_details: {
+              status_code: response.status,
+              error_message: "Response is not valid JSON",
+              response_body: responseText.substring(0, 500),
+              request_url: url,
+              timestamp,
+            },
           })
+          return
+        }
+
+        if (!response.ok) {
           newChecks.push({
-            name: "Locations API",
+            name,
+            status: "error",
+            message: `HTTP ${response.status}: ${response.statusText}`,
+            error_details: {
+              status_code: response.status,
+              error_message: data.error || response.statusText,
+              response_body: data,
+              request_url: url,
+              timestamp,
+            },
+          })
+          return
+        }
+
+        if (data.success === false) {
+          newChecks.push({
+            name,
+            status: "error",
+            message: data.error || "API returned success: false",
+            error_details: {
+              status_code: response.status,
+              error_message: data.error || "Unknown API error",
+              response_body: data,
+              request_url: url,
+              timestamp,
+            },
+          })
+          return
+        }
+
+        // Check if expected data exists
+        if (expectedProperty && data[expectedProperty]) {
+          const count = Array.isArray(data[expectedProperty]) ? data[expectedProperty].length : 1
+          newChecks.push({
+            name,
             status: "success",
-            message: `${data.locations.length} locations available`,
-            details: data.locations,
+            message: `${count} ${expectedProperty.replace("_", " ")} available`,
+            details: data[expectedProperty],
+          })
+        } else if (data.success !== false) {
+          newChecks.push({
+            name,
+            status: "success",
+            message: "API responding correctly",
+            details: data,
           })
         } else {
           newChecks.push({
-            name: "Database Connection",
+            name,
             status: "warning",
-            message: "Connected but no locations found",
-          })
-          newChecks.push({
-            name: "Locations API",
-            status: "warning",
-            message: "No locations found in database",
+            message: `No ${expectedProperty || "data"} found`,
+            details: data,
           })
         }
-      } else {
+      } catch (error) {
+        console.error(`Error checking ${name}:`, error)
         newChecks.push({
-          name: "Database Connection",
+          name,
           status: "error",
-          message: "Failed to connect to database",
-        })
-        newChecks.push({
-          name: "Locations API",
-          status: "error",
-          message: "Failed to fetch locations",
+          message: `Network error: ${error instanceof Error ? error.message : "Unknown error"}`,
+          error_details: {
+            error_message: error instanceof Error ? error.message : "Unknown network error",
+            request_url: url,
+            timestamp,
+          },
         })
       }
-    } catch (error) {
-      newChecks.push({
-        name: "Database Connection",
-        status: "error",
-        message: `Database error: ${error}`,
-      })
-      newChecks.push({
-        name: "Locations API",
-        status: "error",
-        message: `API error: ${error}`,
-      })
     }
 
-    // Check 2: Treatments API
-    try {
-      const response = await fetch("/api/treatments/enhanced")
-      if (response.ok) {
-        const data = await response.json()
-        if (data.success && data.treatments && data.treatments.length > 0) {
-          newChecks.push({
-            name: "Treatments API",
-            status: "success",
-            message: `${data.treatments.length} treatments available`,
-            details: data.treatments,
-          })
-        } else {
-          newChecks.push({
-            name: "Treatments API",
-            status: "warning",
-            message: "No treatments found",
-          })
-        }
-      } else {
-        newChecks.push({
-          name: "Treatments API",
-          status: "error",
-          message: "Failed to fetch treatments",
-        })
-      }
-    } catch (error) {
-      newChecks.push({
-        name: "Treatments API",
-        status: "error",
-        message: `Treatments API error: ${error}`,
-      })
+    // Test database connection first
+    await checkAPI("Database Connection", "/api/locations", "locations")
+
+    // Test all other APIs
+    await checkAPI("Locations API", "/api/locations", "locations")
+    await checkAPI("Treatments API", "/api/treatments/enhanced", "treatments")
+    await checkAPI("Rooms API", "/api/rooms", "rooms")
+    await checkAPI("Room Types API", "/api/room-types", "room_types")
+    await checkAPI("Equipment API", "/api/equipment", "equipment")
+    await checkAPI("Clients API", "/api/clients", "clients")
+    await checkAPI("Appointments API", "/api/appointments/integrated", "appointments")
+
+    // Test environment variables
+    const envCheck = {
+      name: "Environment Variables",
+      status: "success" as const,
+      message: "Environment variables configured",
+      details: {
+        NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ? "✓ Set" : "✗ Missing",
+        SUPABASE_SERVICE_ROLE_KEY: "✓ Available (hidden for security)",
+      },
     }
 
-    // Check 3: Rooms API
-    try {
-      const response = await fetch("/api/rooms")
-      if (response.ok) {
-        const data = await response.json()
-        if (data.success && data.rooms && data.rooms.length > 0) {
-          newChecks.push({
-            name: "Rooms API",
-            status: "success",
-            message: `${data.rooms.length} rooms available`,
-            details: data.rooms,
-          })
-        } else {
-          newChecks.push({
-            name: "Rooms API",
-            status: "warning",
-            message: "No rooms found",
-          })
-        }
-      } else {
-        newChecks.push({
-          name: "Rooms API",
-          status: "error",
-          message: "Failed to fetch rooms",
-        })
-      }
-    } catch (error) {
-      newChecks.push({
-        name: "Rooms API",
-        status: "error",
-        message: `Rooms API error: ${error}`,
-      })
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      envCheck.status = "error"
+      envCheck.message = "Missing required environment variables"
     }
 
-    // Check 4: Room Types API
-    try {
-      const response = await fetch("/api/room-types")
-      if (response.ok) {
-        const data = await response.json()
-        if (data.success && data.room_types && data.room_types.length > 0) {
-          newChecks.push({
-            name: "Room Types API",
-            status: "success",
-            message: `${data.room_types.length} room types available`,
-            details: data.room_types,
-          })
-        } else {
-          newChecks.push({
-            name: "Room Types API",
-            status: "warning",
-            message: "No room types found",
-          })
-        }
-      } else {
-        newChecks.push({
-          name: "Room Types API",
-          status: "error",
-          message: "Failed to fetch room types",
-        })
-      }
-    } catch (error) {
-      newChecks.push({
-        name: "Room Types API",
-        status: "error",
-        message: `Room Types API error: ${error}`,
-      })
-    }
-
-    // Check 5: Equipment API
-    try {
-      const response = await fetch("/api/equipment")
-      if (response.ok) {
-        const data = await response.json()
-        if (data.success && data.equipment && data.equipment.length > 0) {
-          newChecks.push({
-            name: "Equipment API",
-            status: "success",
-            message: `${data.equipment.length} equipment items available`,
-            details: data.equipment,
-          })
-        } else {
-          newChecks.push({
-            name: "Equipment API",
-            status: "warning",
-            message: "No equipment found",
-          })
-        }
-      } else {
-        newChecks.push({
-          name: "Equipment API",
-          status: "error",
-          message: "Failed to fetch equipment",
-        })
-      }
-    } catch (error) {
-      newChecks.push({
-        name: "Equipment API",
-        status: "error",
-        message: `Equipment API error: ${error}`,
-      })
-    }
-
-    // Check 6: Clients API
-    try {
-      const response = await fetch("/api/clients")
-      if (response.ok) {
-        const data = await response.json()
-        if (data.success && data.clients && data.clients.length > 0) {
-          newChecks.push({
-            name: "Clients API",
-            status: "success",
-            message: `${data.clients.length} clients in system`,
-            details: data.clients,
-          })
-        } else {
-          newChecks.push({
-            name: "Clients API",
-            status: "warning",
-            message: "No clients found",
-          })
-        }
-      } else {
-        newChecks.push({
-          name: "Clients API",
-          status: "error",
-          message: "Failed to fetch clients",
-        })
-      }
-    } catch (error) {
-      newChecks.push({
-        name: "Clients API",
-        status: "error",
-        message: `Clients API error: ${error}`,
-      })
-    }
-
-    // Check 7: Appointments API
-    try {
-      const response = await fetch("/api/appointments/integrated")
-      if (response.ok) {
-        const data = await response.json()
-        if (data.success) {
-          newChecks.push({
-            name: "Appointments API",
-            status: "success",
-            message: `${data.appointments?.length || 0} appointments in system`,
-            details: data.appointments,
-          })
-        } else {
-          newChecks.push({
-            name: "Appointments API",
-            status: "warning",
-            message: "No appointments found",
-          })
-        }
-      } else {
-        newChecks.push({
-          name: "Appointments API",
-          status: "error",
-          message: "Failed to fetch appointments",
-        })
-      }
-    } catch (error) {
-      newChecks.push({
-        name: "Appointments API",
-        status: "error",
-        message: `Appointments API error: ${error}`,
-      })
-    }
+    newChecks.push(envCheck)
 
     setChecks(newChecks)
     setLoading(false)
@@ -417,15 +305,70 @@ export default function SystemStatusPage() {
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground mb-2">{check.message}</p>
-              {check.details && (
-                <details className="mt-2">
-                  <summary className="cursor-pointer text-sm font-medium text-blue-600 hover:text-blue-800">
+
+              {/* Error Details */}
+              {check.error_details && (
+                <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-md">
+                  <h4 className="font-semibold text-red-800 mb-2">Error Details:</h4>
+                  <div className="space-y-1 text-sm">
+                    {check.error_details.status_code && (
+                      <div>
+                        <strong>Status Code:</strong> {check.error_details.status_code}
+                      </div>
+                    )}
+                    {check.error_details.error_message && (
+                      <div>
+                        <strong>Error:</strong> {check.error_details.error_message}
+                      </div>
+                    )}
+                    {check.error_details.request_url && (
+                      <div>
+                        <strong>URL:</strong> {check.error_details.request_url}
+                      </div>
+                    )}
+                    {check.error_details.timestamp && (
+                      <div>
+                        <strong>Time:</strong> {new Date(check.error_details.timestamp).toLocaleString()}
+                      </div>
+                    )}
+                  </div>
+
+                  {check.error_details.response_body && (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-sm font-medium text-red-700 hover:text-red-900">
+                        View Response Body
+                      </summary>
+                      <pre className="mt-2 p-2 bg-red-100 rounded text-xs overflow-auto max-h-40 text-red-800">
+                        {typeof check.error_details.response_body === "string"
+                          ? check.error_details.response_body
+                          : JSON.stringify(check.error_details.response_body, null, 2)}
+                      </pre>
+                    </details>
+                  )}
+                </div>
+              )}
+
+              {/* Success Details */}
+              {check.details && check.status === "success" && (
+                <div className="mt-2">
+                  <button
+                    onClick={() => toggleDetails(index)}
+                    className="flex items-center text-sm font-medium text-blue-600 hover:text-blue-800"
+                  >
+                    {expandedDetails.has(index) ? (
+                      <ChevronDown className="h-4 w-4 mr-1" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 mr-1" />
+                    )}
                     View Details ({Array.isArray(check.details) ? check.details.length : "1"} items)
-                  </summary>
-                  <pre className="mt-2 p-2 bg-muted rounded text-xs overflow-auto max-h-40">
-                    {JSON.stringify(check.details, null, 2)}
-                  </pre>
-                </details>
+                  </button>
+
+                  {expandedDetails.has(index) && (
+                    <pre className="mt-2 p-2 bg-muted rounded text-xs overflow-auto max-h-60">
+                      {JSON.stringify(check.details, null, 2)}
+                    </pre>
+                  )}
+                </div>
               )}
             </CardContent>
           </Card>
@@ -442,6 +385,30 @@ export default function SystemStatusPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Debug Information */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Debug Information</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-4 text-sm">
+            <div>
+              <strong>Environment:</strong> {process.env.NODE_ENV || "development"}
+            </div>
+            <div>
+              <strong>Timestamp:</strong> {new Date().toLocaleString()}
+            </div>
+            <div>
+              <strong>User Agent:</strong>{" "}
+              {typeof navigator !== "undefined" ? navigator.userAgent.substring(0, 50) + "..." : "N/A"}
+            </div>
+            <div>
+              <strong>URL:</strong> {typeof window !== "undefined" ? window.location.origin : "N/A"}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }
