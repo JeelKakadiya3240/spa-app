@@ -1,35 +1,34 @@
+"use client"
+
 import type React from "react"
+
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import Link from "next/link"
 import {
   Calendar,
   Users,
   MapPin,
-  Package,
-  BarChart3,
   Settings,
+  BarChart3,
   TestTube,
   Activity,
-  BookOpen,
-  Shield,
   Database,
   Stethoscope,
-  Building,
+  Package,
+  ShoppingCart,
   UserCheck,
-  ClipboardList,
-  Heart,
-  Zap,
-  Globe,
-  Monitor,
+  Building,
+  Wrench,
+  BookOpen,
 } from "lucide-react"
+import Link from "next/link"
 
 interface NavigationItem {
   title: string
   description: string
   href: string
-  icon: React.ComponentType<{ className?: string }>
+  icon: React.ComponentType<any>
   badge?: string
   badgeVariant?: "default" | "secondary" | "destructive" | "outline"
 }
@@ -42,51 +41,15 @@ interface NavigationSection {
 
 const navigationSections: NavigationSection[] = [
   {
-    title: "Admin Management",
-    description: "Core administrative functions and system management",
+    title: "Core Management",
+    description: "Essential spa management features",
     items: [
       {
         title: "Dashboard",
-        description: "Main administrative dashboard with system overview",
+        description: "Main dashboard with overview and quick actions",
         href: "/dashboard",
         icon: BarChart3,
       },
-      {
-        title: "User Management",
-        description: "Manage staff users, roles, and permissions",
-        href: "/users",
-        icon: Users,
-      },
-      {
-        title: "Location Management",
-        description: "Manage spa locations and their settings",
-        href: "/admin/locations",
-        icon: MapPin,
-      },
-      {
-        title: "Room Management",
-        description: "Manage treatment rooms and equipment assignments",
-        href: "/admin/rooms",
-        icon: Building,
-      },
-      {
-        title: "Treatment Management",
-        description: "Manage treatments, categories, and pricing",
-        href: "/treatments",
-        icon: Stethoscope,
-      },
-      {
-        title: "System Management",
-        description: "Comprehensive system administration tools",
-        href: "/admin/management",
-        icon: Settings,
-      },
-    ],
-  },
-  {
-    title: "Booking & Appointments",
-    description: "Appointment scheduling and booking management",
-    items: [
       {
         title: "Appointments",
         description: "View and manage all appointments",
@@ -94,185 +57,218 @@ const navigationSections: NavigationSection[] = [
         icon: Calendar,
       },
       {
-        title: "Room Bookings",
-        description: "Manage room reservations and availability",
-        href: "/admin/room-bookings",
-        icon: Building,
-      },
-      {
-        title: "Integrated Booking",
-        description: "Complete booking workflow with room selection",
-        href: "/integrated-booking",
-        icon: ClipboardList,
-        badge: "New",
-      },
-      {
-        title: "Enhanced Booking",
-        description: "Advanced booking system with equipment management",
-        href: "/enhanced-booking",
-        icon: Zap,
-      },
-      {
-        title: "Simple Booking",
-        description: "Quick appointment booking interface",
-        href: "/test-booking",
-        icon: Calendar,
-      },
-    ],
-  },
-  {
-    title: "Client Management",
-    description: "Client profiles, packages, and customer service",
-    items: [
-      {
         title: "Clients",
-        description: "Manage client profiles and information",
+        description: "Client management and profiles",
         href: "/clients",
         icon: Users,
       },
       {
-        title: "Client Login",
-        description: "Client portal login interface",
-        href: "/client-login",
-        icon: UserCheck,
+        title: "Locations",
+        description: "Manage spa locations and settings",
+        href: "/locations",
+        icon: MapPin,
       },
       {
-        title: "My Account",
-        description: "Client account management portal",
-        href: "/my-account",
-        icon: Shield,
+        title: "Treatments",
+        description: "Treatment catalog and pricing",
+        href: "/treatments",
+        icon: Stethoscope,
       },
+    ],
+  },
+  {
+    title: "Advanced Features",
+    description: "Package management and inventory",
+    items: [
       {
-        title: "Package Management",
-        description: "Manage treatment packages and memberships",
+        title: "Packages",
+        description: "Treatment packages and memberships",
         href: "/packages",
         icon: Package,
       },
       {
-        title: "First Visit Forms",
-        description: "New client intake and first visit processing",
-        href: "/first-visit",
-        icon: Heart,
-      },
-    ],
-  },
-  {
-    title: "Analytics & Reports",
-    description: "Business intelligence and performance monitoring",
-    items: [
-      {
-        title: "Analytics Dashboard",
-        description: "Comprehensive business analytics and insights",
-        href: "/admin/analytics",
-        icon: BarChart3,
+        title: "Products",
+        description: "Product inventory and sales",
+        href: "/test-inventory",
+        icon: ShoppingCart,
       },
       {
-        title: "Reports",
-        description: "Generate and view business reports",
-        href: "/reports",
-        icon: ClipboardList,
-      },
-      {
-        title: "Booking Analytics",
-        description: "Room and booking performance analytics",
-        href: "/admin/bookings",
-        icon: Activity,
-      },
-    ],
-  },
-  {
-    title: "System Testing",
-    description: "Development and testing tools for system validation",
-    items: [
-      {
-        title: "System Health",
-        description: "Monitor overall system health and API status",
-        href: "/system-health",
-        icon: Activity,
-        badge: "Updated",
-        badgeVariant: "secondary",
-      },
-      {
-        title: "Room Equipment API Test",
-        description: "Test room equipment APIs and database structure",
-        href: "/test-room-equipment-api",
-        icon: TestTube,
-        badge: "Updated",
-        badgeVariant: "secondary",
-      },
-      {
-        title: "System Overview",
-        description: "Complete system architecture and component overview",
-        href: "/system-overview",
-        icon: Monitor,
-      },
-      {
-        title: "All APIs Test",
-        description: "Comprehensive API testing suite",
-        href: "/test-all-apis",
-        icon: Database,
-      },
-      {
-        title: "System Status",
-        description: "Real-time system status and performance metrics",
-        href: "/system-status",
-        icon: Globe,
-      },
-    ],
-  },
-  {
-    title: "Documentation",
-    description: "System documentation and user guides",
-    items: [
-      {
-        title: "User Guide",
-        description: "Complete user guide and system documentation",
-        href: "/user-guide",
-        icon: BookOpen,
+        title: "Users",
+        description: "Staff and user management",
+        href: "/users",
+        icon: UserCheck,
       },
       {
         title: "Settings",
-        description: "System settings and configuration",
+        description: "System configuration and preferences",
         href: "/settings",
         icon: Settings,
       },
     ],
   },
+  {
+    title: "Admin Tools",
+    description: "Administrative and management tools",
+    items: [
+      {
+        title: "Admin Management",
+        description: "Comprehensive admin tools and settings",
+        href: "/admin/management",
+        icon: Wrench,
+      },
+      {
+        title: "Room Management",
+        description: "Manage treatment rooms and equipment",
+        href: "/admin/rooms",
+        icon: Building,
+      },
+      {
+        title: "Location Admin",
+        description: "Location-specific administration",
+        href: "/admin/locations",
+        icon: MapPin,
+      },
+      {
+        title: "Analytics",
+        description: "Booking and performance analytics",
+        href: "/admin/analytics",
+        icon: BarChart3,
+      },
+    ],
+  },
+  {
+    title: "Booking Systems",
+    description: "Various booking interfaces and workflows",
+    items: [
+      {
+        title: "Simple Booking",
+        description: "Basic appointment booking form",
+        href: "/book-appointment",
+        icon: Calendar,
+      },
+      {
+        title: "Enhanced Booking",
+        description: "Advanced booking with room selection",
+        href: "/enhanced-booking",
+        icon: Calendar,
+        badge: "Enhanced",
+        badgeVariant: "secondary",
+      },
+      {
+        title: "Integrated Booking",
+        description: "Complete booking workflow with all features",
+        href: "/integrated-booking",
+        icon: Calendar,
+        badge: "Full Featured",
+        badgeVariant: "default",
+      },
+      {
+        title: "Location Booking",
+        description: "Location-specific booking interface",
+        href: "/locations/downtown-spa/book",
+        icon: MapPin,
+      },
+    ],
+  },
+  {
+    title: "Testing & Development",
+    description: "System testing and development tools",
+    items: [
+      {
+        title: "System Health",
+        description: "Monitor system health and API status",
+        href: "/system-health",
+        icon: Activity,
+        badge: "Monitor",
+        badgeVariant: "outline",
+      },
+      {
+        title: "API Tests",
+        description: "Test room equipment and system APIs",
+        href: "/test-room-equipment-api",
+        icon: TestTube,
+        badge: "Testing",
+        badgeVariant: "secondary",
+      },
+      {
+        title: "All API Tests",
+        description: "Comprehensive API testing suite",
+        href: "/test-all-apis",
+        icon: Database,
+        badge: "Dev",
+        badgeVariant: "outline",
+      },
+      {
+        title: "System Overview",
+        description: "Technical system architecture overview",
+        href: "/system-overview",
+        icon: BookOpen,
+      },
+    ],
+  },
+  {
+    title: "Client Features",
+    description: "Client-facing features and interfaces",
+    items: [
+      {
+        title: "Client Login",
+        description: "Client portal login and authentication",
+        href: "/client-login",
+        icon: UserCheck,
+      },
+      {
+        title: "My Account",
+        description: "Client account management",
+        href: "/my-account",
+        icon: Users,
+      },
+      {
+        title: "First Visit",
+        description: "New client onboarding flow",
+        href: "/first-visit",
+        icon: UserCheck,
+        badge: "New",
+        badgeVariant: "default",
+      },
+    ],
+  },
 ]
 
-export default function SystemNavigation() {
+export function SystemNavigation() {
   return (
     <div className="space-y-8">
-      {navigationSections.map((section, sectionIndex) => (
-        <div key={sectionIndex} className="space-y-4">
-          <div>
-            <h2 className="text-2xl font-bold tracking-tight">{section.title}</h2>
-            <p className="text-muted-foreground">{section.description}</p>
+      {navigationSections.map((section) => (
+        <div key={section.title}>
+          <div className="mb-4">
+            <h2 className="text-2xl font-bold text-gray-900">{section.title}</h2>
+            <p className="text-gray-600">{section.description}</p>
           </div>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {section.items.map((item, itemIndex) => (
-              <Card key={itemIndex} className="hover:shadow-md transition-shadow">
-                <CardHeader className="pb-3">
-                  <CardTitle className="flex items-center justify-between text-lg">
-                    <div className="flex items-center gap-2">
-                      <item.icon className="h-5 w-5" />
-                      <span>{item.title}</span>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {section.items.map((item) => {
+              const IconComponent = item.icon
+              return (
+                <Card key={item.href} className="hover:shadow-md transition-shadow">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-2">
+                        <IconComponent className="h-5 w-5 text-blue-600" />
+                        <CardTitle className="text-lg">{item.title}</CardTitle>
+                      </div>
+                      {item.badge && <Badge variant={item.badgeVariant || "default"}>{item.badge}</Badge>}
                     </div>
-                    {item.badge && (
-                      <Badge variant={item.badgeVariant || "default"} className="text-xs">
-                        {item.badge}
-                      </Badge>
-                    )}
-                  </CardTitle>
-                  <CardDescription className="text-sm">{item.description}</CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <Button asChild className="w-full">
-                    <Link href={item.href}>Visit Page</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
+                  </CardHeader>
+                  <CardContent className="pt-0">
+                    <CardDescription className="mb-4">{item.description}</CardDescription>
+                    <Link href={item.href}>
+                      <Button variant="outline" className="w-full bg-transparent">
+                        Visit Page
+                      </Button>
+                    </Link>
+                  </CardContent>
+                </Card>
+              )
+            })}
           </div>
         </div>
       ))}
