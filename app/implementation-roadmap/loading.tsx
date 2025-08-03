@@ -1,113 +1,79 @@
-import { Skeleton } from "@/components/ui/skeleton"
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
-
 export default function ImplementationRoadmapLoading() {
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
-        <div className="space-y-2">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="h-4 w-96" />
+        <div>
+          <div className="h-8 bg-gray-200 rounded w-80 mb-2 animate-pulse"></div>
+          <div className="h-4 bg-gray-200 rounded w-96 animate-pulse"></div>
+        </div>
+        <div className="text-right">
+          <div className="h-8 bg-gray-200 rounded w-16 mb-1 animate-pulse"></div>
+          <div className="h-4 bg-gray-200 rounded w-24 animate-pulse"></div>
         </div>
       </div>
 
-      {/* Progress Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {[1, 2, 3, 4].map((i) => (
-          <Card key={i}>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-4 w-4" />
-            </CardHeader>
-            <CardContent>
-              <Skeleton className="h-8 w-12 mb-2" />
-              <Skeleton className="h-3 w-32" />
-            </CardContent>
-          </Card>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="bg-white p-6 rounded-lg border">
+            <div className="flex items-center justify-between mb-2">
+              <div className="h-4 bg-gray-200 rounded w-20 animate-pulse"></div>
+              <div className="h-4 bg-gray-200 rounded w-4 animate-pulse"></div>
+            </div>
+            <div className="h-8 bg-gray-200 rounded w-12 mb-2 animate-pulse"></div>
+            <div className="h-3 bg-gray-200 rounded w-24 animate-pulse"></div>
+          </div>
         ))}
       </div>
 
-      {/* Phase Overview */}
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-6 w-32 mb-2" />
-          <Skeleton className="h-4 w-64" />
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="p-4 rounded-lg border">
-                <div className="flex items-center gap-2 mb-2">
-                  <Skeleton className="h-4 w-4" />
-                  <Skeleton className="h-4 w-16" />
-                </div>
-                <Skeleton className="h-4 w-32 mb-1" />
-                <Skeleton className="h-3 w-full mb-3" />
-                <div className="space-y-1">
-                  <div className="flex justify-between">
-                    <Skeleton className="h-3 w-12" />
-                    <Skeleton className="h-3 w-8" />
-                  </div>
-                  <Skeleton className="h-2 w-full" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <div className="bg-white rounded-lg border">
+        <div className="p-6 border-b">
+          <div className="h-6 bg-gray-200 rounded w-48 mb-2 animate-pulse"></div>
+          <div className="h-4 bg-gray-200 rounded w-96 animate-pulse"></div>
+        </div>
 
-      {/* Phase Details */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <Skeleton className="h-5 w-5" />
-            <Skeleton className="h-6 w-48" />
-          </div>
-          <Skeleton className="h-4 w-64" />
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            {[1, 2, 3].map((i) => (
-              <Card key={i}>
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Skeleton className="h-5 w-5" />
-                      <Skeleton className="h-4 w-4" />
-                      <Skeleton className="h-5 w-48" />
-                      <Skeleton className="h-5 w-16" />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Skeleton className="h-5 w-12" />
-                      <Skeleton className="h-5 w-20" />
-                    </div>
+        <div className="p-6 space-y-6">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="border rounded-lg p-6">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 bg-gray-200 rounded-full animate-pulse"></div>
+                  <div>
+                    <div className="h-5 bg-gray-200 rounded w-64 mb-2 animate-pulse"></div>
+                    <div className="h-4 bg-gray-200 rounded w-80 animate-pulse"></div>
                   </div>
-                  <Skeleton className="h-4 w-full" />
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-4">
-                    <div>
-                      <Skeleton className="h-4 w-16 mb-2" />
-                      <div className="space-y-1">
-                        <Skeleton className="h-3 w-full" />
-                        <Skeleton className="h-3 w-3/4" />
-                        <Skeleton className="h-3 w-5/6" />
+                </div>
+                <div className="h-6 bg-gray-200 rounded w-20 animate-pulse"></div>
+              </div>
+
+              <div className="mb-4">
+                <div className="flex justify-between text-sm mb-1">
+                  <div className="h-4 bg-gray-200 rounded w-16 animate-pulse"></div>
+                  <div className="h-4 bg-gray-200 rounded w-8 animate-pulse"></div>
+                </div>
+                <div className="h-2 bg-gray-200 rounded animate-pulse"></div>
+              </div>
+
+              <div className="space-y-3">
+                {Array.from({ length: 3 }).map((_, j) => (
+                  <div key={j} className="flex items-center justify-between p-3 border rounded-lg">
+                    <div className="flex items-center gap-3">
+                      <div className="h-5 w-5 bg-gray-200 rounded-full animate-pulse"></div>
+                      <div>
+                        <div className="h-4 bg-gray-200 rounded w-48 mb-1 animate-pulse"></div>
+                        <div className="h-3 bg-gray-200 rounded w-64 animate-pulse"></div>
                       </div>
                     </div>
-                    <div>
-                      <Skeleton className="h-4 w-32 mb-2" />
-                      <div className="space-y-1">
-                        <Skeleton className="h-3 w-full" />
-                        <Skeleton className="h-3 w-4/5" />
-                      </div>
+                    <div className="flex items-center gap-2">
+                      <div className="h-6 bg-gray-200 rounded w-12 animate-pulse"></div>
+                      <div className="h-4 bg-gray-200 rounded w-8 animate-pulse"></div>
                     </div>
                   </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }

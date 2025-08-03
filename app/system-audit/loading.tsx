@@ -1,66 +1,54 @@
-import { Skeleton } from "@/components/ui/skeleton"
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
-
 export default function SystemAuditLoading() {
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
-        <div className="space-y-2">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="h-4 w-96" />
+        <div>
+          <div className="h-8 bg-gray-200 rounded w-64 mb-2 animate-pulse"></div>
+          <div className="h-4 bg-gray-200 rounded w-96 animate-pulse"></div>
         </div>
-        <Skeleton className="h-10 w-32" />
+        <div className="h-10 bg-gray-200 rounded w-32 animate-pulse"></div>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {[1, 2, 3].map((i) => (
-          <Card key={i}>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-4 w-4" />
-            </CardHeader>
-            <CardContent>
-              <Skeleton className="h-8 w-12 mb-2" />
-              <Skeleton className="h-3 w-32" />
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="bg-white p-6 rounded-lg border">
+          <div className="h-4 bg-gray-200 rounded w-20 mb-2 animate-pulse"></div>
+          <div className="h-8 bg-gray-200 rounded w-12 mb-2 animate-pulse"></div>
+          <div className="h-3 bg-gray-200 rounded w-32 animate-pulse"></div>
+        </div>
+        <div className="bg-white p-6 rounded-lg border">
+          <div className="h-4 bg-gray-200 rounded w-16 mb-2 animate-pulse"></div>
+          <div className="h-8 bg-gray-200 rounded w-12 mb-2 animate-pulse"></div>
+          <div className="h-3 bg-gray-200 rounded w-24 animate-pulse"></div>
+        </div>
+        <div className="bg-white p-6 rounded-lg border">
+          <div className="h-4 bg-gray-200 rounded w-14 mb-2 animate-pulse"></div>
+          <div className="h-8 bg-gray-200 rounded w-8 mb-2 animate-pulse"></div>
+          <div className="h-3 bg-gray-200 rounded w-20 animate-pulse"></div>
+        </div>
       </div>
 
-      {/* Tabs */}
-      <div className="space-y-4">
-        <div className="flex space-x-2">
-          {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-            <Skeleton key={i} className="h-10 w-24" />
+      <div className="bg-white rounded-lg border">
+        <div className="flex border-b">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <div key={i} className="flex-1 p-4">
+              <div className="h-6 bg-gray-200 rounded w-8 mx-auto animate-pulse"></div>
+            </div>
           ))}
         </div>
 
-        {/* Test Cards */}
-        <div className="grid gap-4">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <Card key={i}>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Skeleton className="h-5 w-5" />
-                    <Skeleton className="h-5 w-48" />
-                    <Skeleton className="h-5 w-16" />
-                  </div>
-                  <Skeleton className="h-5 w-20" />
+        <div className="p-6 space-y-4">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="border rounded-lg p-4">
+              <div className="flex items-center justify-between mb-2">
+                <div className="h-5 bg-gray-200 rounded w-48 animate-pulse"></div>
+                <div className="flex gap-2">
+                  <div className="h-6 bg-gray-200 rounded w-12 animate-pulse"></div>
+                  <div className="h-6 bg-gray-200 rounded w-16 animate-pulse"></div>
                 </div>
-                <Skeleton className="h-4 w-full" />
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-4 w-16" />
-                    <Skeleton className="h-4 w-32" />
-                  </div>
-                  <Skeleton className="h-4 w-full" />
-                </div>
-              </CardContent>
-            </Card>
+              </div>
+              <div className="h-4 bg-gray-200 rounded w-64 mb-3 animate-pulse"></div>
+              <div className="h-4 bg-gray-200 rounded w-32 animate-pulse"></div>
+            </div>
           ))}
         </div>
       </div>
