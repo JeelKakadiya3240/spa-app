@@ -2,23 +2,26 @@
 
 import { useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
   CheckCircle,
+  Circle,
   Clock,
   AlertTriangle,
   Target,
-  Calendar,
-  Users,
+  Zap,
   Shield,
-  Database,
-  Settings,
-  TrendingUp,
   Rocket,
+  Database,
+  Server,
+  Users,
+  Calendar,
+  Settings,
+  Package,
+  BarChart3,
+  Globe,
 } from "lucide-react"
 
 interface RoadmapItem {
@@ -26,308 +29,434 @@ interface RoadmapItem {
   title: string
   description: string
   priority: "critical" | "high" | "medium" | "low"
-  effort: "small" | "medium" | "large"
-  status: "not-started" | "in-progress" | "completed"
+  status: "completed" | "in-progress" | "pending" | "blocked"
+  estimatedHours: number
   dependencies?: string[]
-  estimatedDays: number
   category: string
+  phase: number
+  tasks: string[]
+  acceptanceCriteria: string[]
 }
 
 export default function ImplementationRoadmapPage() {
-  const [roadmapItems, setRoadmapItems] = useState<RoadmapItem[]>([
-    // Phase 1: Core Stabilization (Weeks 1-2)
+  const [selectedPhase, setSelectedPhase] = useState(1)
+
+  const roadmapItems: RoadmapItem[] = [
+    // Phase 1: Foundation & Core Infrastructure
     {
       id: "env-setup",
-      title: "Environment Variables Setup",
-      description: "Configure all required environment variables and database connections",
+      title: "Environment Setup & Configuration",
+      description: "Set up development environment with proper environment variables and database connections",
       priority: "critical",
-      effort: "small",
       status: "completed",
-      estimatedDays: 1,
-      category: "phase-1",
+      estimatedHours: 2,
+      category: "Infrastructure",
+      phase: 1,
+      tasks: [
+        "Configure .env.local with Supabase credentials",
+        "Test database connection",
+        "Verify API endpoints are accessible",
+        "Set up development server",
+      ],
+      acceptanceCriteria: [
+        "All environment variables are properly set",
+        "Database connection is successful",
+        "API health check passes",
+        "Development server runs without errors",
+      ],
     },
     {
-      id: "api-security",
-      title: "API Security Implementation",
-      description: "Add authentication middleware and role-based access control to all API routes",
+      id: "database-schema",
+      title: "Database Schema Implementation",
+      description: "Create and populate all required database tables with proper relationships",
       priority: "critical",
-      effort: "medium",
-      status: "not-started",
-      estimatedDays: 3,
-      category: "phase-1",
+      status: "in-progress",
+      estimatedHours: 8,
+      category: "Database",
+      phase: 1,
+      dependencies: ["env-setup"],
+      tasks: [
+        "Run database schema creation scripts",
+        "Set up foreign key relationships",
+        "Create indexes for performance",
+        "Populate sample data for testing",
+        "Verify data integrity constraints",
+      ],
+      acceptanceCriteria: [
+        "All tables exist with correct structure",
+        "Foreign key relationships are properly established",
+        "Sample data is available for testing",
+        "Database queries execute without errors",
+      ],
     },
     {
-      id: "data-validation",
-      title: "Data Validation & Sanitization",
-      description: "Implement comprehensive input validation using Zod schemas",
+      id: "core-apis",
+      title: "Core API Endpoints",
+      description: "Implement and test all basic CRUD operations for core entities",
       priority: "critical",
-      effort: "medium",
-      status: "not-started",
-      dependencies: ["api-security"],
-      estimatedDays: 2,
-      category: "phase-1",
+      status: "in-progress",
+      estimatedHours: 12,
+      category: "Backend",
+      phase: 1,
+      dependencies: ["database-schema"],
+      tasks: [
+        "Implement Locations API (CRUD)",
+        "Implement Clients API (CRUD)",
+        "Implement Treatments API (CRUD)",
+        "Implement Rooms API (CRUD)",
+        "Add proper error handling",
+        "Add input validation",
+      ],
+      acceptanceCriteria: [
+        "All CRUD operations work correctly",
+        "Proper error responses are returned",
+        "Input validation prevents invalid data",
+        "API responses follow consistent format",
+      ],
     },
     {
-      id: "error-handling",
-      title: "Error Handling & Logging",
-      description: "Implement consistent error handling and logging across the application",
+      id: "basic-ui",
+      title: "Basic Admin Interface",
+      description: "Create functional admin interface for managing core entities",
       priority: "high",
-      effort: "medium",
-      status: "not-started",
-      estimatedDays: 2,
-      category: "phase-1",
-    },
-    {
-      id: "database-optimization",
-      title: "Database Query Optimization",
-      description: "Optimize slow queries and add proper indexing",
-      priority: "high",
-      effort: "medium",
-      status: "not-started",
-      estimatedDays: 3,
-      category: "phase-1",
-    },
-    {
-      id: "api-testing",
-      title: "API Testing Suite",
-      description: "Create comprehensive API tests for all endpoints",
-      priority: "high",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["api-security", "data-validation"],
-      estimatedDays: 4,
-      category: "phase-1",
+      status: "pending",
+      estimatedHours: 16,
+      category: "Frontend",
+      phase: 1,
+      dependencies: ["core-apis"],
+      tasks: [
+        "Create location management interface",
+        "Create client management interface",
+        "Create treatment management interface",
+        "Create room management interface",
+        "Add form validation",
+        "Implement data tables with sorting/filtering",
+      ],
+      acceptanceCriteria: [
+        "Admin can manage all core entities",
+        "Forms have proper validation",
+        "Data is displayed in organized tables",
+        "CRUD operations work through the UI",
+      ],
     },
 
-    // Phase 2: Enhanced Booking System (Weeks 3-4)
+    // Phase 2: Booking System Core
     {
-      id: "booking-workflow",
-      title: "Complete Booking Workflow",
-      description: "Implement end-to-end appointment booking with conflict detection",
+      id: "room-booking-system",
+      title: "Room Booking System",
+      description: "Implement core room booking functionality with availability checking",
       priority: "critical",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["api-security"],
-      estimatedDays: 5,
-      category: "phase-2",
+      status: "pending",
+      estimatedHours: 20,
+      category: "Booking",
+      phase: 2,
+      dependencies: ["core-apis"],
+      tasks: [
+        "Implement room availability checking",
+        "Create booking creation API",
+        "Add booking conflict detection",
+        "Implement booking cancellation",
+        "Add booking status management",
+        "Create booking history tracking",
+      ],
+      acceptanceCriteria: [
+        "Rooms can be booked without conflicts",
+        "Availability is accurately calculated",
+        "Bookings can be cancelled and modified",
+        "Booking history is maintained",
+      ],
     },
     {
-      id: "recurring-appointments",
-      title: "Recurring Appointments",
-      description: "Add support for recurring appointment scheduling",
+      id: "appointment-system",
+      title: "Appointment Management System",
+      description: "Link appointments with room bookings and treatments",
+      priority: "critical",
+      status: "pending",
+      estimatedHours: 18,
+      category: "Booking",
+      phase: 2,
+      dependencies: ["room-booking-system"],
+      tasks: [
+        "Create appointment booking flow",
+        "Link appointments to room bookings",
+        "Implement treatment scheduling",
+        "Add staff assignment to appointments",
+        "Create appointment notifications",
+        "Implement appointment reminders",
+      ],
+      acceptanceCriteria: [
+        "Appointments are properly linked to rooms",
+        "Staff can be assigned to appointments",
+        "Clients receive booking confirmations",
+        "Appointment conflicts are prevented",
+      ],
+    },
+    {
+      id: "equipment-management",
+      title: "Equipment & Requirements System",
+      description: "Manage equipment requirements for treatments and room assignments",
       priority: "high",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["booking-workflow"],
-      estimatedDays: 4,
-      category: "phase-2",
+      status: "pending",
+      estimatedHours: 12,
+      category: "Business Logic",
+      phase: 2,
+      dependencies: ["appointment-system"],
+      tasks: [
+        "Define treatment equipment requirements",
+        "Track room equipment inventory",
+        "Implement equipment availability checking",
+        "Add equipment maintenance tracking",
+        "Create equipment usage reports",
+      ],
+      acceptanceCriteria: [
+        "Equipment requirements are enforced",
+        "Equipment availability is tracked",
+        "Maintenance schedules are managed",
+        "Usage reports are generated",
+      ],
     },
     {
-      id: "waitlist-system",
-      title: "Waitlist Management",
-      description: "Implement waitlist for fully booked time slots",
-      priority: "medium",
-      effort: "medium",
-      status: "not-started",
-      dependencies: ["booking-workflow"],
-      estimatedDays: 3,
-      category: "phase-2",
-    },
-    {
-      id: "group-appointments",
-      title: "Group Appointments",
-      description: "Support for group bookings and multi-client appointments",
-      priority: "medium",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["booking-workflow"],
-      estimatedDays: 4,
-      category: "phase-2",
-    },
-    {
-      id: "automated-reminders",
-      title: "Automated Reminders",
-      description: "Email and SMS reminders for upcoming appointments",
+      id: "client-booking-interface",
+      title: "Client Booking Interface",
+      description: "Create user-friendly booking interface for clients",
       priority: "high",
-      effort: "medium",
-      status: "not-started",
-      dependencies: ["booking-workflow"],
-      estimatedDays: 3,
-      category: "phase-2",
-    },
-    {
-      id: "calendar-integration",
-      title: "Calendar Integration",
-      description: "Sync with Google Calendar, Outlook, and other calendar systems",
-      priority: "medium",
-      effort: "medium",
-      status: "not-started",
-      dependencies: ["booking-workflow"],
-      estimatedDays: 3,
-      category: "phase-2",
+      status: "pending",
+      estimatedHours: 24,
+      category: "Frontend",
+      phase: 2,
+      dependencies: ["appointment-system"],
+      tasks: [
+        "Design booking flow UI/UX",
+        "Implement treatment selection",
+        "Add location and time selection",
+        "Create booking confirmation process",
+        "Add client account management",
+        "Implement booking history for clients",
+      ],
+      acceptanceCriteria: [
+        "Clients can easily book appointments",
+        "Booking process is intuitive",
+        "Clients can manage their bookings",
+        "Booking confirmations are clear",
+      ],
     },
 
-    // Phase 3: Business Operations (Weeks 5-7)
+    // Phase 3: Advanced Features
     {
-      id: "staff-management",
-      title: "Staff Management System",
-      description: "Complete staff scheduling, availability, and role management",
-      priority: "high",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["api-security"],
-      estimatedDays: 6,
-      category: "phase-3",
-    },
-    {
-      id: "client-history",
-      title: "Client History & Preferences",
-      description: "Detailed client profiles with treatment history and preferences",
-      priority: "high",
-      effort: "medium",
-      status: "not-started",
-      dependencies: ["data-validation"],
-      estimatedDays: 4,
-      category: "phase-3",
-    },
-    {
-      id: "payment-gateway",
-      title: "Payment Gateway Integration",
-      description: "Integrate Stripe/PayPal for online payments and deposits",
-      priority: "high",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["api-security", "booking-workflow"],
-      estimatedDays: 5,
-      category: "phase-3",
+      id: "package-system",
+      title: "Treatment Packages & Sessions",
+      description: "Implement package-based treatments with session tracking",
+      priority: "medium",
+      status: "pending",
+      estimatedHours: 16,
+      category: "Business Logic",
+      phase: 3,
+      dependencies: ["client-booking-interface"],
+      tasks: [
+        "Create package definition system",
+        "Implement session tracking",
+        "Add package purchase flow",
+        "Create package usage analytics",
+        "Implement package renewals",
+        "Add package pricing management",
+      ],
+      acceptanceCriteria: [
+        "Packages can be created and managed",
+        "Sessions are properly tracked",
+        "Clients can purchase packages",
+        "Package analytics are available",
+      ],
     },
     {
       id: "inventory-management",
-      title: "Advanced Inventory Management",
-      description: "Product tracking, low stock alerts, and automatic reordering",
+      title: "Product & Inventory Management",
+      description: "Manage products, inventory, and sales tracking",
       priority: "medium",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["staff-management"],
-      estimatedDays: 5,
-      category: "phase-3",
+      status: "pending",
+      estimatedHours: 20,
+      category: "Business Logic",
+      phase: 3,
+      dependencies: ["package-system"],
+      tasks: [
+        "Create product catalog system",
+        "Implement inventory tracking",
+        "Add low stock alerts",
+        "Create sales transaction system",
+        "Implement product categories",
+        "Add supplier management",
+      ],
+      acceptanceCriteria: [
+        "Products are properly cataloged",
+        "Inventory levels are tracked",
+        "Sales are recorded accurately",
+        "Low stock alerts work correctly",
+      ],
     },
     {
-      id: "financial-reporting",
-      title: "Financial Reporting",
-      description: "Revenue reports, staff performance, and business analytics",
+      id: "analytics-reporting",
+      title: "Analytics & Reporting System",
+      description: "Comprehensive analytics and reporting for business insights",
       priority: "medium",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["payment-gateway"],
-      estimatedDays: 4,
-      category: "phase-3",
+      status: "pending",
+      estimatedHours: 18,
+      category: "Analytics",
+      phase: 3,
+      dependencies: ["inventory-management"],
+      tasks: [
+        "Create booking analytics dashboard",
+        "Implement revenue reporting",
+        "Add client behavior analytics",
+        "Create staff performance metrics",
+        "Implement custom report builder",
+        "Add data export functionality",
+      ],
+      acceptanceCriteria: [
+        "Key metrics are visualized",
+        "Reports can be generated and exported",
+        "Analytics provide actionable insights",
+        "Data is accurate and up-to-date",
+      ],
     },
     {
-      id: "package-system",
-      title: "Treatment Packages",
-      description: "Complete package creation, purchase, and session tracking",
+      id: "notification-system",
+      title: "Notification & Communication System",
+      description: "Automated notifications and communication features",
       priority: "medium",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["payment-gateway"],
-      estimatedDays: 5,
-      category: "phase-3",
+      status: "pending",
+      estimatedHours: 14,
+      category: "Communication",
+      phase: 3,
+      dependencies: ["analytics-reporting"],
+      tasks: [
+        "Implement email notifications",
+        "Add SMS notifications (optional)",
+        "Create appointment reminders",
+        "Add booking confirmations",
+        "Implement promotional campaigns",
+        "Create notification preferences",
+      ],
+      acceptanceCriteria: [
+        "Notifications are sent reliably",
+        "Clients receive timely reminders",
+        "Notification preferences are respected",
+        "Communication is professional",
+      ],
     },
 
-    // Phase 4: Advanced Features (Weeks 8-10)
+    // Phase 4: Security & Optimization
     {
-      id: "mobile-optimization",
-      title: "Mobile App Development",
-      description: "Native mobile app or PWA for clients and staff",
-      priority: "medium",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["booking-workflow", "client-history"],
-      estimatedDays: 8,
-      category: "phase-4",
+      id: "authentication-system",
+      title: "Authentication & Authorization",
+      description: "Implement secure authentication and role-based access control",
+      priority: "critical",
+      status: "pending",
+      estimatedHours: 16,
+      category: "Security",
+      phase: 4,
+      dependencies: ["notification-system"],
+      tasks: [
+        "Implement user authentication",
+        "Add role-based access control",
+        "Create secure session management",
+        "Add password security policies",
+        "Implement two-factor authentication",
+        "Add audit logging",
+      ],
+      acceptanceCriteria: [
+        "Users can securely log in",
+        "Roles and permissions work correctly",
+        "Sessions are managed securely",
+        "Security policies are enforced",
+      ],
     },
     {
-      id: "marketing-automation",
-      title: "Marketing & Promotions",
-      description: "Email campaigns, loyalty programs, and promotional codes",
-      priority: "low",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["client-history", "payment-gateway"],
-      estimatedDays: 6,
-      category: "phase-4",
+      id: "performance-optimization",
+      title: "Performance Optimization",
+      description: "Optimize database queries, API responses, and UI performance",
+      priority: "high",
+      status: "pending",
+      estimatedHours: 12,
+      category: "Performance",
+      phase: 4,
+      dependencies: ["authentication-system"],
+      tasks: [
+        "Optimize database queries",
+        "Implement API response caching",
+        "Add database indexing",
+        "Optimize frontend bundle size",
+        "Implement lazy loading",
+        "Add performance monitoring",
+      ],
+      acceptanceCriteria: [
+        "Page load times are under 3 seconds",
+        "API responses are under 500ms",
+        "Database queries are optimized",
+        "Performance metrics are monitored",
+      ],
     },
     {
-      id: "advanced-analytics",
-      title: "Advanced Analytics Dashboard",
-      description: "Business intelligence, predictive analytics, and custom reports",
-      priority: "low",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["financial-reporting"],
-      estimatedDays: 5,
-      category: "phase-4",
+      id: "testing-qa",
+      title: "Testing & Quality Assurance",
+      description: "Comprehensive testing suite and quality assurance processes",
+      priority: "high",
+      status: "pending",
+      estimatedHours: 20,
+      category: "Quality",
+      phase: 4,
+      dependencies: ["performance-optimization"],
+      tasks: [
+        "Write unit tests for core functions",
+        "Create integration tests for APIs",
+        "Add end-to-end testing",
+        "Implement automated testing pipeline",
+        "Create test data management",
+        "Add error monitoring",
+      ],
+      acceptanceCriteria: [
+        "Test coverage is above 80%",
+        "All critical paths are tested",
+        "Automated tests run on deployment",
+        "Errors are monitored and reported",
+      ],
     },
     {
-      id: "third-party-integrations",
-      title: "Third-party Integrations",
-      description: "CRM integration, accounting software, and marketing tools",
-      priority: "low",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["api-security"],
-      estimatedDays: 7,
-      category: "phase-4",
+      id: "deployment-production",
+      title: "Production Deployment",
+      description: "Deploy to production with monitoring and backup systems",
+      priority: "critical",
+      status: "pending",
+      estimatedHours: 8,
+      category: "Deployment",
+      phase: 4,
+      dependencies: ["testing-qa"],
+      tasks: [
+        "Set up production environment",
+        "Configure production database",
+        "Implement backup systems",
+        "Add monitoring and alerting",
+        "Create deployment pipeline",
+        "Document deployment process",
+      ],
+      acceptanceCriteria: [
+        "Application runs in production",
+        "Backups are automated",
+        "Monitoring is active",
+        "Deployment process is documented",
+      ],
     },
-    {
-      id: "compliance-features",
-      title: "Compliance & Security",
-      description: "GDPR compliance, data encryption, and security auditing",
-      priority: "medium",
-      effort: "medium",
-      status: "not-started",
-      dependencies: ["api-security", "data-validation"],
-      estimatedDays: 4,
-      category: "phase-4",
-    },
-    {
-      id: "multi-location",
-      title: "Multi-location Management",
-      description: "Advanced features for managing multiple business locations",
-      priority: "low",
-      effort: "large",
-      status: "not-started",
-      dependencies: ["staff-management", "inventory-management"],
-      estimatedDays: 6,
-      category: "phase-4",
-    },
-  ])
+  ]
 
-  const toggleItemStatus = (id: string) => {
-    setRoadmapItems((items) =>
-      items.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              status: item.status === "completed" ? "not-started" : "completed",
-            }
-          : item,
-      ),
-    )
-  }
-
-  const getPhaseItems = (phase: string) => roadmapItems.filter((item) => item.category === phase)
-
-  const getPhaseProgress = (phase: string) => {
-    const items = getPhaseItems(phase)
-    const completed = items.filter((item) => item.status === "completed").length
-    return items.length > 0 ? (completed / items.length) * 100 : 0
-  }
-
-  const getTotalProgress = () => {
-    const completed = roadmapItems.filter((item) => item.status === "completed").length
-    return roadmapItems.length > 0 ? (completed / roadmapItems.length) * 100 : 0
+  const getStatusIcon = (status: string) => {
+    switch (status) {
+      case "completed":
+        return <CheckCircle className="h-5 w-5 text-green-500" />
+      case "in-progress":
+        return <Clock className="h-5 w-5 text-blue-500" />
+      case "blocked":
+        return <AlertTriangle className="h-5 w-5 text-red-500" />
+      default:
+        return <Circle className="h-5 w-5 text-gray-400" />
+    }
   }
 
   const getPriorityColor = (priority: string) => {
@@ -341,247 +470,266 @@ export default function ImplementationRoadmapPage() {
       case "low":
         return "outline"
       default:
-        return "outline"
+        return "secondary"
     }
   }
 
-  const getEffortBadge = (effort: string) => {
-    switch (effort) {
-      case "small":
-        return { label: "1-2 days", color: "bg-green-100 text-green-800" }
-      case "medium":
-        return { label: "3-4 days", color: "bg-yellow-100 text-yellow-800" }
-      case "large":
-        return { label: "5+ days", color: "bg-red-100 text-red-800" }
+  const getCategoryIcon = (category: string) => {
+    switch (category) {
+      case "Infrastructure":
+        return <Server className="h-4 w-4" />
+      case "Database":
+        return <Database className="h-4 w-4" />
+      case "Backend":
+        return <Settings className="h-4 w-4" />
+      case "Frontend":
+        return <Users className="h-4 w-4" />
+      case "Booking":
+        return <Calendar className="h-4 w-4" />
+      case "Business Logic":
+        return <Target className="h-4 w-4" />
+      case "Analytics":
+        return <BarChart3 className="h-4 w-4" />
+      case "Communication":
+        return <Globe className="h-4 w-4" />
+      case "Security":
+        return <Shield className="h-4 w-4" />
+      case "Performance":
+        return <Zap className="h-4 w-4" />
+      case "Quality":
+        return <CheckCircle className="h-4 w-4" />
+      case "Deployment":
+        return <Rocket className="h-4 w-4" />
       default:
-        return { label: "Unknown", color: "bg-gray-100 text-gray-800" }
-    }
-  }
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case "completed":
-        return <CheckCircle className="h-4 w-4 text-green-600" />
-      case "in-progress":
-        return <Clock className="h-4 w-4 text-blue-600" />
-      default:
-        return <div className="h-4 w-4 rounded-full border-2 border-gray-300" />
+        return <Package className="h-4 w-4" />
     }
   }
 
   const phases = [
     {
-      id: "phase-1",
-      title: "Phase 1: Core Stabilization",
-      description: "Fix critical issues and establish solid foundation",
-      timeline: "Weeks 1-2",
-      icon: Shield,
-      color: "text-red-600",
+      number: 1,
+      title: "Foundation & Core Infrastructure",
+      description: "Essential setup and basic functionality",
+      icon: <Database className="h-5 w-5" />,
     },
     {
-      id: "phase-2",
-      title: "Phase 2: Enhanced Booking",
-      description: "Complete booking system with advanced features",
-      timeline: "Weeks 3-4",
-      icon: Calendar,
-      color: "text-blue-600",
+      number: 2,
+      title: "Booking System Core",
+      description: "Core booking and appointment functionality",
+      icon: <Calendar className="h-5 w-5" />,
     },
     {
-      id: "phase-3",
-      title: "Phase 3: Business Operations",
-      description: "Staff management, payments, and reporting",
-      timeline: "Weeks 5-7",
-      icon: TrendingUp,
-      color: "text-green-600",
+      number: 3,
+      title: "Advanced Features",
+      description: "Packages, inventory, and analytics",
+      icon: <BarChart3 className="h-5 w-5" />,
     },
     {
-      id: "phase-4",
-      title: "Phase 4: Advanced Features",
-      description: "Mobile app, analytics, and integrations",
-      timeline: "Weeks 8-10",
-      icon: Rocket,
-      color: "text-purple-600",
+      number: 4,
+      title: "Security & Optimization",
+      description: "Security, performance, and production readiness",
+      icon: <Shield className="h-5 w-5" />,
     },
   ]
+
+  const getPhaseItems = (phase: number) => roadmapItems.filter((item) => item.phase === phase)
+  const getPhaseProgress = (phase: number) => {
+    const items = getPhaseItems(phase)
+    const completed = items.filter((item) => item.status === "completed").length
+    return items.length > 0 ? (completed / items.length) * 100 : 0
+  }
+
+  const totalItems = roadmapItems.length
+  const completedItems = roadmapItems.filter((item) => item.status === "completed").length
+  const inProgressItems = roadmapItems.filter((item) => item.status === "in-progress").length
+  const totalHours = roadmapItems.reduce((sum, item) => sum + item.estimatedHours, 0)
+  const completedHours = roadmapItems
+    .filter((item) => item.status === "completed")
+    .reduce((sum, item) => sum + item.estimatedHours, 0)
 
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">Implementation Roadmap</h1>
-          <p className="text-muted-foreground">Strategic development plan for the spa management system</p>
+          <p className="text-muted-foreground">4-phase development plan for the spa management system</p>
         </div>
-        <Badge variant="outline" className="gap-2">
-          <Target className="h-4 w-4" />
-          {Math.round(getTotalProgress())}% Complete
-        </Badge>
       </div>
 
       {/* Overall Progress */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Items</CardTitle>
+            <Target className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{totalItems}</div>
+            <p className="text-xs text-muted-foreground">Implementation items</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Completed</CardTitle>
+            <CheckCircle className="h-4 w-4 text-green-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-600">{completedItems}</div>
+            <p className="text-xs text-muted-foreground">Items completed</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">In Progress</CardTitle>
+            <Clock className="h-4 w-4 text-blue-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-blue-600">{inProgressItems}</div>
+            <p className="text-xs text-muted-foreground">Items in progress</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Estimated Hours</CardTitle>
+            <Clock className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {completedHours}/{totalHours}
+            </div>
+            <p className="text-xs text-muted-foreground">Hours completed</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Phase Overview */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <TrendingUp className="h-5 w-5" />
-            Overall Progress
-          </CardTitle>
-          <CardDescription>Track progress across all development phases</CardDescription>
+          <CardTitle>Phase Overview</CardTitle>
+          <CardDescription>Progress across all development phases</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="space-y-4">
-            <Progress value={getTotalProgress()} className="h-3" />
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
-              <div>
-                <div className="text-2xl font-bold text-red-600">{Math.round(getPhaseProgress("phase-1"))}%</div>
-                <div className="text-sm text-muted-foreground">Phase 1</div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {phases.map((phase) => (
+              <div
+                key={phase.number}
+                className={`p-4 rounded-lg border cursor-pointer transition-colors ${
+                  selectedPhase === phase.number
+                    ? "border-blue-500 bg-blue-50"
+                    : "border-gray-200 hover:border-gray-300"
+                }`}
+                onClick={() => setSelectedPhase(phase.number)}
+              >
+                <div className="flex items-center gap-2 mb-2">
+                  {phase.icon}
+                  <span className="font-medium">Phase {phase.number}</span>
+                </div>
+                <h3 className="font-semibold text-sm mb-1">{phase.title}</h3>
+                <p className="text-xs text-muted-foreground mb-3">{phase.description}</p>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span>Progress</span>
+                    <span>{Math.round(getPhaseProgress(phase.number))}%</span>
+                  </div>
+                  <Progress value={getPhaseProgress(phase.number)} className="h-2" />
+                </div>
               </div>
-              <div>
-                <div className="text-2xl font-bold text-blue-600">{Math.round(getPhaseProgress("phase-2"))}%</div>
-                <div className="text-sm text-muted-foreground">Phase 2</div>
-              </div>
-              <div>
-                <div className="text-2xl font-bold text-green-600">{Math.round(getPhaseProgress("phase-3"))}%</div>
-                <div className="text-sm text-muted-foreground">Phase 3</div>
-              </div>
-              <div>
-                <div className="text-2xl font-bold text-purple-600">{Math.round(getPhaseProgress("phase-4"))}%</div>
-                <div className="text-sm text-muted-foreground">Phase 4</div>
-              </div>
-            </div>
+            ))}
           </div>
         </CardContent>
       </Card>
 
-      {/* Phase Tabs */}
-      <Tabs defaultValue="phase-1" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-4">
-          {phases.map((phase) => (
-            <TabsTrigger key={phase.id} value={phase.id} className="flex items-center gap-1">
-              <phase.icon className="h-4 w-4" />
-              <span className="hidden sm:inline">Phase {phase.id.split("-")[1]}</span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
-
-        {phases.map((phase) => (
-          <TabsContent key={phase.id} value={phase.id} className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className={`flex items-center gap-2 ${phase.color}`}>
-                  <phase.icon className="h-6 w-6" />
-                  {phase.title}
-                </CardTitle>
-                <CardDescription>
-                  {phase.description} • {phase.timeline}
-                </CardDescription>
-                <div className="pt-2">
-                  <Progress value={getPhaseProgress(phase.id)} className="h-2" />
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {getPhaseItems(phase.id).filter((item) => item.status === "completed").length} of{" "}
-                    {getPhaseItems(phase.id).length} items completed
-                  </p>
-                </div>
-              </CardHeader>
-            </Card>
-
-            <div className="grid gap-4">
-              {getPhaseItems(phase.id).map((item) => (
-                <Card key={item.id} className={item.status === "completed" ? "bg-green-50 border-green-200" : ""}>
-                  <CardHeader>
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-start gap-3">
-                        <Checkbox
-                          checked={item.status === "completed"}
-                          onCheckedChange={() => toggleItemStatus(item.id)}
-                          className="mt-1"
-                        />
-                        <div className="space-y-1">
-                          <CardTitle className="text-lg">{item.title}</CardTitle>
-                          <CardDescription>{item.description}</CardDescription>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {getStatusIcon(item.status)}
-                        <Badge variant={getPriorityColor(item.priority)}>{item.priority}</Badge>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <div className="flex items-center gap-1">
-                          <Clock className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-sm text-muted-foreground">{item.estimatedDays} days</span>
-                        </div>
-                        <div
-                          className={`px-2 py-1 rounded-full text-xs font-medium ${getEffortBadge(item.effort).color}`}
-                        >
-                          {getEffortBadge(item.effort).label}
-                        </div>
-                      </div>
-                      {item.dependencies && item.dependencies.length > 0 && (
-                        <div className="flex items-center gap-1">
-                          <AlertTriangle className="h-4 w-4 text-yellow-600" />
-                          <span className="text-xs text-muted-foreground">
-                            Depends on {item.dependencies.length} item(s)
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    {item.dependencies && item.dependencies.length > 0 && (
-                      <div className="mt-2 pt-2 border-t">
-                        <p className="text-xs text-muted-foreground mb-1">Dependencies:</p>
-                        <div className="flex flex-wrap gap-1">
-                          {item.dependencies.map((depId) => {
-                            const depItem = roadmapItems.find((i) => i.id === depId)
-                            return (
-                              <Badge key={depId} variant="outline" className="text-xs">
-                                {depItem?.title || depId}
-                              </Badge>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </TabsContent>
-        ))}
-      </Tabs>
-
-      {/* Quick Actions */}
+      {/* Phase Details */}
       <Card>
         <CardHeader>
-          <CardTitle>Quick Actions</CardTitle>
-          <CardDescription>Jump to related tools and documentation</CardDescription>
+          <CardTitle className="flex items-center gap-2">
+            {phases.find((p) => p.number === selectedPhase)?.icon}
+            Phase {selectedPhase}: {phases.find((p) => p.number === selectedPhase)?.title}
+          </CardTitle>
+          <CardDescription>{phases.find((p) => p.number === selectedPhase)?.description}</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Button variant="outline" asChild>
-              <a href="/system-audit">
-                <Shield className="h-4 w-4 mr-2" />
-                Run System Audit
-              </a>
-            </Button>
-            <Button variant="outline" asChild>
-              <a href="/environment-setup">
-                <Settings className="h-4 w-4 mr-2" />
-                Environment Setup
-              </a>
-            </Button>
-            <Button variant="outline" asChild>
-              <a href="/system-status">
-                <Database className="h-4 w-4 mr-2" />
-                System Status
-              </a>
-            </Button>
-            <Button variant="outline" asChild>
-              <a href="/user-guide">
-                <Users className="h-4 w-4 mr-2" />
-                User Guide
-              </a>
-            </Button>
+          <div className="space-y-4">
+            {getPhaseItems(selectedPhase).map((item) => (
+              <Card key={item.id} className={item.status === "blocked" ? "border-red-200" : ""}>
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="flex items-center gap-2">
+                      {getStatusIcon(item.status)}
+                      {getCategoryIcon(item.category)}
+                      {item.title}
+                      <Badge variant={getPriorityColor(item.priority)}>{item.priority}</Badge>
+                    </CardTitle>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline">{item.estimatedHours}h</Badge>
+                      <Badge variant={item.status === "completed" ? "default" : "secondary"}>{item.status}</Badge>
+                    </div>
+                  </div>
+                  <CardDescription>{item.description}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    {item.dependencies && item.dependencies.length > 0 && (
+                      <Alert>
+                        <AlertTriangle className="h-4 w-4" />
+                        <AlertDescription>
+                          <strong>Dependencies:</strong> {item.dependencies.join(", ")}
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                    <div>
+                      <h4 className="font-medium mb-2">Tasks:</h4>
+                      <ul className="list-disc list-inside space-y-1 text-sm">
+                        {item.tasks.map((task, index) => (
+                          <li key={index}>{task}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div>
+                      <h4 className="font-medium mb-2">Acceptance Criteria:</h4>
+                      <ul className="list-disc list-inside space-y-1 text-sm">
+                        {item.acceptanceCriteria.map((criteria, index) => (
+                          <li key={index}>{criteria}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Next Steps */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Immediate Next Steps</CardTitle>
+          <CardDescription>Priority items to focus on next</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-2">
+            {roadmapItems
+              .filter(
+                (item) => item.status === "in-progress" || (item.status === "pending" && item.priority === "critical"),
+              )
+              .slice(0, 3)
+              .map((item) => (
+                <div key={item.id} className="flex items-center justify-between p-3 border rounded-lg">
+                  <div className="flex items-center gap-2">
+                    {getStatusIcon(item.status)}
+                    {getCategoryIcon(item.category)}
+                    <span className="font-medium">{item.title}</span>
+                    <Badge variant={getPriorityColor(item.priority)}>{item.priority}</Badge>
+                  </div>
+                  <Badge variant="outline">{item.estimatedHours}h</Badge>
+                </div>
+              ))}
           </div>
         </CardContent>
       </Card>
