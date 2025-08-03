@@ -2,37 +2,45 @@ import { NextResponse } from "next/server"
 
 export async function GET() {
   try {
-    const environmentChecks = {
-      supabaseUrl: !!process.env.NEXT_PUBLIC_SUPABASE_URL,
-      supabaseAnonKey: !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-      supabaseServiceKey: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
-      postgresUrl: !!process.env.POSTGRES_URL,
-      nodeEnv: !!process.env.NODE_ENV,
-    }
-
-    const requiredVars = [
-      { name: "NEXT_PUBLIC_SUPABASE_URL", value: process.env.NEXT_PUBLIC_SUPABASE_URL },
-      { name: "NEXT_PUBLIC_SUPABASE_ANON_KEY", value: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY },
-      { name: "SUPABASE_SERVICE_ROLE_KEY", value: process.env.SUPABASE_SERVICE_ROLE_KEY },
-      { name: "POSTGRES_URL", value: process.env.POSTGRES_URL },
+    const requiredEnvVars = [
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "POSTGRES_URL",
+      "POSTGRES_PRISMA_URL",
+      "POSTGRES_URL_NON_POOLING",
+      "POSTGRES_USER",
+      "POSTGRES_PASSWORD",
+      "POSTGRES_DATABASE",
+      "POSTGRES_HOST",
     ]
 
-    const missingVars = requiredVars.filter((v) => !v.value)
-    const passedChecks = Object.values(environmentChecks).filter(Boolean).length
-    const totalChecks = Object.keys(environmentChecks).length
+    const missingVars: string[] = []
+    const presentVars: string[] = []
+
+    requiredEnvVars.forEach((varName) => {
+      if (process.env[varName]) {
+        presentVars.push(varName)
+      } else {
+        missingVars.push(varName)
+      }
+    })
+
+    const allPresent = missingVars.length === 0
+    const score = Math.round((presentVars.length / requiredEnvVars.length) * 100)
 
     return NextResponse.json({
-      success: missingVars.length === 0,
-      message:
-        missingVars.length === 0
-          ? "All environment variables configured correctly"
-          : `Missing ${missingVars.length} required environment variables`,
+      success: allPresent,
+      message: allPresent
+        ? "All required environment variables are set"
+        : `Missing ${missingVars.length} required environment variables`,
       data: {
-        checks: environmentChecks,
-        missing: missingVars.map((v) => v.name),
-        passed: passedChecks,
-        total: totalChecks,
-        score: Math.round((passedChecks / totalChecks) * 100),
+        score,
+        total: requiredEnvVars.length,
+        present: presentVars.length,
+        missing: missingVars.length,
+        missingVars: allPresent ? [] : missingVars,
+        presentVars,
       },
     })
   } catch (error) {

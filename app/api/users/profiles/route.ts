@@ -15,18 +15,29 @@ export async function GET(request: NextRequest) {
     const role = searchParams.get("role")
     const isActive = searchParams.get("is_active")
     const search = searchParams.get("search")
+    const limit = Number.parseInt(searchParams.get("limit") || "50")
+    const offset = Number.parseInt(searchParams.get("offset") || "0")
 
     let query = supabaseAdmin
       .from("user_profiles")
       .select(`
         *,
-        user_location_assignments!inner(
+        user_location_assignments(
+          id,
           location_id,
           is_active,
-          locations(name, city, state)
+          assigned_at,
+          assigned_until,
+          locations(
+            id,
+            name,
+            city,
+            state
+          )
         )
       `)
       .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1)
 
     // Apply filters
     if (userId) {
@@ -37,20 +48,26 @@ export async function GET(request: NextRequest) {
       query = query.eq("role", role)
     }
 
-    if (isActive !== null) {
+    if (isActive !== null && isActive !== undefined) {
       query = query.eq("is_active", isActive === "true")
     }
 
     if (search) {
-      query = query.or(`full_name.ilike.%${search}%,email.ilike.%${search}%`)
+      query = query.or(
+        `full_name.ilike.%${search}%,email.ilike.%${search}%,first_name.ilike.%${search}%,last_name.ilike.%${search}%`,
+      )
     }
 
-    const { data: profiles, error } = await query
+    const { data: profiles, error, count } = await query
 
     if (error) {
       console.error("Error fetching user profiles:", error)
       return NextResponse.json(
-        { success: false, error: "Failed to fetch user profiles", details: error.message },
+        {
+          success: false,
+          error: "Failed to fetch user profiles",
+          message: error.message,
+        },
         { status: 500 },
       )
     }
@@ -69,10 +86,23 @@ export async function GET(request: NextRequest) {
       success: true,
       data: transformedProfiles,
       count: transformedProfiles.length,
+      total: count,
+      pagination: {
+        limit,
+        offset,
+        hasMore: transformedProfiles.length === limit,
+      },
     })
   } catch (error) {
     console.error("Unexpected error fetching user profiles:", error)
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        message: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
@@ -97,9 +127,53 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: "Missing required fields: email, first_name, last_name, role",
+          error: "Missing required fields",
+          message: "email, first_name, last_name, and role are required",
         },
         { status: 400 },
+      )
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(email)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Invalid email format",
+          message: "Please provide a valid email address",
+        },
+        { status: 400 },
+      )
+    }
+
+    // Check if email already exists
+    const { data: existingUser, error: checkError } = await supabaseAdmin
+      .from("user_profiles")
+      .select("id, email")
+      .eq("email", email)
+      .single()
+
+    if (checkError && checkError.code !== "PGRST116") {
+      console.error("Error checking existing user:", checkError)
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to check existing user",
+          message: checkError.message,
+        },
+        { status: 500 },
+      )
+    }
+
+    if (existingUser) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Email already exists",
+          message: "A user with this email address already exists",
+        },
+        { status: 409 },
       )
     }
 
@@ -126,7 +200,11 @@ export async function POST(request: NextRequest) {
     if (profileError) {
       console.error("Error creating user profile:", profileError)
       return NextResponse.json(
-        { success: false, error: "Failed to create user profile", details: profileError.message },
+        {
+          success: false,
+          error: "Failed to create user profile",
+          message: profileError.message,
+        },
         { status: 500 },
       )
     }
@@ -162,7 +240,14 @@ export async function POST(request: NextRequest) {
     )
   } catch (error) {
     console.error("Unexpected error creating user profile:", error)
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        message: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
@@ -172,10 +257,35 @@ export async function PUT(request: NextRequest) {
     const { user_id, ...updateData } = body
 
     if (!user_id) {
-      return NextResponse.json({ success: false, error: "user_id is required" }, { status: 400 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Missing user_id",
+          message: "user_id is required for updates",
+        },
+        { status: 400 },
+      )
     }
 
-    // Update user profile
+    // Check if user exists
+    const { data: existingUser, error: checkError } = await supabaseAdmin
+      .from("user_profiles")
+      .select("id")
+      .eq("id", user_id)
+      .single()
+
+    if (checkError || !existingUser) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "User not found",
+          message: "The specified user does not exist",
+        },
+        { status: 404 },
+      )
+    }
+
+    // Prepare profile updates
     const profileUpdateData = {
       ...updateData,
       updated_at: new Date().toISOString(),
@@ -183,6 +293,19 @@ export async function PUT(request: NextRequest) {
 
     // Remove location_ids from profile update as it's handled separately
     delete profileUpdateData.location_ids
+
+    // Update full_name if first_name or last_name changed
+    if (profileUpdateData.first_name || profileUpdateData.last_name) {
+      const { data: currentUser } = await supabaseAdmin
+        .from("user_profiles")
+        .select("first_name, last_name")
+        .eq("id", user_id)
+        .single()
+
+      const firstName = profileUpdateData.first_name || currentUser?.first_name || ""
+      const lastName = profileUpdateData.last_name || currentUser?.last_name || ""
+      profileUpdateData.full_name = `${firstName} ${lastName}`.trim()
+    }
 
     const { data: profile, error: profileError } = await supabaseAdmin
       .from("user_profiles")
@@ -194,7 +317,11 @@ export async function PUT(request: NextRequest) {
     if (profileError) {
       console.error("Error updating user profile:", profileError)
       return NextResponse.json(
-        { success: false, error: "Failed to update user profile", details: profileError.message },
+        {
+          success: false,
+          error: "Failed to update user profile",
+          message: profileError.message,
+        },
         { status: 500 },
       )
     }
@@ -204,7 +331,11 @@ export async function PUT(request: NextRequest) {
       // First, deactivate all current assignments
       await supabaseAdmin
         .from("user_location_assignments")
-        .update({ is_active: false, updated_at: new Date().toISOString() })
+        .update({
+          is_active: false,
+          assigned_until: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
         .eq("user_id", user_id)
 
       // Then create new assignments
@@ -235,7 +366,14 @@ export async function PUT(request: NextRequest) {
     })
   } catch (error) {
     console.error("Unexpected error updating user profile:", error)
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        message: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
@@ -245,7 +383,14 @@ export async function DELETE(request: NextRequest) {
     const userId = searchParams.get("user_id")
 
     if (!userId) {
-      return NextResponse.json({ success: false, error: "user_id is required" }, { status: 400 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Missing user_id",
+          message: "user_id is required",
+        },
+        { status: 400 },
+      )
     }
 
     // Soft delete - set is_active to false
@@ -263,7 +408,11 @@ export async function DELETE(request: NextRequest) {
     if (error) {
       console.error("Error deactivating user profile:", error)
       return NextResponse.json(
-        { success: false, error: "Failed to deactivate user profile", details: error.message },
+        {
+          success: false,
+          error: "Failed to deactivate user profile",
+          message: error.message,
+        },
         { status: 500 },
       )
     }
@@ -285,6 +434,13 @@ export async function DELETE(request: NextRequest) {
     })
   } catch (error) {
     console.error("Unexpected error deactivating user profile:", error)
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        message: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }

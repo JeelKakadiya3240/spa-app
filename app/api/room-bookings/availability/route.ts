@@ -1,20 +1,26 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+  },
+})
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const date = searchParams.get("date")
-    const locationId = searchParams.get("location_id")
     const roomId = searchParams.get("room_id")
+    const locationId = searchParams.get("location_id")
 
+    // Validate date parameter
     if (!date) {
       return NextResponse.json(
         {
           success: false,
-          error: "date parameter is required",
+          error: "Missing required parameter",
           message: "Please provide a date in YYYY-MM-DD format",
         },
         { status: 400 },
@@ -28,80 +34,112 @@ export async function GET(request: NextRequest) {
         {
           success: false,
           error: "Invalid date format",
-          message: "Date must be in YYYY-MM-DD format",
+          message: "Please provide a date in YYYY-MM-DD format",
         },
         { status: 400 },
       )
     }
 
-    // Build query
-    let query = supabase
-      .from("room_bookings")
+    // Build query for room availability
+    let query = supabaseAdmin
+      .from("rooms")
       .select(`
         id,
-        start_time,
-        end_time,
-        status,
-        room_id,
-        rooms (
-          id,
-          name,
-          room_type_id,
-          location_id
-        )
+        name,
+        capacity,
+        room_type_id,
+        location_id,
+        is_active,
+        room_types(id, name, color),
+        locations(id, name, city, state)
       `)
-      .gte("start_time", `${date}T00:00:00`)
-      .lt("start_time", `${date}T23:59:59`)
-      .neq("status", "cancelled")
+      .eq("is_active", true)
 
     if (locationId) {
-      query = query.eq("rooms.location_id", locationId)
+      query = query.eq("location_id", locationId)
     }
 
     if (roomId) {
-      query = query.eq("room_id", roomId)
+      query = query.eq("id", roomId)
     }
 
-    const { data: bookings, error } = await query
+    const { data: rooms, error: roomsError } = await query
 
-    if (error) {
-      console.error("Error fetching room availability:", error)
+    if (roomsError) {
+      console.error("Error fetching rooms:", roomsError)
       return NextResponse.json(
         {
           success: false,
-          error: error.message,
-          message: "Failed to check room availability",
+          error: "Failed to fetch rooms",
+          message: roomsError.message,
         },
         { status: 500 },
       )
     }
 
-    // Get all rooms for the location if specified
-    let availableRooms = []
-    if (locationId) {
-      const { data: rooms, error: roomsError } = await supabase
-        .from("rooms")
-        .select("*")
-        .eq("location_id", locationId)
-        .eq("is_active", true)
+    // Get existing bookings for the date
+    const { data: bookings, error: bookingsError } = await supabaseAdmin
+      .from("room_bookings")
+      .select("room_id, start_time, end_time, status")
+      .eq("booking_date", date)
+      .neq("status", "cancelled")
 
-      if (!roomsError && rooms) {
-        availableRooms = rooms.filter((room) => !bookings?.some((booking) => booking.room_id === room.id))
-      }
+    if (bookingsError) {
+      console.error("Error fetching bookings:", bookingsError)
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to fetch bookings",
+          message: bookingsError.message,
+        },
+        { status: 500 },
+      )
     }
+
+    // Calculate availability for each room
+    const availability =
+      rooms?.map((room) => {
+        const roomBookings = bookings?.filter((booking) => booking.room_id === room.id) || []
+
+        // Generate time slots (9 AM to 6 PM, 30-minute intervals)
+        const timeSlots = []
+        for (let hour = 9; hour < 18; hour++) {
+          for (let minute = 0; minute < 60; minute += 30) {
+            const timeString = `${hour.toString().padStart(2, "0")}:${minute.toString().padStart(2, "0")}`
+            const isBooked = roomBookings.some((booking) => {
+              const startTime = booking.start_time
+              const endTime = booking.end_time
+              return timeString >= startTime && timeString < endTime
+            })
+
+            timeSlots.push({
+              time: timeString,
+              available: !isBooked,
+            })
+          }
+        }
+
+        return {
+          room,
+          date,
+          timeSlots,
+          totalSlots: timeSlots.length,
+          availableSlots: timeSlots.filter((slot) => slot.available).length,
+        }
+      }) || []
 
     return NextResponse.json({
       success: true,
-      data: {
+      data: availability,
+      message: `Found availability for ${availability.length} rooms on ${date}`,
+      summary: {
         date,
-        bookings: bookings || [],
-        availableRooms,
-        totalBookings: bookings?.length || 0,
-        availableRoomsCount: availableRooms.length,
+        totalRooms: availability.length,
+        roomsWithAvailability: availability.filter((room) => room.availableSlots > 0).length,
       },
     })
   } catch (error) {
-    console.error("Unexpected error:", error)
+    console.error("Availability check error:", error)
     return NextResponse.json(
       {
         success: false,

@@ -3,35 +3,11 @@ import { NextResponse } from "next/server"
 export async function GET() {
   try {
     const validationChecks = {
-      zodSchemas: false,
-      serverSideValidation: true, // Some validation exists in API routes
-      clientSideValidation: true, // Forms have basic validation
-      sanitization: false,
+      zodSchemas: false, // Not implemented
+      serverSideValidation: true, // Basic validation exists
+      clientSideValidation: true, // HTML5 validation exists
+      sanitization: false, // Not implemented
       errorHandling: true, // Basic error handling exists
-    }
-
-    // Check for Zod schemas
-    try {
-      // This would scan the codebase for Zod schema usage
-      validationChecks.zodSchemas = false // Not implemented yet
-    } catch (error) {
-      validationChecks.zodSchemas = false
-    }
-
-    // Check for server-side validation in API routes
-    try {
-      // Basic validation exists in some API routes
-      validationChecks.serverSideValidation = true
-    } catch (error) {
-      validationChecks.serverSideValidation = false
-    }
-
-    // Check for client-side validation in forms
-    try {
-      // Forms have basic HTML5 validation
-      validationChecks.clientSideValidation = true
-    } catch (error) {
-      validationChecks.clientSideValidation = false
     }
 
     const passedChecks = Object.values(validationChecks).filter(Boolean).length
