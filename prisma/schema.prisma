@@ -1,31 +1,29 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("POSTGRES_PRISMA_URL")
+  directUrl = env("POSTGRES_URL_NON_POOLING")
 }
 
 model User {
-  id          String   @id @default(cuid())
-  email       String   @unique
-  full_name   String
-  phone       String?
-  role        String   @default("staff")
-  location_id String?
-  is_active   Boolean  @default(true)
-  created_at  DateTime @default(now())
-  updated_at  DateTime @updatedAt
-
+  id                String   @id @default(cuid())
+  email             String   @unique
+  full_name         String
+  phone             String?
+  role              String   @default("staff")
+  location_id       String?
+  is_active         Boolean  @default(true)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+  
   // Relations
-  location        Location?       @relation(fields: [location_id], references: [id])
-  staff_schedules StaffSchedule[]
-  room_bookings   RoomBooking[]
-
+  location          Location? @relation(fields: [location_id], references: [id])
+  staff_schedules   StaffSchedule[]
+  room_bookings     RoomBooking[] @relation("AssignedStaff")
+  
   @@map("users")
 }
 
@@ -39,32 +37,32 @@ model Location {
   is_active   Boolean  @default(true)
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
-
+  
   // Relations
   users           User[]
   rooms           Room[]
   staff_schedules StaffSchedule[]
-  room_bookings   RoomBooking[]
   treatments      Treatment[]
-
+  room_bookings   RoomBooking[]
+  
   @@map("locations")
 }
 
 model Room {
   id          String   @id @default(cuid())
   name        String
+  location_id String
   room_type   String
   capacity    Int      @default(1)
-  location_id String
   is_active   Boolean  @default(true)
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
-
+  
   // Relations
-  location        Location        @relation(fields: [location_id], references: [id])
+  location        Location @relation(fields: [location_id], references: [id])
   staff_schedules StaffSchedule[]
   room_bookings   RoomBooking[]
-
+  
   @@map("rooms")
 }
 
@@ -73,20 +71,20 @@ model StaffSchedule {
   location_id String
   staff_id    String
   room_id     String
-  day_of_week Int // 0 = Sunday, 1 = Monday, etc.
-  start_time  String // HH:MM format
-  end_time    String // HH:MM format
+  day_of_week Int       // 0 = Sunday, 1 = Monday, etc.
+  start_time  String    // HH:MM format
+  end_time    String    // HH:MM format
   start_date  DateTime?
   end_date    DateTime?
   is_active   Boolean   @default(true)
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
-
+  
   // Relations
   location Location @relation(fields: [location_id], references: [id])
   staff    User     @relation(fields: [staff_id], references: [id])
   room     Room     @relation(fields: [room_id], references: [id])
-
+  
   @@unique([staff_id, room_id, day_of_week, start_time])
   @@map("staff_schedules")
 }
@@ -95,42 +93,42 @@ model Treatment {
   id          String   @id @default(cuid())
   name        String
   description String?
-  duration    Int // in minutes
+  duration    Int      // in minutes
   price       Decimal  @db.Decimal(10, 2)
   location_id String
   is_active   Boolean  @default(true)
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
-
+  
   // Relations
-  location      Location      @relation(fields: [location_id], references: [id])
+  location      Location @relation(fields: [location_id], references: [id])
   room_bookings RoomBooking[]
-
+  
   @@map("treatments")
 }
 
 model RoomBooking {
-  id                String    @id @default(cuid())
-  location_id       String
-  room_id           String
-  treatment_id      String?
-  client_name       String
-  client_email      String
-  client_phone      String?
-  appointment_date  DateTime
-  start_time        String
-  end_time          String
+  id               String    @id @default(cuid())
+  location_id      String
+  room_id          String
+  treatment_id     String
+  client_name      String
+  client_email     String
+  client_phone     String?
+  appointment_date DateTime
+  start_time       String
+  end_time         String
   assigned_staff_id String?
-  status            String    @default("confirmed")
-  notes             String?
-  created_at        DateTime  @default(now())
-  updated_at        DateTime  @updatedAt
-
+  status           String    @default("confirmed")
+  notes            String?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+  
   // Relations
-  location       Location   @relation(fields: [location_id], references: [id])
-  room           Room       @relation(fields: [room_id], references: [id])
-  treatment      Treatment? @relation(fields: [treatment_id], references: [id])
-  assigned_staff User?      @relation(fields: [assigned_staff_id], references: [id])
-
+  location       Location  @relation(fields: [location_id], references: [id])
+  room           Room      @relation(fields: [room_id], references: [id])
+  treatment      Treatment @relation(fields: [treatment_id], references: [id])
+  assigned_staff User?     @relation("AssignedStaff", fields: [assigned_staff_id], references: [id])
+  
   @@map("room_bookings")
 }

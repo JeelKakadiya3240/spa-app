@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -21,7 +20,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Calendar, Clock, Users, MapPin, Plus, Edit, Trash2, AlertCircle } from "lucide-react"
-import { toast } from "@/hooks/use-toast"
+import { toast } from "sonner"
 
 interface Location {
   id: string
@@ -123,11 +122,7 @@ export default function StaffScheduleManagement() {
       }
     } catch (error) {
       console.error("Error loading locations:", error)
-      toast({
-        title: "Error",
-        description: "Failed to load locations",
-        variant: "destructive",
-      })
+      toast.error("Failed to load locations")
     }
   }
 
@@ -157,11 +152,7 @@ export default function StaffScheduleManagement() {
       setWorkloads(workloadsData)
     } catch (error) {
       console.error("Error loading location data:", error)
-      toast({
-        title: "Error",
-        description: "Failed to load location data",
-        variant: "destructive",
-      })
+      toast.error("Failed to load location data")
     } finally {
       setLoading(false)
     }
@@ -170,11 +161,7 @@ export default function StaffScheduleManagement() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedLocation) {
-      toast({
-        title: "Error",
-        description: "Please select a location first",
-        variant: "destructive",
-      })
+      toast.error("Please select a location first")
       return
     }
 
@@ -201,10 +188,7 @@ export default function StaffScheduleManagement() {
         throw new Error("Failed to save schedule")
       }
 
-      toast({
-        title: "Success",
-        description: `Schedule ${editingSchedule ? "updated" : "created"} successfully`,
-      })
+      toast.success(`Schedule ${editingSchedule ? "updated" : "created"} successfully`)
 
       setIsDialogOpen(false)
       setEditingSchedule(null)
@@ -212,11 +196,7 @@ export default function StaffScheduleManagement() {
       loadLocationData()
     } catch (error) {
       console.error("Error saving schedule:", error)
-      toast({
-        title: "Error",
-        description: "Failed to save schedule",
-        variant: "destructive",
-      })
+      toast.error("Failed to save schedule")
     }
   }
 
@@ -246,19 +226,11 @@ export default function StaffScheduleManagement() {
         throw new Error("Failed to delete schedule")
       }
 
-      toast({
-        title: "Success",
-        description: "Schedule deleted successfully",
-      })
-
+      toast.success("Schedule deleted successfully")
       loadLocationData()
     } catch (error) {
       console.error("Error deleting schedule:", error)
-      toast({
-        title: "Error",
-        description: "Failed to delete schedule",
-        variant: "destructive",
-      })
+      toast.error("Failed to delete schedule")
     }
   }
 
