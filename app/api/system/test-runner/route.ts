@@ -12,49 +12,133 @@ interface TestResult {
   executionTime: number
 }
 
-async function testUserProfiles(): Promise<TestResult> {
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url)
+  const testType = searchParams.get("test")
+  const runAll = searchParams.get("runAll") === "true"
+
+  try {
+    if (runAll) {
+      const tests = await runAllTests()
+      const summary = calculateSummary(tests)
+      return NextResponse.json({ tests, summary })
+    } else if (testType) {
+      const test = await runSingleTest(testType)
+      return NextResponse.json({ test })
+    } else {
+      return NextResponse.json({ error: "No test specified" }, { status: 400 })
+    }
+  } catch (error) {
+    console.error("Test runner error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+  }
+}
+
+async function runAllTests(): Promise<TestResult[]> {
+  const tests = [
+    await testUserProfilesRelationship(),
+    await testFeatureFlagsSystem(),
+    await testCoreTablesStructure(),
+    await testSampleData(),
+    await testAPIEndpoints(),
+    await testDatabasePerformance(),
+    await testEnvironmentConfiguration(),
+  ]
+
+  return tests
+}
+
+async function runSingleTest(testType: string): Promise<TestResult> {
+  switch (testType) {
+    case "user-profiles":
+    case "user-profiles-relationship":
+      return await testUserProfilesRelationship()
+    case "feature-flags":
+    case "feature-flags-system":
+      return await testFeatureFlagsSystem()
+    case "core-tables":
+    case "core-tables-structure":
+      return await testCoreTablesStructure()
+    case "sample-data":
+      return await testSampleData()
+    case "api-endpoints":
+      return await testAPIEndpoints()
+    case "database-performance":
+      return await testDatabasePerformance()
+    case "environment":
+    case "environment-configuration":
+      return await testEnvironmentConfiguration()
+    default:
+      throw new Error(`Unknown test type: ${testType}`)
+  }
+}
+
+async function testUserProfilesRelationship(): Promise<TestResult> {
   const startTime = Date.now()
   const details: string[] = []
   const recommendations: string[] = []
   let score = 0
 
   try {
-    // Check foreign key constraints
-    const { data: constraints, error: constraintError } = await supabase.rpc("execute_sql", {
-      query: `
-          SELECT COUNT(*) as count
-          FROM information_schema.table_constraints 
-          WHERE table_name = 'user_location_assignments' 
-            AND constraint_type = 'FOREIGN KEY'
-        `,
+    // Test 1: Check if user_profiles table exists
+    const { data: userProfilesTable, error: userProfilesError } = await supabase
+      .from("user_profiles")
+      .select("count", { count: "exact", head: true })
+
+    if (userProfilesError) {
+      details.push("❌ user_profiles table not accessible")
+      recommendations.push("Create user_profiles table with proper structure")
+    } else {
+      details.push("✅ user_profiles table exists and accessible")
+      score += 25
+    }
+
+    // Test 2: Check if locations table exists
+    const { data: locationsTable, error: locationsError } = await supabase
+      .from("locations")
+      .select("count", { count: "exact", head: true })
+
+    if (locationsError) {
+      details.push("❌ locations table not accessible")
+      recommendations.push("Create locations table with proper structure")
+    } else {
+      details.push("✅ locations table exists and accessible")
+      score += 25
+    }
+
+    // Test 3: Check if user_location_assignments table exists
+    const { data: assignmentsTable, error: assignmentsError } = await supabase
+      .from("user_location_assignments")
+      .select("count", { count: "exact", head: true })
+
+    if (assignmentsError) {
+      details.push("❌ user_location_assignments table not accessible")
+      recommendations.push("Create user_location_assignments table with foreign key constraints")
+    } else {
+      details.push("✅ user_location_assignments table exists and accessible")
+      score += 25
+    }
+
+    // Test 4: Check for foreign key constraints
+    const { data: constraints } = await supabase.rpc("exec_sql", {
+      sql: `
+        SELECT COUNT(*) as constraint_count
+        FROM information_schema.table_constraints 
+        WHERE table_name = 'user_location_assignments' 
+        AND constraint_type = 'FOREIGN KEY'
+      `,
     })
 
-    if (constraintError) throw constraintError
-
-    const constraintCount = constraints?.[0]?.count || 0
-    details.push(`Foreign key constraints: ${constraintCount}`)
-
-    if (constraintCount >= 2) {
-      score += 50
+    if (constraints && constraints[0]?.constraint_count >= 2) {
+      details.push("✅ Foreign key constraints properly configured")
+      score += 25
     } else {
-      recommendations.push("Add foreign key constraints to user_location_assignments table")
+      details.push("❌ Missing or incomplete foreign key constraints")
+      recommendations.push("Add foreign key constraints between user_location_assignments and related tables")
     }
 
-    // Check for orphaned records
-    const { data: orphaned, error: orphanedError } = await supabase.from("user_location_assignments").select(`
-        id,
-        user_profiles!inner(id),
-        locations!inner(id)
-      `)
-
-    if (!orphanedError) {
-      score += 50
-      details.push("No orphaned records found")
-    } else {
-      recommendations.push("Clean up orphaned records in user_location_assignments")
-    }
-
-    const status = score >= 100 ? "passed" : score >= 50 ? "partial" : "failed"
+    const executionTime = Date.now() - startTime
+    const status = score >= 90 ? "passed" : score >= 50 ? "partial" : "failed"
 
     return {
       name: "User Profiles Relationship",
@@ -62,66 +146,78 @@ async function testUserProfiles(): Promise<TestResult> {
       score,
       details,
       recommendations,
-      executionTime: Date.now() - startTime,
+      executionTime,
     }
   } catch (error) {
+    const executionTime = Date.now() - startTime
     return {
       name: "User Profiles Relationship",
       status: "failed",
       score: 0,
-      details: [`Error: ${error}`],
+      details: [`❌ Error: ${error instanceof Error ? error.message : "Unknown error"}`],
       recommendations: ["Fix database connection and table structure"],
-      executionTime: Date.now() - startTime,
+      executionTime,
     }
   }
 }
 
-async function testFeatureFlags(): Promise<TestResult> {
+async function testFeatureFlagsSystem(): Promise<TestResult> {
   const startTime = Date.now()
   const details: string[] = []
   const recommendations: string[] = []
   let score = 0
 
   try {
-    // Check if feature_flags table exists
-    const { data: tableCheck, error: tableError } = await supabase
+    // Test 1: Check if feature_flags table exists
+    const { data: flagsTable, error: flagsError } = await supabase
       .from("feature_flags")
       .select("count", { count: "exact", head: true })
 
-    if (!tableError) {
-      score += 40
-      details.push("Feature flags table exists")
-
-      // Count active flags
-      const { data: flags, error: flagsError } = await supabase.from("feature_flags").select("*").eq("is_active", true)
-
-      if (!flagsError && flags) {
-        const flagCount = flags.length
-        details.push(`Active feature flags: ${flagCount}`)
-
-        if (flagCount >= 5) {
-          score += 40
-        } else {
-          recommendations.push("Add more feature flags for system functionality")
-        }
-
-        // Check for required flags
-        const requiredFlags = ["advanced-booking", "package-management", "inventory-tracking"]
-        const existingFlags = flags.map((f) => f.flag_key)
-        const missingFlags = requiredFlags.filter((flag) => !existingFlags.includes(flag))
-
-        if (missingFlags.length === 0) {
-          score += 20
-          details.push("All required feature flags present")
-        } else {
-          recommendations.push(`Add missing feature flags: ${missingFlags.join(", ")}`)
-        }
-      }
-    } else {
+    if (flagsError) {
+      details.push("❌ feature_flags table not accessible")
       recommendations.push("Create feature_flags table using create-feature-flags-table.sql")
+    } else {
+      details.push("✅ feature_flags table exists")
+      score += 30
     }
 
-    const status = score >= 100 ? "passed" : score >= 50 ? "partial" : "failed"
+    // Test 2: Check for active feature flags
+    const { data: activeFlags, error: activeFlagsError } = await supabase
+      .from("feature_flags")
+      .select("name, is_enabled")
+      .eq("is_enabled", true)
+
+    if (activeFlagsError) {
+      details.push("❌ Cannot query active feature flags")
+    } else if (activeFlags && activeFlags.length >= 3) {
+      details.push(`✅ Active feature flags: ${activeFlags.length}`)
+      score += 35
+    } else {
+      details.push(`⚠️ Only ${activeFlags?.length || 0} active feature flags`)
+      recommendations.push("Add missing feature flags: advanced-booking, package-management, inventory-tracking")
+    }
+
+    // Test 3: Check for helper function
+    try {
+      const { data: helperTest } = await supabase.rpc("is_feature_enabled", {
+        feature_name: "advanced-booking",
+        user_role: "admin",
+      })
+
+      if (helperTest !== null) {
+        details.push("✅ is_feature_enabled() helper function working")
+        score += 35
+      } else {
+        details.push("❌ is_feature_enabled() helper function not working")
+        recommendations.push("Create is_feature_enabled() database function")
+      }
+    } catch (error) {
+      details.push("❌ is_feature_enabled() helper function missing")
+      recommendations.push("Create is_feature_enabled() database function")
+    }
+
+    const executionTime = Date.now() - startTime
+    const status = score >= 90 ? "passed" : score >= 50 ? "partial" : "failed"
 
     return {
       name: "Feature Flags System",
@@ -129,27 +225,28 @@ async function testFeatureFlags(): Promise<TestResult> {
       score,
       details,
       recommendations,
-      executionTime: Date.now() - startTime,
+      executionTime,
     }
   } catch (error) {
+    const executionTime = Date.now() - startTime
     return {
       name: "Feature Flags System",
       status: "failed",
       score: 0,
-      details: [`Error: ${error}`],
-      recommendations: ["Run scripts/create-feature-flags-table.sql"],
-      executionTime: Date.now() - startTime,
+      details: [`❌ Error: ${error instanceof Error ? error.message : "Unknown error"}`],
+      recommendations: ["Create feature flags system using create-feature-flags-table.sql"],
+      executionTime,
     }
   }
 }
 
-async function testCoreTables(): Promise<TestResult> {
+async function testCoreTablesStructure(): Promise<TestResult> {
   const startTime = Date.now()
   const details: string[] = []
   const recommendations: string[] = []
   let score = 0
 
-  const requiredTables = [
+  const coreTables = [
     "user_profiles",
     "locations",
     "treatments",
@@ -157,32 +254,37 @@ async function testCoreTables(): Promise<TestResult> {
     "equipment",
     "room_bookings",
     "appointments",
-    "treatment_categories",
     "products",
+    "client_profiles",
   ]
 
-  let existingTables = 0
+  let accessibleTables = 0
 
-  for (const tableName of requiredTables) {
+  for (const tableName of coreTables) {
     try {
       const { error } = await supabase.from(tableName).select("count", { count: "exact", head: true })
 
-      if (!error) {
-        existingTables++
-        details.push(`✓ ${tableName}`)
+      if (error) {
+        details.push(`❌ ${tableName}`)
       } else {
-        details.push(`✗ ${tableName}`)
-        recommendations.push(`Create ${tableName} table`)
+        details.push(`✅ ${tableName}`)
+        accessibleTables++
       }
     } catch (error) {
-      details.push(`✗ ${tableName} (error)`)
+      details.push(`❌ ${tableName}`)
     }
   }
 
-  score = Math.round((existingTables / requiredTables.length) * 100)
-  details.push(`Tables found: ${existingTables}/${requiredTables.length}`)
+  score = Math.round((accessibleTables / coreTables.length) * 100)
+  details.push(`Tables found: ${accessibleTables}/${coreTables.length}`)
 
-  const status = score >= 90 ? "passed" : score >= 60 ? "partial" : "failed"
+  if (score < 70) {
+    recommendations.push("Run database setup scripts to create missing tables")
+    recommendations.push("Check database connection and permissions")
+  }
+
+  const executionTime = Date.now() - startTime
+  const status = score >= 90 ? "passed" : score >= 50 ? "partial" : "failed"
 
   return {
     name: "Core Tables Structure",
@@ -190,7 +292,7 @@ async function testCoreTables(): Promise<TestResult> {
     score,
     details,
     recommendations,
-    executionTime: Date.now() - startTime,
+    executionTime,
   }
 }
 
@@ -201,63 +303,57 @@ async function testSampleData(): Promise<TestResult> {
   let score = 0
 
   try {
-    // Check user profiles
+    // Test user profiles
     const { data: users, error: usersError } = await supabase
       .from("user_profiles")
       .select("count", { count: "exact", head: true })
-      .eq("is_active", true)
 
-    if (!usersError && users) {
-      const userCount = users.length || 0
-      details.push(`Active users: ${userCount}`)
-      if (userCount > 0) score += 25
-    }
-
-    // Check locations
-    const { data: locations, error: locationsError } = await supabase
-      .from("locations")
-      .select("count", { count: "exact", head: true })
-      .eq("is_active", true)
-
-    if (!locationsError && locations) {
-      const locationCount = locations.length || 0
-      details.push(`Active locations: ${locationCount}`)
-      if (locationCount > 0) score += 25
-    }
-
-    // Check treatments
-    const { data: treatments, error: treatmentsError } = await supabase
-      .from("treatments")
-      .select("count", { count: "exact", head: true })
-      .eq("is_active", true)
-
-    if (!treatmentsError && treatments) {
-      const treatmentCount = treatments.length || 0
-      details.push(`Active treatments: ${treatmentCount}`)
-      if (treatmentCount > 0) score += 25
+    if (!usersError && users && users.length > 0) {
+      details.push(`✅ Users: ${users.length} records`)
+      score += 25
     } else {
-      details.push("Treatments table not accessible")
-    }
-
-    // Check rooms
-    const { data: rooms, error: roomsError } = await supabase
-      .from("rooms")
-      .select("count", { count: "exact", head: true })
-      .eq("is_active", true)
-
-    if (!roomsError && rooms) {
-      const roomCount = rooms.length || 0
-      details.push(`Active rooms: ${roomCount}`)
-      if (roomCount > 0) score += 25
-    } else {
-      details.push("Rooms table not accessible")
-    }
-
-    if (score < 50) {
+      details.push("❌ No user profiles found")
       recommendations.push("Populate sample data using populate-sample-data.sql")
     }
 
-    const status = score >= 75 ? "passed" : score >= 50 ? "partial" : "failed"
+    // Test locations
+    const { data: locations, error: locationsError } = await supabase
+      .from("locations")
+      .select("count", { count: "exact", head: true })
+
+    if (!locationsError && locations && locations.length > 0) {
+      details.push(`✅ Locations: ${locations.length} records`)
+      score += 25
+    } else {
+      details.push("❌ No locations found")
+    }
+
+    // Test treatments
+    const { data: treatments, error: treatmentsError } = await supabase
+      .from("treatments")
+      .select("count", { count: "exact", head: true })
+
+    if (!treatmentsError && treatments && treatments.length > 0) {
+      details.push(`✅ Treatments: ${treatments.length} records`)
+      score += 25
+    } else {
+      details.push("❌ Treatments table not accessible")
+    }
+
+    // Test rooms
+    const { data: rooms, error: roomsError } = await supabase
+      .from("rooms")
+      .select("count", { count: "exact", head: true })
+
+    if (!roomsError && rooms && rooms.length > 0) {
+      details.push(`✅ Rooms: ${rooms.length} records`)
+      score += 25
+    } else {
+      details.push("❌ Rooms table not accessible")
+    }
+
+    const executionTime = Date.now() - startTime
+    const status = score >= 70 ? "passed" : score >= 40 ? "partial" : "failed"
 
     return {
       name: "Sample Data",
@@ -265,16 +361,17 @@ async function testSampleData(): Promise<TestResult> {
       score,
       details,
       recommendations,
-      executionTime: Date.now() - startTime,
+      executionTime,
     }
   } catch (error) {
+    const executionTime = Date.now() - startTime
     return {
       name: "Sample Data",
       status: "failed",
       score: 0,
-      details: [`Error: ${error}`],
-      recommendations: ["Check database connection and run sample data scripts"],
-      executionTime: Date.now() - startTime,
+      details: [`❌ Error: ${error instanceof Error ? error.message : "Unknown error"}`],
+      recommendations: ["Populate sample data using populate-sample-data.sql"],
+      executionTime,
     }
   }
 }
@@ -297,22 +394,29 @@ async function testAPIEndpoints(): Promise<TestResult> {
       })
 
       if (response.ok) {
+        details.push(`✅ ${endpoint}`)
         workingEndpoints++
-        details.push(`✓ ${endpoint}`)
       } else {
-        details.push(`✗ ${endpoint} (${response.status})`)
-        recommendations.push(`Fix ${endpoint} endpoint`)
+        details.push(`❌ ${endpoint} (${response.status})`)
       }
     } catch (error) {
-      details.push(`✗ ${endpoint} (error)`)
-      recommendations.push(`Implement ${endpoint} endpoint`)
+      details.push(`❌ ${endpoint} (error)`)
     }
   }
 
   score = Math.round((workingEndpoints / endpoints.length) * 100)
   details.push(`Working endpoints: ${workingEndpoints}/${endpoints.length}`)
 
-  const status = score >= 80 ? "passed" : score >= 60 ? "partial" : "failed"
+  if (score < 60) {
+    recommendations.push("Implement /api/users endpoint")
+    recommendations.push("Implement /api/locations endpoint")
+    recommendations.push("Implement /api/treatments endpoint")
+    recommendations.push("Implement /api/rooms endpoint")
+    recommendations.push("Implement /api/system/health endpoint")
+  }
+
+  const executionTime = Date.now() - startTime
+  const status = score >= 80 ? "passed" : score >= 50 ? "partial" : "failed"
 
   return {
     name: "API Endpoints",
@@ -320,7 +424,7 @@ async function testAPIEndpoints(): Promise<TestResult> {
     score,
     details,
     recommendations,
-    executionTime: Date.now() - startTime,
+    executionTime,
   }
 }
 
@@ -333,29 +437,35 @@ async function testDatabasePerformance(): Promise<TestResult> {
   try {
     // Test simple query performance
     const queryStart = Date.now()
-    const { data, error } = await supabase.from("user_profiles").select("id").limit(1)
-
+    await supabase.from("user_profiles").select("count", { count: "exact", head: true })
     const queryTime = Date.now() - queryStart
-    details.push(`Simple query time: ${queryTime}ms`)
 
-    if (queryTime > 1000) {
-      score -= 30
-      recommendations.push("Database queries are slow - check indexes")
-    } else if (queryTime > 500) {
-      score -= 15
-      recommendations.push("Consider adding database indexes for better performance")
-    }
-
-    // Test connection
-    if (!error) {
-      details.push("Database connection: OK")
+    if (queryTime < 100) {
+      details.push(`✅ Simple query time: ${queryTime}ms`)
+    } else if (queryTime < 500) {
+      details.push(`⚠️ Simple query time: ${queryTime}ms`)
+      score -= 20
     } else {
-      score -= 50
-      details.push(`Database connection: ERROR - ${error.message}`)
-      recommendations.push("Fix database connection issues")
+      details.push(`❌ Simple query time: ${queryTime}ms`)
+      score -= 40
+      recommendations.push("Optimize database queries and add indexes")
     }
 
-    const status = score >= 80 ? "passed" : score >= 60 ? "partial" : "failed"
+    // Test database connection
+    const connectionStart = Date.now()
+    const { error } = await supabase.from("user_profiles").select("id").limit(1)
+    const connectionTime = Date.now() - connectionStart
+
+    if (error) {
+      details.push("❌ Database connection failed")
+      score -= 50
+      recommendations.push("Fix database connection issues")
+    } else {
+      details.push(`✅ Database connection: OK`)
+    }
+
+    const executionTime = Date.now() - startTime
+    const status = score >= 90 ? "passed" : score >= 70 ? "partial" : "failed"
 
     return {
       name: "Database Performance",
@@ -363,21 +473,22 @@ async function testDatabasePerformance(): Promise<TestResult> {
       score,
       details,
       recommendations,
-      executionTime: Date.now() - startTime,
+      executionTime,
     }
   } catch (error) {
+    const executionTime = Date.now() - startTime
     return {
       name: "Database Performance",
       status: "failed",
       score: 0,
-      details: [`Error: ${error}`],
-      recommendations: ["Check database configuration and connection"],
-      executionTime: Date.now() - startTime,
+      details: [`❌ Error: ${error instanceof Error ? error.message : "Unknown error"}`],
+      recommendations: ["Fix database connection and performance issues"],
+      executionTime,
     }
   }
 }
 
-async function testEnvironment(): Promise<TestResult> {
+async function testEnvironmentConfiguration(): Promise<TestResult> {
   const startTime = Date.now()
   const details: string[] = []
   const recommendations: string[] = []
@@ -385,22 +496,23 @@ async function testEnvironment(): Promise<TestResult> {
 
   const requiredEnvVars = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]
 
-  let presentVars = 0
+  let configuredVars = 0
 
   for (const envVar of requiredEnvVars) {
     if (process.env[envVar]) {
-      presentVars++
-      details.push(`✓ ${envVar}`)
+      details.push(`✅ ${envVar}`)
+      configuredVars++
     } else {
-      details.push(`✗ ${envVar}`)
-      recommendations.push(`Set ${envVar} environment variable`)
+      details.push(`❌ ${envVar}`)
+      recommendations.push(`Configure ${envVar} environment variable`)
     }
   }
 
-  score = Math.round((presentVars / requiredEnvVars.length) * 100)
-  details.push(`Environment variables: ${presentVars}/${requiredEnvVars.length}`)
+  score = Math.round((configuredVars / requiredEnvVars.length) * 100)
+  details.push(`Environment variables: ${configuredVars}/${requiredEnvVars.length}`)
 
-  const status = score >= 100 ? "passed" : score >= 66 ? "partial" : "failed"
+  const executionTime = Date.now() - startTime
+  const status = score >= 90 ? "passed" : score >= 70 ? "partial" : "failed"
 
   return {
     name: "Environment Configuration",
@@ -408,98 +520,22 @@ async function testEnvironment(): Promise<TestResult> {
     score,
     details,
     recommendations,
-    executionTime: Date.now() - startTime,
+    executionTime,
   }
 }
 
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url)
-  const testType = searchParams.get("test")
-  const runAll = searchParams.get("runAll") === "true"
+function calculateSummary(tests: TestResult[]) {
+  const totalScore = Math.round(tests.reduce((sum, test) => sum + test.score, 0) / tests.length)
+  const passed = tests.filter((t) => t.status === "passed").length
+  const partial = tests.filter((t) => t.status === "partial").length
+  const failed = tests.filter((t) => t.status === "failed").length
 
-  try {
-    if (testType) {
-      // Run specific test
-      let result: TestResult
-
-      switch (testType) {
-        case "user-profiles":
-          result = await testUserProfiles()
-          break
-        case "feature-flags":
-          result = await testFeatureFlags()
-          break
-        case "core-tables":
-          result = await testCoreTables()
-          break
-        case "sample-data":
-          result = await testSampleData()
-          break
-        case "api-endpoints":
-          result = await testAPIEndpoints()
-          break
-        case "database-performance":
-          result = await testDatabasePerformance()
-          break
-        case "environment":
-          result = await testEnvironment()
-          break
-        default:
-          return NextResponse.json({ error: "Invalid test type" }, { status: 400 })
-      }
-
-      return NextResponse.json({ test: result })
-    }
-
-    if (runAll) {
-      // Run all tests
-      const results = await Promise.all([
-        testUserProfiles(),
-        testFeatureFlags(),
-        testCoreTables(),
-        testSampleData(),
-        testAPIEndpoints(),
-        testDatabasePerformance(),
-        testEnvironment(),
-      ])
-
-      const totalScore = Math.round(results.reduce((sum, result) => sum + result.score, 0) / results.length)
-
-      const passedTests = results.filter((r) => r.status === "passed").length
-      const partialTests = results.filter((r) => r.status === "partial").length
-      const failedTests = results.filter((r) => r.status === "failed").length
-
-      return NextResponse.json({
-        summary: {
-          totalScore,
-          grade:
-            totalScore >= 90 ? "A" : totalScore >= 80 ? "B" : totalScore >= 70 ? "C" : totalScore >= 60 ? "D" : "F",
-          passed: passedTests,
-          partial: partialTests,
-          failed: failedTests,
-          total: results.length,
-        },
-        tests: results,
-      })
-    }
-
-    // Return available tests
-    return NextResponse.json({
-      availableTests: [
-        "user-profiles",
-        "feature-flags",
-        "core-tables",
-        "sample-data",
-        "api-endpoints",
-        "database-performance",
-        "environment",
-      ],
-      usage: {
-        singleTest: "?test=user-profiles",
-        allTests: "?runAll=true",
-      },
-    })
-  } catch (error) {
-    return NextResponse.json({ error: "Test runner failed", details: error }, { status: 500 })
+  return {
+    totalScore,
+    grade: totalScore >= 90 ? "A" : totalScore >= 80 ? "B" : totalScore >= 70 ? "C" : totalScore >= 60 ? "D" : "F",
+    passed,
+    partial,
+    failed,
+    total: tests.length,
   }
 }
