@@ -67,7 +67,7 @@ export default function ComprehensiveTestPage() {
       email: "test@example.com",
       first_name: "Test",
       last_name: "User",
-      role: "aesthetician",
+      role: "therapist",
     },
     location: {
       name: "Test Spa Location",
@@ -830,7 +830,7 @@ export default function ComprehensiveTestPage() {
                     <SelectContent>
                       <SelectItem value="admin">Admin</SelectItem>
                       <SelectItem value="manager">Manager</SelectItem>
-                      <SelectItem value="aesthetician">Aesthetician</SelectItem>
+                      <SelectItem value="therapist">Therapist</SelectItem>
                       <SelectItem value="receptionist">Receptionist</SelectItem>
                     </SelectContent>
                   </Select>

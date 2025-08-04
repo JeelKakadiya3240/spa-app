@@ -1,6 +1,20 @@
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Users, MapPin, Calendar, Package, Building, UserCheck, Wrench, BarChart3, Activity } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Users,
+  MapPin,
+  Calendar,
+  Package,
+  TestTube,
+  Activity,
+  Building,
+  UserCheck,
+  Wrench,
+  BarChart3,
+  Loader2,
+} from "lucide-react"
 
 export default function ComprehensiveTestLoading() {
   const testSections = [
@@ -19,36 +33,35 @@ export default function ComprehensiveTestLoading() {
     <div className="container mx-auto p-6 space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div className="space-y-2">
-          <Skeleton className="h-8 w-80" />
-          <Skeleton className="h-4 w-60" />
+        <div>
+          <h1 className="text-3xl font-bold">Comprehensive System Testing</h1>
+          <p className="text-muted-foreground">Test all system functions and APIs</p>
         </div>
         <div className="flex items-center gap-4">
-          <div className="flex gap-2">
-            <Skeleton className="h-6 w-16" />
-            <Skeleton className="h-6 w-16" />
-            <Skeleton className="h-6 w-16" />
+          <div className="text-sm">
+            <Badge variant="outline" className="mr-2">
+              <Skeleton className="h-4 w-8" />
+            </Badge>
+            <Badge variant="destructive" className="mr-2">
+              <Skeleton className="h-4 w-8" />
+            </Badge>
+            <Badge variant="secondary">
+              <Skeleton className="h-4 w-12" />
+            </Badge>
           </div>
-          <Skeleton className="h-10 w-32" />
+          <Button disabled className="bg-blue-600">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            Loading...
+          </Button>
         </div>
       </div>
 
-      {/* Alert */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2">
-            <Skeleton className="h-4 w-4" />
-            <Skeleton className="h-4 w-96" />
-          </div>
-        </CardContent>
-      </Card>
-
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Sidebar */}
+        {/* Test Sections Sidebar */}
         <div className="lg:col-span-1">
           <Card>
             <CardHeader>
-              <Skeleton className="h-5 w-24" />
+              <CardTitle className="text-base">Test Sections</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               <div className="space-y-1">
@@ -56,19 +69,16 @@ export default function ComprehensiveTestLoading() {
                   const Icon = section.icon
                   return (
                     <div
-                      key={index}
-                      className={`flex items-center justify-between p-3 ${
+                      key={section.name}
+                      className={`w-full flex items-center justify-between p-3 ${
                         index === 0 ? "bg-blue-50 border-r-2 border-blue-600" : ""
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        <Icon className="h-4 w-4 text-gray-400" />
-                        <span className="text-sm font-medium text-gray-400">{section.name}</span>
+                        <Icon className="h-4 w-4" />
+                        <span className="text-sm font-medium">{section.name}</span>
                       </div>
-                      <div className="flex gap-1">
-                        <Skeleton className="h-4 w-6" />
-                        <Skeleton className="h-4 w-6" />
-                      </div>
+                      <Loader2 className="h-3 w-3 animate-spin" />
                     </div>
                   )
                 })}
@@ -77,39 +87,31 @@ export default function ComprehensiveTestLoading() {
           </Card>
         </div>
 
-        {/* Main Content */}
+        {/* Test Results */}
         <div className="lg:col-span-3">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
-              <div className="space-y-2">
-                <Skeleton className="h-6 w-40" />
-                <Skeleton className="h-4 w-60" />
+              <div>
+                <CardTitle>
+                  <Skeleton className="h-6 w-40" />
+                </CardTitle>
+                <div className="mt-2">
+                  <Skeleton className="h-4 w-60" />
+                </div>
               </div>
-              <Skeleton className="h-10 w-24" />
+              <Button variant="outline" disabled>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading...
+              </Button>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
-                {/* Loading test results */}
-                {[1, 2, 3].map((index) => (
-                  <Card key={index} className="border-l-4 border-l-gray-300">
-                    <CardContent className="p-4">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-2">
-                          <Skeleton className="h-4 w-4 rounded-full" />
-                          <Skeleton className="h-4 w-32" />
-                          <Skeleton className="h-4 w-12" />
-                        </div>
-                      </div>
-                      <Skeleton className="h-4 w-80 mt-2" />
-                      <div className="mt-3">
-                        <Skeleton className="h-3 w-32" />
-                        <div className="mt-2 bg-gray-50 p-2 rounded">
-                          <Skeleton className="h-20 w-full" />
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+              <div className="text-center py-8">
+                <TestTube className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                <p className="text-gray-500">Loading test environment...</p>
+                <div className="mt-4 space-y-2">
+                  <Skeleton className="h-4 w-48 mx-auto" />
+                  <Skeleton className="h-4 w-36 mx-auto" />
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -119,33 +121,29 @@ export default function ComprehensiveTestLoading() {
       {/* Test Data Configuration */}
       <Card>
         <CardHeader>
-          <Skeleton className="h-6 w-48" />
-          <Skeleton className="h-4 w-80" />
+          <CardTitle>
+            <Skeleton className="h-6 w-48" />
+          </CardTitle>
+          <div className="mt-2">
+            <Skeleton className="h-4 w-72" />
+          </div>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <div className="flex gap-2">
-              {["User", "Location", "Client", "Treatment", "Booking"].map((tab, index) => (
-                <Skeleton key={index} className="h-8 w-20" />
+            <div className="flex space-x-1 border-b">
+              {["User", "Location", "Client", "Treatment", "Booking"].map((tab) => (
+                <div key={tab} className="px-3 py-2">
+                  <Skeleton className="h-4 w-16" />
+                </div>
               ))}
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-16" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-16" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-10 w-full" />
-              </div>
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="space-y-2">
+                  <Skeleton className="h-4 w-20" />
+                  <Skeleton className="h-10 w-full" />
+                </div>
+              ))}
             </div>
           </div>
         </CardContent>
