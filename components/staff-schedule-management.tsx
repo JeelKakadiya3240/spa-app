@@ -113,8 +113,11 @@ export default function StaffScheduleManagement() {
   const loadLocations = async () => {
     try {
       const response = await fetch("/api/locations")
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`)
+      }
       const data = await response.json()
-      setLocations(data)
+      setLocations(Array.isArray(data) ? data : [])
 
       // Auto-select if only one location
       if (data.length === 1) {
@@ -123,6 +126,7 @@ export default function StaffScheduleManagement() {
     } catch (error) {
       console.error("Error loading locations:", error)
       toast.error("Failed to load locations")
+      setLocations([])
     }
   }
 
@@ -132,27 +136,47 @@ export default function StaffScheduleManagement() {
     setLoading(true)
     try {
       // Load staff for location
-      const staffResponse = await fetch(`/api/users?location_id=${selectedLocation}&role=staff`)
-      const staffData = await staffResponse.json()
-      setStaff(staffData)
+      const staffResponse = await fetch(`/api/users?location_id=${selectedLocation}`)
+      if (staffResponse.ok) {
+        const staffData = await staffResponse.json()
+        setStaff(Array.isArray(staffData) ? staffData : [])
+      } else {
+        setStaff([])
+      }
 
       // Load rooms for location
       const roomsResponse = await fetch(`/api/rooms?location_id=${selectedLocation}`)
-      const roomsData = await roomsResponse.json()
-      setRooms(roomsData)
+      if (roomsResponse.ok) {
+        const roomsData = await roomsResponse.json()
+        setRooms(Array.isArray(roomsData) ? roomsData : [])
+      } else {
+        setRooms([])
+      }
 
       // Load schedules for location
       const schedulesResponse = await fetch(`/api/staff-schedules?location_id=${selectedLocation}`)
-      const schedulesData = await schedulesResponse.json()
-      setSchedules(schedulesData)
+      if (schedulesResponse.ok) {
+        const schedulesData = await schedulesResponse.json()
+        setSchedules(Array.isArray(schedulesData) ? schedulesData : [])
+      } else {
+        setSchedules([])
+      }
 
       // Load workloads for location
       const workloadsResponse = await fetch(`/api/staff-schedules?location_id=${selectedLocation}&action=workload`)
-      const workloadsData = await workloadsResponse.json()
-      setWorkloads(workloadsData)
+      if (workloadsResponse.ok) {
+        const workloadsData = await workloadsResponse.json()
+        setWorkloads(Array.isArray(workloadsData) ? workloadsData : [])
+      } else {
+        setWorkloads([])
+      }
     } catch (error) {
       console.error("Error loading location data:", error)
       toast.error("Failed to load location data")
+      setStaff([])
+      setRooms([])
+      setSchedules([])
+      setWorkloads([])
     } finally {
       setLoading(false)
     }
@@ -175,7 +199,6 @@ export default function StaffScheduleManagement() {
       }
 
       const url = editingSchedule ? `/api/staff-schedules/${editingSchedule.id}` : "/api/staff-schedules"
-
       const method = editingSchedule ? "PUT" : "POST"
 
       const response = await fetch(url, {
@@ -185,7 +208,8 @@ export default function StaffScheduleManagement() {
       })
 
       if (!response.ok) {
-        throw new Error("Failed to save schedule")
+        const errorData = await response.json()
+        throw new Error(errorData.error || "Failed to save schedule")
       }
 
       toast.success(`Schedule ${editingSchedule ? "updated" : "created"} successfully`)
@@ -196,7 +220,7 @@ export default function StaffScheduleManagement() {
       loadLocationData()
     } catch (error) {
       console.error("Error saving schedule:", error)
-      toast.error("Failed to save schedule")
+      toast.error(error instanceof Error ? error.message : "Failed to save schedule")
     }
   }
 
@@ -247,10 +271,14 @@ export default function StaffScheduleManagement() {
   }
 
   const formatTime = (time: string) => {
-    return new Date(`2000-01-01T${time}`).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    })
+    try {
+      return new Date(`2000-01-01T${time}`).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    } catch {
+      return time
+    }
   }
 
   if (!selectedLocation) {
@@ -484,19 +512,19 @@ export default function StaffScheduleManagement() {
                       <TableRow key={schedule.id}>
                         <TableCell>
                           <div>
-                            <div className="font-medium">{schedule.staff?.full_name}</div>
-                            <div className="text-sm text-muted-foreground">{schedule.staff?.email}</div>
+                            <div className="font-medium">{schedule.staff?.full_name || "Unknown Staff"}</div>
+                            <div className="text-sm text-muted-foreground">{schedule.staff?.email || ""}</div>
                           </div>
                         </TableCell>
                         <TableCell>
                           <div>
-                            <div className="font-medium">{schedule.room?.name}</div>
-                            <div className="text-sm text-muted-foreground">{schedule.room?.room_type}</div>
+                            <div className="font-medium">{schedule.room?.name || "Unknown Room"}</div>
+                            <div className="text-sm text-muted-foreground">{schedule.room?.room_type || ""}</div>
                           </div>
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline">
-                            {DAYS_OF_WEEK.find((d) => d.value === schedule.day_of_week)?.label}
+                            {DAYS_OF_WEEK.find((d) => d.value === schedule.day_of_week)?.label || "Unknown"}
                           </Badge>
                         </TableCell>
                         <TableCell>
@@ -507,10 +535,14 @@ export default function StaffScheduleManagement() {
                         </TableCell>
                         <TableCell>
                           {(() => {
-                            const start = new Date(`2000-01-01T${schedule.start_time}`)
-                            const end = new Date(`2000-01-01T${schedule.end_time}`)
-                            const hours = (end.getTime() - start.getTime()) / (1000 * 60 * 60)
-                            return `${hours}h`
+                            try {
+                              const start = new Date(`2000-01-01T${schedule.start_time}`)
+                              const end = new Date(`2000-01-01T${schedule.end_time}`)
+                              const hours = (end.getTime() - start.getTime()) / (1000 * 60 * 60)
+                              return `${hours}h`
+                            } catch {
+                              return "N/A"
+                            }
                           })()}
                         </TableCell>
                         <TableCell>
@@ -565,9 +597,9 @@ export default function StaffScheduleManagement() {
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                           {workload.schedules.map((schedule) => (
                             <div key={schedule.id} className="p-3 border rounded-lg">
-                              <div className="font-medium">{schedule.room?.name}</div>
+                              <div className="font-medium">{schedule.room?.name || "Unknown Room"}</div>
                               <div className="text-sm text-muted-foreground">
-                                {DAYS_OF_WEEK.find((d) => d.value === schedule.day_of_week)?.label}
+                                {DAYS_OF_WEEK.find((d) => d.value === schedule.day_of_week)?.label || "Unknown"}
                               </div>
                               <div className="text-sm">
                                 {formatTime(schedule.start_time)} - {formatTime(schedule.end_time)}
