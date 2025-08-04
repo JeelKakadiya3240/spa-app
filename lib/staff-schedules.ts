@@ -1,193 +1,249 @@
 import { prisma } from "./prisma"
 
-export interface StaffSchedule {
-  id: string
+export interface StaffScheduleData {
   location_id: string
   staff_id: string
   room_id: string
   day_of_week: number
   start_time: string
   end_time: string
-  start_date?: string
-  end_date?: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
-  staff?: {
-    id: string
-    full_name: string
-    email: string
+  start_date?: string | null
+  end_date?: string | null
+  is_active?: boolean
+}
+
+export async function getStaffSchedulesByLocation(locationId: string) {
+  try {
+    const schedules = await prisma.staffSchedule.findMany({
+      where: {
+        location_id: locationId,
+        is_active: true,
+      },
+      include: {
+        staff: {
+          select: {
+            id: true,
+            full_name: true,
+            email: true,
+            role: true,
+          },
+        },
+        room: {
+          select: {
+            id: true,
+            name: true,
+            room_type: true,
+            capacity: true,
+          },
+        },
+        location: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+          },
+        },
+      },
+      orderBy: [{ day_of_week: "asc" }, { start_time: "asc" }],
+    })
+
+    return schedules
+  } catch (error) {
+    console.error("Error fetching staff schedules:", error)
+    throw new Error("Failed to fetch staff schedules")
   }
-  room?: {
-    id: string
-    name: string
-    room_type: string
+}
+
+export async function createStaffSchedule(data: StaffScheduleData) {
+  try {
+    // Check for conflicts
+    const existingSchedule = await prisma.staffSchedule.findFirst({
+      where: {
+        staff_id: data.staff_id,
+        day_of_week: data.day_of_week,
+        is_active: true,
+        OR: [
+          {
+            AND: [{ start_time: { lte: data.start_time } }, { end_time: { gt: data.start_time } }],
+          },
+          {
+            AND: [{ start_time: { lt: data.end_time } }, { end_time: { gte: data.end_time } }],
+          },
+          {
+            AND: [{ start_time: { gte: data.start_time } }, { end_time: { lte: data.end_time } }],
+          },
+        ],
+      },
+    })
+
+    if (existingSchedule) {
+      throw new Error("Staff member already has a conflicting schedule for this time slot")
+    }
+
+    const schedule = await prisma.staffSchedule.create({
+      data: {
+        location_id: data.location_id,
+        staff_id: data.staff_id,
+        room_id: data.room_id,
+        day_of_week: data.day_of_week,
+        start_time: data.start_time,
+        end_time: data.end_time,
+        start_date: data.start_date ? new Date(data.start_date) : null,
+        end_date: data.end_date ? new Date(data.end_date) : null,
+        is_active: data.is_active ?? true,
+      },
+      include: {
+        staff: true,
+        room: true,
+        location: true,
+      },
+    })
+
+    return schedule
+  } catch (error) {
+    console.error("Error creating staff schedule:", error)
+    throw error
   }
-  location?: {
-    id: string
-    name: string
+}
+
+export async function updateStaffSchedule(scheduleId: string, data: Partial<StaffScheduleData>) {
+  try {
+    const schedule = await prisma.staffSchedule.update({
+      where: { id: scheduleId },
+      data: {
+        ...data,
+        start_date: data.start_date ? new Date(data.start_date) : undefined,
+        end_date: data.end_date ? new Date(data.end_date) : undefined,
+      },
+      include: {
+        staff: true,
+        room: true,
+        location: true,
+      },
+    })
+
+    return schedule
+  } catch (error) {
+    console.error("Error updating staff schedule:", error)
+    throw new Error("Failed to update staff schedule")
   }
 }
 
-export interface StaffWorkload {
-  staff_id: string
-  staff_name: string
-  total_hours: number
-  room_count: number
-  schedules: StaffSchedule[]
+export async function deleteStaffSchedule(scheduleId: string) {
+  try {
+    await prisma.staffSchedule.delete({
+      where: { id: scheduleId },
+    })
+  } catch (error) {
+    console.error("Error deleting staff schedule:", error)
+    throw new Error("Failed to delete staff schedule")
+  }
 }
 
-export async function getStaffSchedulesByLocation(locationId: string): Promise<StaffSchedule[]> {
-  const schedules = await prisma.$queryRaw<StaffSchedule[]>`
-    SELECT 
-      ss.*,
-      u.full_name as staff_name,
-      u.email as staff_email,
-      r.name as room_name,
-      r.room_type,
-      l.name as location_name
-    FROM staff_room_schedules ss
-    JOIN users u ON ss.staff_id = u.id
-    JOIN rooms r ON ss.room_id = r.id
-    JOIN locations l ON ss.location_id = l.id
-    WHERE ss.location_id = ${locationId}
-      AND ss.is_active = true
-    ORDER BY ss.day_of_week, ss.start_time
-  `
+export async function getStaffWorkloadByLocation(locationId: string) {
+  try {
+    const schedules = await prisma.staffSchedule.findMany({
+      where: {
+        location_id: locationId,
+        is_active: true,
+      },
+      include: {
+        staff: {
+          select: {
+            id: true,
+            full_name: true,
+            email: true,
+          },
+        },
+        room: {
+          select: {
+            id: true,
+            name: true,
+            room_type: true,
+          },
+        },
+      },
+    })
 
-  return schedules.map((schedule) => ({
-    ...schedule,
-    staff: {
-      id: schedule.staff_id,
-      full_name: schedule.staff_name || "",
-      email: schedule.staff_email || "",
-    },
-    room: {
-      id: schedule.room_id,
-      name: schedule.room_name || "",
-      room_type: schedule.room_type || "",
-    },
-    location: {
-      id: schedule.location_id,
-      name: schedule.location_name || "",
-    },
-  }))
-}
+    // Group by staff and calculate workload
+    const workloadMap = new Map()
 
-export async function createStaffSchedule(
-  schedule: Omit<StaffSchedule, "id" | "created_at" | "updated_at">,
-): Promise<StaffSchedule> {
-  const result = await prisma.$queryRaw<StaffSchedule[]>`
-    INSERT INTO staff_room_schedules (
-      location_id, staff_id, room_id, day_of_week, 
-      start_time, end_time, start_date, end_date, is_active
-    ) VALUES (
-      ${schedule.location_id}, ${schedule.staff_id}, ${schedule.room_id}, 
-      ${schedule.day_of_week}, ${schedule.start_time}, ${schedule.end_time},
-      ${schedule.start_date || null}, ${schedule.end_date || null}, ${schedule.is_active}
-    )
-    RETURNING *
-  `
+    schedules.forEach((schedule) => {
+      const staffId = schedule.staff_id
+      const startTime = new Date(`2000-01-01T${schedule.start_time}`)
+      const endTime = new Date(`2000-01-01T${schedule.end_time}`)
+      const hours = (endTime.getTime() - startTime.getTime()) / (1000 * 60 * 60)
 
-  return result[0]
-}
-
-export async function updateStaffSchedule(id: string, updates: Partial<StaffSchedule>): Promise<StaffSchedule> {
-  const setClause = Object.entries(updates)
-    .filter(([key, value]) => value !== undefined && key !== "id")
-    .map(([key, value]) => `${key} = ${typeof value === "string" ? `'${value}'` : value}`)
-    .join(", ")
-
-  const result = await prisma.$queryRaw<StaffSchedule[]>`
-    UPDATE staff_room_schedules 
-    SET ${prisma.$queryRawUnsafe(setClause)}, updated_at = NOW()
-    WHERE id = ${id}
-    RETURNING *
-  `
-
-  return result[0]
-}
-
-export async function deleteStaffSchedule(id: string): Promise<void> {
-  await prisma.$queryRaw`
-    UPDATE staff_room_schedules 
-    SET is_active = false, updated_at = NOW()
-    WHERE id = ${id}
-  `
-}
-
-export async function getStaffWorkloadByLocation(locationId: string): Promise<StaffWorkload[]> {
-  const workloads = await prisma.$queryRaw<any[]>`
-    SELECT 
-      u.id as staff_id,
-      u.full_name as staff_name,
-      COUNT(DISTINCT ss.room_id) as room_count,
-      SUM(
-        EXTRACT(EPOCH FROM (ss.end_time::time - ss.start_time::time)) / 3600
-      ) as total_hours
-    FROM staff_room_schedules ss
-    JOIN users u ON ss.staff_id = u.id
-    WHERE ss.location_id = ${locationId}
-      AND ss.is_active = true
-    GROUP BY u.id, u.full_name
-    ORDER BY total_hours DESC
-  `
-
-  const workloadDetails = await Promise.all(
-    workloads.map(async (workload) => {
-      const schedules = await getStaffSchedulesByLocation(locationId)
-      return {
-        staff_id: workload.staff_id,
-        staff_name: workload.staff_name,
-        total_hours: Number.parseFloat(workload.total_hours) || 0,
-        room_count: Number.parseInt(workload.room_count) || 0,
-        schedules: schedules.filter((s) => s.staff_id === workload.staff_id),
+      if (!workloadMap.has(staffId)) {
+        workloadMap.set(staffId, {
+          staff_id: staffId,
+          staff_name: schedule.staff.full_name,
+          total_hours: 0,
+          room_count: new Set(),
+          schedules: [],
+        })
       }
-    }),
-  )
 
-  return workloadDetails
+      const workload = workloadMap.get(staffId)
+      workload.total_hours += hours
+      workload.room_count.add(schedule.room_id)
+      workload.schedules.push(schedule)
+    })
+
+    // Convert to array and format
+    const workloads = Array.from(workloadMap.values()).map((workload) => ({
+      ...workload,
+      room_count: workload.room_count.size,
+    }))
+
+    return workloads
+  } catch (error) {
+    console.error("Error fetching staff workload:", error)
+    throw new Error("Failed to fetch staff workload")
+  }
 }
 
-export async function checkStaffAvailability(
-  staffId: string,
-  roomId: string,
-  dayOfWeek: number,
-  startTime: string,
-  endTime: string,
-  excludeScheduleId?: string,
-): Promise<boolean> {
-  const conflicts = await prisma.$queryRaw<any[]>`
-    SELECT id FROM staff_room_schedules
-    WHERE staff_id = ${staffId}
-      AND day_of_week = ${dayOfWeek}
-      AND is_active = true
-      AND (
-        (start_time <= ${startTime} AND end_time > ${startTime}) OR
-        (start_time < ${endTime} AND end_time >= ${endTime}) OR
-        (start_time >= ${startTime} AND end_time <= ${endTime})
-      )
-      ${excludeScheduleId ? prisma.$queryRawUnsafe(`AND id != '${excludeScheduleId}'`) : prisma.$queryRawUnsafe("")}
-  `
+export async function getRoomStaffForDateTime(roomId: string, dateTime: Date) {
+  try {
+    const dayOfWeek = dateTime.getDay()
+    const timeString = dateTime.toTimeString().slice(0, 5) // HH:MM format
 
-  return conflicts.length === 0
-}
+    const schedule = await prisma.staffSchedule.findFirst({
+      where: {
+        room_id: roomId,
+        day_of_week: dayOfWeek,
+        start_time: { lte: timeString },
+        end_time: { gt: timeString },
+        is_active: true,
+        OR: [
+          {
+            AND: [{ start_date: null }, { end_date: null }],
+          },
+          {
+            AND: [{ start_date: { lte: dateTime } }, { end_date: { gte: dateTime } }],
+          },
+          {
+            AND: [{ start_date: { lte: dateTime } }, { end_date: null }],
+          },
+          {
+            AND: [{ start_date: null }, { end_date: { gte: dateTime } }],
+          },
+        ],
+      },
+      include: {
+        staff: {
+          select: {
+            id: true,
+            full_name: true,
+            email: true,
+          },
+        },
+      },
+    })
 
-export async function getRoomStaffForDateTime(roomId: string, dateTime: Date): Promise<string | null> {
-  const dayOfWeek = dateTime.getDay()
-  const timeString = dateTime.toTimeString().slice(0, 8)
-
-  const result = await prisma.$queryRaw<any[]>`
-    SELECT staff_id FROM staff_room_schedules
-    WHERE room_id = ${roomId}
-      AND day_of_week = ${dayOfWeek}
-      AND start_time <= ${timeString}
-      AND end_time > ${timeString}
-      AND is_active = true
-      AND (start_date IS NULL OR start_date <= ${dateTime.toISOString().split("T")[0]})
-      AND (end_date IS NULL OR end_date >= ${dateTime.toISOString().split("T")[0]})
-    LIMIT 1
-  `
-
-  return result.length > 0 ? result[0].staff_id : null
+    return schedule?.staff_id || null
+  } catch (error) {
+    console.error("Error getting room staff for datetime:", error)
+    throw new Error("Failed to get room staff assignment")
+  }
 }

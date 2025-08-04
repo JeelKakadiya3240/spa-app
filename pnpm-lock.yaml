@@ -132,7 +132,7 @@ importers:
         specifier: latest
         version: 0.4.6(react-dom@19.0.0(react@19.0.0))(react@19.0.0)
       prisma:
-        specifier: latest
+        specifier: ^6.13.0
         version: 6.13.0(typescript@5.0.2)
       react:
         specifier: ^19

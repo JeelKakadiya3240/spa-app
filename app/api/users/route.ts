@@ -1,31 +1,71 @@
-import type { NextApiRequest, NextApiResponse } from "next"
-import { supabase } from "@/lib/supabase"
+import { type NextRequest, NextResponse } from "next/server"
+import { prisma } from "@/lib/prisma"
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method === "GET") {
-    const { role, locationId } = req.query
-    let query = supabase.from("users")
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url)
+    const locationId = searchParams.get("location_id")
+    const role = searchParams.get("role")
+    const active = searchParams.get("active")
 
-    // Add role filter
-    if (role) {
-      query = query.eq("role", role)
-    }
+    const where: any = {}
 
-    // Add location_id filter
     if (locationId) {
-      query = query.eq("location_id", locationId)
+      where.location_id = locationId
     }
 
-    const { data, error } = await query.select()
-
-    if (error) {
-      return res.status(500).json({ error: error.message })
+    if (role) {
+      where.role = role
     }
 
-    return res.status(200).json(data)
+    if (active !== null) {
+      where.is_active = active === "true"
+    }
+
+    const users = await prisma.user.findMany({
+      where,
+      include: {
+        location: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+          },
+        },
+      },
+      orderBy: {
+        full_name: "asc",
+      },
+    })
+
+    return NextResponse.json(users)
+  } catch (error) {
+    console.error("Error fetching users:", error)
+    return NextResponse.json({ error: "Failed to fetch users" }, { status: 500 })
   }
+}
 
-  // Handle other HTTP methods
-  res.setHeader("Allow", ["GET"])
-  res.status(405).end(`Method ${req.method} Not Allowed`)
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json()
+
+    const user = await prisma.user.create({
+      data: {
+        email: body.email,
+        full_name: body.full_name,
+        phone: body.phone,
+        role: body.role || "staff",
+        location_id: body.location_id,
+        is_active: body.is_active ?? true,
+      },
+      include: {
+        location: true,
+      },
+    })
+
+    return NextResponse.json(user, { status: 201 })
+  } catch (error) {
+    console.error("Error creating user:", error)
+    return NextResponse.json({ error: "Failed to create user" }, { status: 500 })
+  }
 }

@@ -1,7 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+import { prisma } from "@/lib/prisma"
 
 function generateSlug(name: string): string {
   return name
@@ -18,48 +16,29 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get("search")
     const city = searchParams.get("city")
     const state = searchParams.get("state")
-    const isActive = searchParams.get("is_active")
+    const active = searchParams.get("active")
     const limit = Number.parseInt(searchParams.get("limit") || "50")
     const offset = Number.parseInt(searchParams.get("offset") || "0")
 
-    let query = supabase.from("locations").select("*").order("name", { ascending: true })
+    const where: any = {}
 
-    // Apply filters
-    if (search) {
-      query = query.or(`name.ilike.%${search}%,address.ilike.%${search}%,city.ilike.%${search}%`)
+    if (active !== null) {
+      where.is_active = active === "true"
     }
 
-    if (city) {
-      query = query.ilike("city", `%${city}%`)
-    }
-
-    if (state) {
-      query = query.eq("state", state)
-    }
-
-    if (isActive !== null) {
-      query = query.eq("is_active", isActive === "true")
-    }
-
-    // Apply pagination
-    query = query.range(offset, offset + limit - 1)
-
-    const { data, error, count } = await query
-
-    if (error) {
-      console.error("Error fetching locations:", error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-
-    return NextResponse.json({
-      data: data || [],
-      count,
-      limit,
-      offset,
+    const locations = await prisma.location.findMany({
+      where,
+      orderBy: {
+        name: "asc",
+      },
+      skip: offset,
+      take: limit,
     })
+
+    return NextResponse.json(locations)
   } catch (error) {
-    console.error("Unexpected error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Error fetching locations:", error)
+    return NextResponse.json({ error: "Failed to fetch locations" }, { status: 500 })
   }
 }
 
@@ -74,44 +53,35 @@ export async function POST(request: NextRequest) {
 
     const slug = generateSlug(name)
 
-    const { data, error } = await supabase
-      .from("locations")
-      .insert([
-        {
-          name,
-          slug,
-          address,
-          city,
-          state,
-          zip_code,
-          phone,
-          email,
-          timezone: timezone || "America/New_York",
-          description,
-          business_hours: business_hours || {
-            monday: { open: "09:00", close: "18:00" },
-            tuesday: { open: "09:00", close: "18:00" },
-            wednesday: { open: "09:00", close: "18:00" },
-            thursday: { open: "09:00", close: "18:00" },
-            friday: { open: "09:00", close: "18:00" },
-            saturday: { open: "10:00", close: "16:00" },
-            sunday: { closed: true },
-          },
-          is_active: true,
+    const location = await prisma.location.create({
+      data: {
+        name,
+        slug,
+        address,
+        city,
+        state,
+        zip_code,
+        phone,
+        email,
+        timezone: timezone || "America/New_York",
+        description,
+        business_hours: business_hours || {
+          monday: { open: "09:00", close: "18:00" },
+          tuesday: { open: "09:00", close: "18:00" },
+          wednesday: { open: "09:00", close: "18:00" },
+          thursday: { open: "09:00", close: "18:00" },
+          friday: { open: "09:00", close: "18:00" },
+          saturday: { open: "10:00", close: "16:00" },
+          sunday: { closed: true },
         },
-      ])
-      .select()
-      .single()
+        is_active: body.is_active ?? true,
+      },
+    })
 
-    if (error) {
-      console.error("Error creating location:", error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-
-    return NextResponse.json(data, { status: 201 })
+    return NextResponse.json(location, { status: 201 })
   } catch (error) {
-    console.error("Unexpected error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Error creating location:", error)
+    return NextResponse.json({ error: "Failed to create location" }, { status: 500 })
   }
 }
 
@@ -142,21 +112,15 @@ export async function PUT(request: NextRequest) {
     if (business_hours !== undefined) updateData.business_hours = business_hours
     if (is_active !== undefined) updateData.is_active = is_active
 
-    const { data, error } = await supabase.from("locations").update(updateData).eq("id", id).select().single()
+    const location = await prisma.location.update({
+      where: { id },
+      data: updateData,
+    })
 
-    if (error) {
-      console.error("Error updating location:", error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-
-    if (!data) {
-      return NextResponse.json({ error: "Location not found" }, { status: 404 })
-    }
-
-    return NextResponse.json(data)
+    return NextResponse.json(location)
   } catch (error) {
-    console.error("Unexpected error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Error updating location:", error)
+    return NextResponse.json({ error: "Failed to update location" }, { status: 500 })
   }
 }
 
@@ -170,28 +134,17 @@ export async function DELETE(request: NextRequest) {
     }
 
     // Soft delete - set is_active to false
-    const { data, error } = await supabase
-      .from("locations")
-      .update({
+    const location = await prisma.location.update({
+      where: { id },
+      data: {
         is_active: false,
         updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .select()
-      .single()
-
-    if (error) {
-      console.error("Error deleting location:", error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-
-    if (!data) {
-      return NextResponse.json({ error: "Location not found" }, { status: 404 })
-    }
+      },
+    })
 
     return NextResponse.json({ message: "Location deleted successfully" })
   } catch (error) {
-    console.error("Unexpected error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Error deleting location:", error)
+    return NextResponse.json({ error: "Failed to delete location" }, { status: 500 })
   }
 }
