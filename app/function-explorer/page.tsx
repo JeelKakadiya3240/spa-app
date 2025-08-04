@@ -1,945 +1,685 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useMemo } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import {
   Users,
   MapPin,
   Calendar,
   Package,
-  Settings,
-  Activity,
   Building,
   UserCheck,
   Wrench,
   BarChart3,
+  Activity,
   Search,
-  ExternalLink,
-  Code,
-  Play,
   Eye,
+  Play,
   CheckCircle,
   XCircle,
   AlertTriangle,
+  Code,
+  Database,
 } from "lucide-react"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { toast } from "@/components/ui/use-toast"
-
-interface FunctionCategory {
-  name: string
-  icon: any
-  description: string
-  functions: SystemFunction[]
-}
+import { toast } from "sonner"
 
 interface SystemFunction {
   name: string
+  category: string
   description: string
+  status: "available" | "partial" | "missing"
   endpoint?: string
   method?: string
-  component?: string
-  page?: string
-  status: "available" | "partial" | "missing"
-  category: string
   parameters?: string[]
   returns?: string
   example?: string
+  component?: string
+  file?: string
 }
 
 export default function FunctionExplorerPage() {
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState("all")
-  const [selectedFunction, setSelectedFunction] = useState<SystemFunction | null>(null)
-  const [showFunctionDialog, setShowFunctionDialog] = useState(false)
+  const [selectedStatus, setSelectedStatus] = useState("all")
 
-  const functionCategories: FunctionCategory[] = [
+  // Comprehensive function catalog
+  const systemFunctions: SystemFunction[] = [
+    // User Management Functions
     {
-      name: "User Management",
-      icon: Users,
-      description: "User authentication, profiles, and role management",
-      functions: [
-        {
-          name: "Get All Users",
-          description: "Retrieve all system users with their profiles and locations",
-          endpoint: "/api/users",
-          method: "GET",
-          status: "available",
-          category: "User Management",
-          returns: "Array of user objects with profile data",
-          example: "fetch('/api/users')",
-        },
-        {
-          name: "Create User",
-          description: "Create a new user account with role assignment",
-          endpoint: "/api/users",
-          method: "POST",
-          status: "available",
-          category: "User Management",
-          parameters: ["email", "first_name", "last_name", "role"],
-          returns: "Created user object",
-          example: "POST /api/users with user data",
-        },
-        {
-          name: "User Profiles Management",
-          description: "Manage detailed user profiles and settings",
-          endpoint: "/api/users/profiles",
-          method: "GET",
-          status: "available",
-          category: "User Management",
-          returns: "User profiles with extended information",
-        },
-        {
-          name: "User Reactivation",
-          description: "Reactivate deactivated user accounts",
-          endpoint: "/api/users/reactivate",
-          method: "POST",
-          status: "available",
-          category: "User Management",
-          parameters: ["userId", "locationIds"],
-        },
-        {
-          name: "Comprehensive Staff Dialog",
-          description: "Advanced staff management interface",
-          component: "ComprehensiveStaffDialog",
-          page: "/users",
-          status: "available",
-          category: "User Management",
-        },
-        {
-          name: "User System Tester",
-          description: "Test user management functions",
-          component: "UserSystemTester",
-          status: "available",
-          category: "User Management",
-        },
-      ],
+      name: "getAllUsers",
+      category: "User Management",
+      description: "Fetch all users including deactivated ones for admin purposes",
+      status: "available",
+      endpoint: "/api/users",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, users: UserProfile[], error?: string }",
+      example: "const users = await getAllUsers()",
+      file: "lib/user.ts",
     },
     {
-      name: "Location Management",
-      icon: MapPin,
-      description: "Spa location management and configuration",
-      functions: [
-        {
-          name: "Get All Locations",
-          description: "Retrieve all spa locations with details",
-          endpoint: "/api/locations",
-          method: "GET",
-          status: "available",
-          category: "Location Management",
-          returns: "Array of location objects",
-          example: "fetch('/api/locations')",
-        },
-        {
-          name: "Create Location",
-          description: "Add a new spa location",
-          endpoint: "/api/locations",
-          method: "POST",
-          status: "available",
-          category: "Location Management",
-          parameters: ["name", "address", "city", "state", "phone", "email"],
-          returns: "Created location object",
-        },
-        {
-          name: "Update Location",
-          description: "Update existing location information",
-          endpoint: "/api/locations",
-          method: "PUT",
-          status: "available",
-          category: "Location Management",
-          parameters: ["id", "location data"],
-        },
-        {
-          name: "Location Management Dialog",
-          description: "Comprehensive location management interface",
-          component: "LocationManagementDialog",
-          status: "available",
-          category: "Location Management",
-        },
-        {
-          name: "Location Staff Dialog",
-          description: "Manage staff assignments per location",
-          component: "LocationStaffDialog",
-          status: "available",
-          category: "Location Management",
-        },
-        {
-          name: "Location System Tester",
-          description: "Test location management functions",
-          component: "LocationSystemTester",
-          status: "available",
-          category: "Location Management",
-        },
-        {
-          name: "Admin Locations Page",
-          description: "Full location administration interface",
-          page: "/admin/locations",
-          status: "available",
-          category: "Location Management",
-        },
-      ],
+      name: "createUser",
+      category: "User Management",
+      description: "Create a new user with profile and location assignments",
+      status: "available",
+      endpoint: "/api/users",
+      method: "POST",
+      parameters: ["userData: CreateUserData"],
+      returns: "{ success: boolean, user?: UserProfile, error?: string }",
+      example: "const result = await createUser({ email: 'user@example.com', role: 'staff' })",
+      file: "lib/user.ts",
     },
     {
-      name: "Client Management",
-      icon: UserCheck,
-      description: "Client profiles, packages, and relationship management",
-      functions: [
-        {
-          name: "Get All Clients",
-          description: "Retrieve all client profiles",
-          endpoint: "/api/clients",
-          method: "GET",
-          status: "available",
-          category: "Client Management",
-          returns: "Array of client profiles",
-          example: "fetch('/api/clients')",
-        },
-        {
-          name: "Create Client",
-          description: "Register a new client",
-          endpoint: "/api/clients",
-          method: "POST",
-          status: "available",
-          category: "Client Management",
-          parameters: ["first_name", "last_name", "email", "phone"],
-          returns: "Created client profile",
-        },
-        {
-          name: "Update Client",
-          description: "Update client information",
-          endpoint: "/api/clients",
-          method: "PUT",
-          status: "available",
-          category: "Client Management",
-          parameters: ["id", "client data"],
-        },
-        {
-          name: "Enhanced Client Form",
-          description: "Comprehensive client registration form",
-          component: "EnhancedClientForm",
-          status: "available",
-          category: "Client Management",
-        },
-        {
-          name: "Client Package Dashboard",
-          description: "Manage client packages and sessions",
-          component: "ClientPackageDashboard",
-          status: "available",
-          category: "Client Management",
-        },
-        {
-          name: "Staff Client Lookup",
-          description: "Quick client search for staff",
-          component: "StaffClientLookup",
-          status: "available",
-          category: "Client Management",
-        },
-        {
-          name: "Clients Page",
-          description: "Main client management interface",
-          page: "/clients",
-          status: "available",
-          category: "Client Management",
-        },
-        {
-          name: "Client Login",
-          description: "Client self-service login portal",
-          page: "/client-login",
-          status: "available",
-          category: "Client Management",
-        },
-        {
-          name: "My Account Page",
-          description: "Client account management interface",
-          page: "/my-account",
-          status: "available",
-          category: "Client Management",
-        },
-      ],
+      name: "updateUser",
+      category: "User Management",
+      description: "Update user profile and location assignments",
+      status: "available",
+      endpoint: "/api/users",
+      method: "PUT",
+      parameters: ["userId: string", "updates: UpdateUserData"],
+      returns: "{ success: boolean, user?: UserWithLocations, error?: string }",
+      example: "const result = await updateUser('user-id', { role: 'admin' })",
+      file: "lib/user.ts",
     },
     {
-      name: "Treatment Management",
-      icon: Package,
-      description: "Treatment catalog, pricing, and service management",
-      functions: [
-        {
-          name: "Get All Treatments",
-          description: "Retrieve all available treatments",
-          endpoint: "/api/treatments",
-          method: "GET",
-          status: "available",
-          category: "Treatment Management",
-          returns: "Array of treatment objects with pricing and duration",
-          example: "fetch('/api/treatments')",
-        },
-        {
-          name: "Create Treatment",
-          description: "Add a new treatment to the catalog",
-          endpoint: "/api/treatments",
-          method: "POST",
-          status: "available",
-          category: "Treatment Management",
-          parameters: ["name", "description", "duration", "base_price", "category"],
-          returns: "Created treatment object",
-        },
-        {
-          name: "Update Treatment",
-          description: "Modify existing treatment details",
-          endpoint: "/api/treatments",
-          method: "PUT",
-          status: "available",
-          category: "Treatment Management",
-          parameters: ["id", "treatment data"],
-        },
-        {
-          name: "Treatment Categories",
-          description: "Manage treatment categories and organization",
-          endpoint: "/api/treatment-categories",
-          method: "GET",
-          status: "available",
-          category: "Treatment Management",
-          returns: "Array of treatment categories",
-        },
-        {
-          name: "Enhanced Treatments API",
-          description: "Advanced treatment management with location settings",
-          endpoint: "/api/treatments/enhanced",
-          method: "GET",
-          status: "available",
-          category: "Treatment Management",
-        },
-        {
-          name: "Treatment Equipment Requirements",
-          description: "Manage equipment needed for treatments",
-          component: "TreatmentEquipmentRequirements",
-          status: "available",
-          category: "Treatment Management",
-        },
-        {
-          name: "Treatment Addon Manager",
-          description: "Manage treatment add-ons and enhancements",
-          component: "TreatmentAddonManager",
-          status: "available",
-          category: "Treatment Management",
-        },
-        {
-          name: "Treatments Table",
-          description: "Tabular view of all treatments",
-          component: "TreatmentsTable",
-          status: "available",
-          category: "Treatment Management",
-        },
-        {
-          name: "Treatment System Tester",
-          description: "Test treatment management functions",
-          component: "TreatmentSystemTester",
-          status: "available",
-          category: "Treatment Management",
-        },
-        {
-          name: "Treatments Page",
-          description: "Main treatment management interface",
-          page: "/treatments",
-          status: "available",
-          category: "Treatment Management",
-        },
-      ],
+      name: "deactivateUser",
+      category: "User Management",
+      description: "Deactivate a user account (soft delete)",
+      status: "available",
+      endpoint: "/api/users/deactivate",
+      method: "POST",
+      parameters: ["userId: string", "deactivatedBy: string"],
+      returns: "{ success: boolean, error?: string }",
+      example: "const result = await deactivateUser('user-id', 'admin-id')",
+      file: "lib/user.ts",
     },
     {
-      name: "Booking & Appointments",
-      icon: Calendar,
-      description: "Appointment scheduling and booking management",
-      functions: [
-        {
-          name: "Get Appointments",
-          description: "Retrieve all appointments with client and treatment details",
-          endpoint: "/api/appointments",
-          method: "GET",
-          status: "available",
-          category: "Booking & Appointments",
-          returns: "Array of appointment objects",
-          example: "fetch('/api/appointments')",
-        },
-        {
-          name: "Create Appointment",
-          description: "Schedule a new appointment",
-          endpoint: "/api/appointments",
-          method: "POST",
-          status: "available",
-          category: "Booking & Appointments",
-          parameters: ["client_id", "treatment_id", "location_id", "appointment_date", "appointment_time"],
-          returns: "Created appointment object",
-        },
-        {
-          name: "Integrated Appointments",
-          description: "Advanced appointment creation with room booking",
-          endpoint: "/api/appointments/integrated",
-          method: "POST",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-        {
-          name: "Room Bookings",
-          description: "Manage room reservations and availability",
-          endpoint: "/api/room-bookings",
-          method: "GET",
-          status: "available",
-          category: "Booking & Appointments",
-          returns: "Array of room booking objects",
-        },
-        {
-          name: "Create Room Booking",
-          description: "Reserve a room for appointments or maintenance",
-          endpoint: "/api/room-bookings",
-          method: "POST",
-          status: "available",
-          category: "Booking & Appointments",
-          parameters: ["room_id", "client_id", "title", "start_time", "end_time", "booking_type"],
-        },
-        {
-          name: "Check Room Availability",
-          description: "Verify room availability for booking",
-          endpoint: "/api/room-bookings/availability",
-          method: "GET",
-          status: "available",
-          category: "Booking & Appointments",
-          parameters: ["room_id", "start_time", "end_time"],
-        },
-        {
-          name: "Simple Booking Form",
-          description: "Basic appointment booking interface",
-          component: "SimpleBookingForm",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-        {
-          name: "Enhanced Booking Form",
-          description: "Advanced multi-step booking process",
-          component: "EnhancedBookingForm",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-        {
-          name: "Integrated Treatment Booking",
-          description: "Complete booking system with room and equipment",
-          component: "IntegratedTreatmentBooking",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-        {
-          name: "Appointment Booking with Packages",
-          description: "Book appointments using client packages",
-          component: "AppointmentBookingWithPackages",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-        {
-          name: "Appointments Page",
-          description: "Main appointments management interface",
-          page: "/appointments",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-        {
-          name: "Enhanced Booking Page",
-          description: "Advanced booking interface",
-          page: "/enhanced-booking",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-        {
-          name: "Integrated Booking Page",
-          description: "Complete integrated booking system",
-          page: "/integrated-booking",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-        {
-          name: "Admin Bookings Management",
-          description: "Administrative booking management",
-          page: "/admin/bookings",
-          status: "available",
-          category: "Booking & Appointments",
-        },
-      ],
+      name: "reactivateUser",
+      category: "User Management",
+      description: "Reactivate a previously deactivated user",
+      status: "available",
+      endpoint: "/api/users/reactivate",
+      method: "POST",
+      parameters: ["userId: string", "reactivatedBy: string"],
+      returns: "{ success: boolean, error?: string }",
+      example: "const result = await reactivateUser('user-id', 'admin-id')",
+      file: "lib/user.ts",
     },
     {
-      name: "Room Management",
-      icon: Building,
-      description: "Room configuration, types, and equipment management",
-      functions: [
-        {
-          name: "Get All Rooms",
-          description: "Retrieve all rooms with type and location information",
-          endpoint: "/api/rooms",
-          method: "GET",
-          status: "available",
-          category: "Room Management",
-          returns: "Array of room objects with details",
-          example: "fetch('/api/rooms')",
-        },
-        {
-          name: "Create Room",
-          description: "Add a new room to a location",
-          endpoint: "/api/rooms",
-          method: "POST",
-          status: "available",
-          category: "Room Management",
-          parameters: ["location_id", "room_type_id", "name", "capacity"],
-          returns: "Created room object",
-        },
-        {
-          name: "Update Room",
-          description: "Modify room details and configuration",
-          endpoint: "/api/rooms",
-          method: "PUT",
-          status: "available",
-          category: "Room Management",
-          parameters: ["id", "room data"],
-        },
-        {
-          name: "Room Types",
-          description: "Manage different types of rooms",
-          endpoint: "/api/room-types",
-          method: "GET",
-          status: "available",
-          category: "Room Management",
-          returns: "Array of room type objects",
-        },
-        {
-          name: "Room Equipment Management",
-          description: "Assign and manage equipment in rooms",
-          endpoint: "/api/rooms/[roomId]/equipment",
-          method: "GET",
-          status: "available",
-          category: "Room Management",
-        },
-        {
-          name: "Room Equipment Manager",
-          description: "Interface for managing room equipment",
-          component: "RoomEquipmentManager",
-          status: "available",
-          category: "Room Management",
-        },
-        {
-          name: "Room Booking Management",
-          description: "Manage room reservations and schedules",
-          component: "RoomBookingManagement",
-          status: "available",
-          category: "Room Management",
-        },
-        {
-          name: "Admin Rooms Page",
-          description: "Complete room administration interface",
-          page: "/admin/rooms",
-          status: "available",
-          category: "Room Management",
-        },
-        {
-          name: "Admin Room Bookings",
-          description: "Room booking administration",
-          page: "/admin/room-bookings",
-          status: "available",
-          category: "Room Management",
-        },
-      ],
+      name: "getUserEffectiveLocations",
+      category: "User Management",
+      description: "Get all locations a user has access to",
+      status: "available",
+      endpoint: "/api/users/locations",
+      method: "GET",
+      parameters: ["userId: string"],
+      returns: "{ success: boolean, locations?: EffectiveLocation[], error?: string }",
+      example: "const locations = await getUserEffectiveLocations('user-id')",
+      file: "lib/user.ts",
     },
     {
-      name: "Equipment Management",
-      icon: Wrench,
-      description: "Equipment catalog, maintenance, and assignment",
-      functions: [
-        {
-          name: "Get All Equipment",
-          description: "Retrieve all equipment items",
-          endpoint: "/api/equipment",
-          method: "GET",
-          status: "available",
-          category: "Equipment Management",
-          returns: "Array of equipment objects",
-          example: "fetch('/api/equipment')",
-        },
-        {
-          name: "Treatment Equipment Requirements",
-          description: "Manage equipment requirements for treatments",
-          endpoint: "/api/treatments/[treatmentId]/equipment",
-          method: "GET",
-          status: "available",
-          category: "Equipment Management",
-        },
-        {
-          name: "Add Equipment Requirement",
-          description: "Add equipment requirement to treatment",
-          endpoint: "/api/treatments/[treatmentId]/equipment",
-          method: "POST",
-          status: "available",
-          category: "Equipment Management",
-          parameters: ["equipment_id", "is_required", "is_primary"],
-        },
-      ],
+      name: "assignUserToLocation",
+      category: "User Management",
+      description: "Assign a user to a specific location",
+      status: "available",
+      endpoint: "/api/users/locations/assign",
+      method: "POST",
+      parameters: ["userId: string", "locationId: string", "assignerId?: string"],
+      returns: "{ success: boolean, error?: string }",
+      example: "const result = await assignUserToLocation('user-id', 'location-id')",
+      file: "lib/user.ts",
     },
     {
-      name: "Package Management",
-      icon: Package,
-      description: "Treatment packages, pricing, and client package tracking",
-      functions: [
-        {
-          name: "Package Management",
-          description: "Comprehensive package management system",
-          component: "PackageManagement",
-          status: "available",
-          category: "Package Management",
-        },
-        {
-          name: "Comprehensive Package Management",
-          description: "Advanced package creation and management",
-          component: "ComprehensivePackageManagement",
-          status: "available",
-          category: "Package Management",
-        },
-        {
-          name: "Enhanced Package Creation",
-          description: "Advanced package creation interface",
-          component: "EnhancedPackageCreation",
-          status: "available",
-          category: "Package Management",
-        },
-        {
-          name: "Package Purchase Flow",
-          description: "Client package purchase process",
-          component: "PackagePurchaseFlow",
-          status: "available",
-          category: "Package Management",
-        },
-        {
-          name: "Package Session Selector",
-          description: "Select package sessions for appointments",
-          component: "PackageSessionSelector",
-          status: "available",
-          category: "Package Management",
-        },
-        {
-          name: "Package Analytics Dashboard",
-          description: "Analytics for package performance",
-          component: "PackageAnalyticsDashboard",
-          status: "available",
-          category: "Package Management",
-        },
-        {
-          name: "Package Renewal System",
-          description: "Automated package renewal management",
-          component: "PackageRenewalSystem",
-          status: "available",
-          category: "Package Management",
-        },
-        {
-          name: "Packages Page",
-          description: "Main package management interface",
-          page: "/packages",
-          status: "available",
-          category: "Package Management",
-        },
-      ],
+      name: "removeUserFromLocation",
+      category: "User Management",
+      description: "Remove a user from a specific location",
+      status: "available",
+      endpoint: "/api/users/locations/remove",
+      method: "POST",
+      parameters: ["userId: string", "locationId: string"],
+      returns: "{ success: boolean, error?: string }",
+      example: "const result = await removeUserFromLocation('user-id', 'location-id')",
+      file: "lib/user.ts",
+    },
+
+    // Location Management Functions
+    {
+      name: "getAllLocations",
+      category: "Location Management",
+      description: "Fetch all active locations",
+      status: "available",
+      endpoint: "/api/locations",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, locations?: Location[], error?: string }",
+      example: "const locations = await getAllLocations()",
+      file: "lib/locations.ts",
     },
     {
-      name: "Product Management",
-      icon: Package,
-      description: "Retail products, inventory, and sales tracking",
-      functions: [
-        {
-          name: "Get All Products",
-          description: "Retrieve all retail products",
-          endpoint: "/api/products",
-          method: "GET",
-          status: "available",
-          category: "Product Management",
-          returns: "Array of product objects",
-          example: "fetch('/api/products')",
-        },
-        {
-          name: "Create Product",
-          description: "Add a new retail product",
-          endpoint: "/api/products",
-          method: "POST",
-          status: "available",
-          category: "Product Management",
-          parameters: ["name", "sku", "base_retail_price", "category_id"],
-          returns: "Created product object",
-        },
-        {
-          name: "Product Categories",
-          description: "Manage product categories",
-          endpoint: "/api/products/categories",
-          method: "GET",
-          status: "available",
-          category: "Product Management",
-          returns: "Array of product category objects",
-        },
-        {
-          name: "Product Inventory",
-          description: "Manage product inventory levels",
-          endpoint: "/api/products/inventory",
-          method: "GET",
-          status: "available",
-          category: "Product Management",
-        },
-        {
-          name: "Stock Adjustments",
-          description: "Adjust product inventory levels",
-          endpoint: "/api/products/stock-adjustments",
-          method: "POST",
-          status: "available",
-          category: "Product Management",
-        },
-        {
-          name: "Product Creation Form",
-          description: "Interface for creating new products",
-          component: "ProductCreationForm",
-          status: "available",
-          category: "Product Management",
-        },
-        {
-          name: "Product List Management",
-          description: "Manage product catalog",
-          component: "ProductListManagement",
-          status: "available",
-          category: "Product Management",
-        },
-        {
-          name: "Product Categories Management",
-          description: "Manage product categories",
-          component: "ProductCategoriesManagement",
-          status: "available",
-          category: "Product Management",
-        },
-        {
-          name: "Inventory Dashboard",
-          description: "Monitor inventory levels and alerts",
-          component: "InventoryDashboard",
-          status: "available",
-          category: "Product Management",
-        },
-        {
-          name: "Low Stock Alerts",
-          description: "Alert system for low inventory",
-          component: "LowStockAlerts",
-          status: "available",
-          category: "Product Management",
-        },
-        {
-          name: "Product Transaction History",
-          description: "Track product sales and movements",
-          component: "ProductTransactionHistory",
-          status: "available",
-          category: "Product Management",
-        },
-      ],
+      name: "createLocation",
+      category: "Location Management",
+      description: "Create a new spa location",
+      status: "available",
+      endpoint: "/api/locations",
+      method: "POST",
+      parameters: ["locationData: CreateLocationData"],
+      returns: "{ success: boolean, location?: Location, error?: string }",
+      example: "const result = await createLocation({ name: 'Downtown Spa', city: 'NYC' })",
+      file: "lib/locations.ts",
     },
     {
-      name: "Analytics & Reports",
-      icon: BarChart3,
-      description: "Business intelligence, reporting, and performance metrics",
-      functions: [
-        {
-          name: "Booking Analytics",
-          description: "Analytics for room bookings and utilization",
-          endpoint: "/api/room-bookings/analytics",
-          method: "GET",
-          status: "available",
-          category: "Analytics & Reports",
-          returns: "Booking analytics data",
-        },
-        {
-          name: "Booking Analytics Dashboard",
-          description: "Visual dashboard for booking analytics",
-          component: "BookingAnalyticsDashboard",
-          status: "available",
-          category: "Analytics & Reports",
-        },
-        {
-          name: "Package Analytics Dashboard",
-          description: "Analytics for package performance",
-          component: "PackageAnalyticsDashboard",
-          status: "available",
-          category: "Analytics & Reports",
-        },
-        {
-          name: "Reports Page",
-          description: "Main reporting interface",
-          page: "/reports",
-          status: "available",
-          category: "Analytics & Reports",
-        },
-        {
-          name: "Admin Analytics",
-          description: "Administrative analytics dashboard",
-          page: "/admin/analytics",
-          status: "available",
-          category: "Analytics & Reports",
-        },
-      ],
+      name: "updateLocation",
+      category: "Location Management",
+      description: "Update location information",
+      status: "available",
+      endpoint: "/api/locations",
+      method: "PUT",
+      parameters: ["locationId: string", "updates: UpdateLocationData"],
+      returns: "{ success: boolean, location?: Location, error?: string }",
+      example: "const result = await updateLocation('loc-id', { phone: '555-0123' })",
+      file: "lib/locations.ts",
     },
     {
-      name: "System Administration",
-      icon: Settings,
-      description: "System configuration, health monitoring, and maintenance",
-      functions: [
-        {
-          name: "System Health Check",
-          description: "Monitor overall system health",
-          endpoint: "/api/system/health",
-          method: "GET",
-          status: "available",
-          category: "System Administration",
-          returns: "System health status and metrics",
-        },
-        {
-          name: "Environment Configuration",
-          description: "Check system environment settings",
-          endpoint: "/api/system/environment",
-          method: "GET",
-          status: "available",
-          category: "System Administration",
-          returns: "Environment configuration status",
-        },
-        {
-          name: "Security Check",
-          description: "Validate security configuration",
-          endpoint: "/api/system/security",
-          method: "GET",
-          status: "available",
-          category: "System Administration",
-          returns: "Security status and recommendations",
-        },
-        {
-          name: "System Validation",
-          description: "Comprehensive system validation",
-          endpoint: "/api/system/validation",
-          method: "GET",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "Feature Flags",
-          description: "Manage system feature toggles",
-          endpoint: "/api/system/feature-flags",
-          method: "GET",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "Performance Metrics",
-          description: "System performance monitoring",
-          endpoint: "/api/system/performance",
-          method: "GET",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "Test Runner",
-          description: "Automated system testing",
-          endpoint: "/api/system/test-runner",
-          method: "POST",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "Environment Checker",
-          description: "Validate system environment",
-          component: "EnvironmentChecker",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "System Navigation",
-          description: "Navigate system administration tools",
-          component: "SystemNavigation",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "Settings Page",
-          description: "System settings and configuration",
-          page: "/settings",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "System Health Page",
-          description: "System health monitoring dashboard",
-          page: "/system-health",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "System Status Page",
-          description: "Overall system status overview",
-          page: "/system-status",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "System Overview",
-          description: "Comprehensive system overview",
-          page: "/system-overview",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "System Audit",
-          description: "System audit and compliance checking",
-          page: "/system-audit",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "Environment Setup",
-          description: "System environment configuration",
-          page: "/environment-setup",
-          status: "available",
-          category: "System Administration",
-        },
-        {
-          name: "Implementation Roadmap",
-          description: "System implementation guidance",
-          page: "/implementation-roadmap",
-          status: "available",
-          category: "System Administration",
-        },
-      ],
+      name: "getLocationStaff",
+      category: "Location Management",
+      description: "Get all staff members assigned to a location",
+      status: "available",
+      endpoint: "/api/locations/staff",
+      method: "GET",
+      parameters: ["locationId: string", "includeFormer?: boolean"],
+      returns: "UserProfile[]",
+      example: "const staff = await getLocationStaff('location-id')",
+      file: "lib/locations.ts",
+    },
+
+    // Client Management Functions
+    {
+      name: "getAllClients",
+      category: "Client Management",
+      description: "Fetch all client profiles",
+      status: "available",
+      endpoint: "/api/clients",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, clients?: ClientProfile[], error?: string }",
+      example: "const clients = await getAllClients()",
+      file: "lib/client-auth.ts",
+    },
+    {
+      name: "createClient",
+      category: "Client Management",
+      description: "Create a new client profile",
+      status: "available",
+      endpoint: "/api/clients",
+      method: "POST",
+      parameters: ["clientData: CreateClientData"],
+      returns: "{ success: boolean, client?: ClientProfile, error?: string }",
+      example: "const result = await createClient({ first_name: 'John', email: 'john@example.com' })",
+      file: "lib/client-auth.ts",
+    },
+    {
+      name: "updateClient",
+      category: "Client Management",
+      description: "Update client profile information",
+      status: "available",
+      endpoint: "/api/clients",
+      method: "PUT",
+      parameters: ["clientId: string", "updates: UpdateClientData"],
+      returns: "{ success: boolean, client?: ClientProfile, error?: string }",
+      example: "const result = await updateClient('client-id', { phone: '555-0124' })",
+      file: "lib/client-auth.ts",
+    },
+    {
+      name: "searchClients",
+      category: "Client Management",
+      description: "Search clients by name, email, or phone",
+      status: "available",
+      endpoint: "/api/clients/search",
+      method: "GET",
+      parameters: ["query: string"],
+      returns: "ClientProfile[]",
+      example: "const clients = await searchClients('john')",
+      file: "lib/client-auth.ts",
+    },
+
+    // Treatment Management Functions
+    {
+      name: "getAllTreatments",
+      category: "Treatment Management",
+      description: "Fetch all available treatments",
+      status: "available",
+      endpoint: "/api/treatments",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, treatments?: Treatment[], error?: string }",
+      example: "const treatments = await getAllTreatments()",
+      file: "lib/treatments.ts",
+    },
+    {
+      name: "createTreatment",
+      category: "Treatment Management",
+      description: "Create a new treatment",
+      status: "available",
+      endpoint: "/api/treatments",
+      method: "POST",
+      parameters: ["treatmentData: CreateTreatmentData"],
+      returns: "{ success: boolean, treatment?: Treatment, error?: string }",
+      example: "const result = await createTreatment({ name: 'Facial', duration: 60 })",
+      file: "lib/treatments.ts",
+    },
+    {
+      name: "getTreatmentCategories",
+      category: "Treatment Management",
+      description: "Fetch all treatment categories",
+      status: "available",
+      endpoint: "/api/treatment-categories",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, categories?: TreatmentCategory[], error?: string }",
+      example: "const categories = await getTreatmentCategories()",
+      file: "lib/categories.ts",
+    },
+    {
+      name: "getTreatmentsByLocation",
+      category: "Treatment Management",
+      description: "Get treatments available at a specific location",
+      status: "available",
+      endpoint: "/api/treatments/location",
+      method: "GET",
+      parameters: ["locationId: string"],
+      returns: "Treatment[]",
+      example: "const treatments = await getTreatmentsByLocation('location-id')",
+      file: "lib/treatments.ts",
+    },
+
+    // Booking System Functions
+    {
+      name: "getAllAppointments",
+      category: "Booking System",
+      description: "Fetch all appointments",
+      status: "available",
+      endpoint: "/api/appointments",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, appointments?: Appointment[], error?: string }",
+      example: "const appointments = await getAllAppointments()",
+      file: "lib/appointments.ts",
+    },
+    {
+      name: "createAppointment",
+      category: "Booking System",
+      description: "Create a new appointment",
+      status: "available",
+      endpoint: "/api/appointments",
+      method: "POST",
+      parameters: ["appointmentData: CreateAppointmentData"],
+      returns: "{ success: boolean, appointment?: Appointment, error?: string }",
+      example: "const result = await createAppointment({ client_id: 'client-id', treatment_id: 'treatment-id' })",
+      file: "lib/appointments.ts",
+    },
+    {
+      name: "getRoomBookings",
+      category: "Booking System",
+      description: "Fetch all room bookings",
+      status: "available",
+      endpoint: "/api/room-bookings",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, bookings?: RoomBooking[], error?: string }",
+      example: "const bookings = await getRoomBookings()",
+      file: "lib/room-bookings.ts",
+    },
+    {
+      name: "createRoomBooking",
+      category: "Booking System",
+      description: "Create a new room booking",
+      status: "available",
+      endpoint: "/api/room-bookings",
+      method: "POST",
+      parameters: ["bookingData: CreateRoomBookingData"],
+      returns: "{ success: boolean, booking?: RoomBooking, error?: string }",
+      example: "const result = await createRoomBooking({ room_id: 'room-id', start_time: '2024-01-01T10:00:00Z' })",
+      file: "lib/room-bookings.ts",
+    },
+    {
+      name: "checkRoomAvailability",
+      category: "Booking System",
+      description: "Check room availability for a time slot",
+      status: "available",
+      endpoint: "/api/room-bookings/availability",
+      method: "GET",
+      parameters: ["startTime: string", "endTime: string", "roomId?: string"],
+      returns: "{ available: boolean, conflicts?: RoomBooking[] }",
+      example: "const availability = await checkRoomAvailability('2024-01-01T10:00:00Z', '2024-01-01T11:00:00Z')",
+      file: "lib/room-bookings.ts",
+    },
+
+    // Room Management Functions
+    {
+      name: "getAllRooms",
+      category: "Room Management",
+      description: "Fetch all rooms",
+      status: "available",
+      endpoint: "/api/rooms",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, rooms?: Room[], error?: string }",
+      example: "const rooms = await getAllRooms()",
+      file: "lib/rooms.ts",
+    },
+    {
+      name: "createRoom",
+      category: "Room Management",
+      description: "Create a new room",
+      status: "available",
+      endpoint: "/api/rooms",
+      method: "POST",
+      parameters: ["roomData: CreateRoomData"],
+      returns: "{ success: boolean, room?: Room, error?: string }",
+      example: "const result = await createRoom({ name: 'Treatment Room 1', location_id: 'loc-id' })",
+      file: "lib/rooms.ts",
+    },
+    {
+      name: "getRoomTypes",
+      category: "Room Management",
+      description: "Fetch all room types",
+      status: "available",
+      endpoint: "/api/room-types",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, roomTypes?: RoomType[], error?: string }",
+      example: "const roomTypes = await getRoomTypes()",
+      file: "lib/rooms.ts",
+    },
+    {
+      name: "getRoomsByLocation",
+      category: "Room Management",
+      description: "Get all rooms at a specific location",
+      status: "available",
+      endpoint: "/api/rooms/location",
+      method: "GET",
+      parameters: ["locationId: string"],
+      returns: "Room[]",
+      example: "const rooms = await getRoomsByLocation('location-id')",
+      file: "lib/rooms.ts",
+    },
+
+    // Equipment Management Functions
+    {
+      name: "getAllEquipment",
+      category: "Equipment Management",
+      description: "Fetch all equipment items",
+      status: "available",
+      endpoint: "/api/equipment",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, equipment?: Equipment[], error?: string }",
+      example: "const equipment = await getAllEquipment()",
+      file: "lib/equipment.ts",
+    },
+    {
+      name: "createEquipment",
+      category: "Equipment Management",
+      description: "Create a new equipment item",
+      status: "available",
+      endpoint: "/api/equipment",
+      method: "POST",
+      parameters: ["equipmentData: CreateEquipmentData"],
+      returns: "{ success: boolean, equipment?: Equipment, error?: string }",
+      example: "const result = await createEquipment({ name: 'Laser Machine', type: 'treatment' })",
+      file: "lib/equipment.ts",
+    },
+    {
+      name: "getRoomEquipment",
+      category: "Equipment Management",
+      description: "Get all equipment in a specific room",
+      status: "available",
+      endpoint: "/api/rooms/equipment",
+      method: "GET",
+      parameters: ["roomId: string"],
+      returns: "Equipment[]",
+      example: "const equipment = await getRoomEquipment('room-id')",
+      file: "lib/equipment.ts",
+    },
+    {
+      name: "assignEquipmentToRoom",
+      category: "Equipment Management",
+      description: "Assign equipment to a room",
+      status: "available",
+      endpoint: "/api/rooms/equipment/assign",
+      method: "POST",
+      parameters: ["roomId: string", "equipmentId: string"],
+      returns: "{ success: boolean, error?: string }",
+      example: "const result = await assignEquipmentToRoom('room-id', 'equipment-id')",
+      file: "lib/equipment.ts",
+    },
+
+    // Analytics & Reports Functions
+    {
+      name: "getBookingAnalytics",
+      category: "Analytics & Reports",
+      description: "Get booking analytics and statistics",
+      status: "available",
+      endpoint: "/api/room-bookings/analytics",
+      method: "GET",
+      parameters: ["startDate?: string", "endDate?: string"],
+      returns: "{ success: boolean, analytics?: BookingAnalytics, error?: string }",
+      example: "const analytics = await getBookingAnalytics('2024-01-01', '2024-01-31')",
+      file: "lib/analytics.ts",
+    },
+    {
+      name: "getUserStats",
+      category: "Analytics & Reports",
+      description: "Get user statistics",
+      status: "available",
+      endpoint: "/api/users/stats",
+      method: "GET",
+      parameters: [],
+      returns: "{ total: number, active: number, inactive: number, byRole: Record<string, number> }",
+      example: "const stats = await getUserStats()",
+      file: "lib/user.ts",
+    },
+    {
+      name: "getLocationStats",
+      category: "Analytics & Reports",
+      description: "Get location-specific statistics",
+      status: "available",
+      endpoint: "/api/locations/stats",
+      method: "GET",
+      parameters: ["locationId: string"],
+      returns: "LocationStats",
+      example: "const stats = await getLocationStats('location-id')",
+      file: "lib/analytics.ts",
+    },
+    {
+      name: "getTreatmentStats",
+      category: "Analytics & Reports",
+      description: "Get treatment popularity and revenue statistics",
+      status: "available",
+      endpoint: "/api/treatments/stats",
+      method: "GET",
+      parameters: ["startDate?: string", "endDate?: string"],
+      returns: "TreatmentStats",
+      example: "const stats = await getTreatmentStats('2024-01-01', '2024-01-31')",
+      file: "lib/analytics.ts",
+    },
+
+    // System Health Functions
+    {
+      name: "getSystemHealth",
+      category: "System Health",
+      description: "Check overall system health",
+      status: "available",
+      endpoint: "/api/system/health",
+      method: "GET",
+      parameters: [],
+      returns: "{ status: string, checks: HealthCheck[], timestamp: string }",
+      example: "const health = await getSystemHealth()",
+      file: "lib/system.ts",
+    },
+    {
+      name: "checkDatabaseConnection",
+      category: "System Health",
+      description: "Test database connectivity",
+      status: "available",
+      endpoint: "/api/system/database",
+      method: "GET",
+      parameters: [],
+      returns: "{ connected: boolean, latency?: number, error?: string }",
+      example: "const dbStatus = await checkDatabaseConnection()",
+      file: "lib/system.ts",
+    },
+    {
+      name: "getEnvironmentInfo",
+      category: "System Health",
+      description: "Get environment configuration status",
+      status: "available",
+      endpoint: "/api/system/environment",
+      method: "GET",
+      parameters: [],
+      returns: "{ environment: string, variables: EnvCheck[], timestamp: string }",
+      example: "const envInfo = await getEnvironmentInfo()",
+      file: "lib/system.ts",
+    },
+    {
+      name: "getSecurityStatus",
+      category: "System Health",
+      description: "Check security configuration",
+      status: "available",
+      endpoint: "/api/system/security",
+      method: "GET",
+      parameters: [],
+      returns: "{ secure: boolean, checks: SecurityCheck[], recommendations?: string[] }",
+      example: "const security = await getSecurityStatus()",
+      file: "lib/system.ts",
+    },
+
+    // Package Management Functions
+    {
+      name: "getAllPackages",
+      category: "Package Management",
+      description: "Fetch all treatment packages",
+      status: "available",
+      endpoint: "/api/packages",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, packages?: Package[], error?: string }",
+      example: "const packages = await getAllPackages()",
+      file: "lib/packages.ts",
+    },
+    {
+      name: "createPackage",
+      category: "Package Management",
+      description: "Create a new treatment package",
+      status: "available",
+      endpoint: "/api/packages",
+      method: "POST",
+      parameters: ["packageData: CreatePackageData"],
+      returns: "{ success: boolean, package?: Package, error?: string }",
+      example: "const result = await createPackage({ name: 'Spa Day Package', treatments: ['facial', 'massage'] })",
+      file: "lib/packages.ts",
+    },
+    {
+      name: "getClientPackages",
+      category: "Package Management",
+      description: "Get packages purchased by a client",
+      status: "available",
+      endpoint: "/api/clients/packages",
+      method: "GET",
+      parameters: ["clientId: string"],
+      returns: "ClientPackage[]",
+      example: "const packages = await getClientPackages('client-id')",
+      file: "lib/packages.ts",
+    },
+
+    // Product Management Functions
+    {
+      name: "getAllProducts",
+      category: "Product Management",
+      description: "Fetch all products",
+      status: "available",
+      endpoint: "/api/products",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, products?: Product[], error?: string }",
+      example: "const products = await getAllProducts()",
+      file: "lib/products.ts",
+    },
+    {
+      name: "createProduct",
+      category: "Product Management",
+      description: "Create a new product",
+      status: "available",
+      endpoint: "/api/products",
+      method: "POST",
+      parameters: ["productData: CreateProductData"],
+      returns: "{ success: boolean, product?: Product, error?: string }",
+      example: "const result = await createProduct({ name: 'Face Cream', price: 45.99 })",
+      file: "lib/products.ts",
+    },
+    {
+      name: "getInventoryStatus",
+      category: "Product Management",
+      description: "Get current inventory levels",
+      status: "available",
+      endpoint: "/api/products/inventory",
+      method: "GET",
+      parameters: [],
+      returns: "{ success: boolean, inventory?: InventoryItem[], error?: string }",
+      example: "const inventory = await getInventoryStatus()",
+      file: "lib/products.ts",
+    },
+    {
+      name: "updateInventory",
+      category: "Product Management",
+      description: "Update product inventory levels",
+      status: "available",
+      endpoint: "/api/products/inventory",
+      method: "PUT",
+      parameters: ["productId: string", "adjustment: InventoryAdjustment"],
+      returns: "{ success: boolean, error?: string }",
+      example: "const result = await updateInventory('product-id', { quantity: 10, type: 'restock' })",
+      file: "lib/products.ts",
     },
   ]
 
-  const allFunctions = functionCategories.flatMap((category) => category.functions)
+  const categories = [
+    { id: "all", name: "All Functions", icon: Code },
+    { id: "User Management", name: "User Management", icon: Users },
+    { id: "Location Management", name: "Location Management", icon: MapPin },
+    { id: "Client Management", name: "Client Management", icon: UserCheck },
+    { id: "Treatment Management", name: "Treatment Management", icon: Package },
+    { id: "Booking System", name: "Booking System", icon: Calendar },
+    { id: "Room Management", name: "Room Management", icon: Building },
+    { id: "Equipment Management", name: "Equipment Management", icon: Wrench },
+    { id: "Analytics & Reports", name: "Analytics & Reports", icon: BarChart3 },
+    { id: "System Health", name: "System Health", icon: Activity },
+    { id: "Package Management", name: "Package Management", icon: Package },
+    { id: "Product Management", name: "Product Management", icon: Database },
+  ]
 
-  const filteredFunctions = allFunctions.filter((func) => {
-    const matchesSearch =
-      searchTerm === "" ||
-      func.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      func.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      func.category.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredFunctions = useMemo(() => {
+    return systemFunctions.filter((func) => {
+      const matchesSearch =
+        func.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        func.description.toLowerCase().includes(searchTerm.toLowerCase())
+      const matchesCategory = selectedCategory === "all" || func.category === selectedCategory
+      const matchesStatus = selectedStatus === "all" || func.status === selectedStatus
 
-    const matchesCategory = selectedCategory === "all" || func.category === selectedCategory
-
-    return matchesSearch && matchesCategory
-  })
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "available":
-        return <Badge className="bg-green-100 text-green-800">Available</Badge>
-      case "partial":
-        return <Badge className="bg-yellow-100 text-yellow-800">Partial</Badge>
-      case "missing":
-        return <Badge className="bg-red-100 text-red-800">Missing</Badge>
-      default:
-        return <Badge variant="secondary">Unknown</Badge>
-    }
-  }
+      return matchesSearch && matchesCategory && matchesStatus
+    })
+  }, [searchTerm, selectedCategory, selectedStatus, systemFunctions])
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -950,297 +690,232 @@ export default function FunctionExplorerPage() {
       case "missing":
         return <XCircle className="h-4 w-4 text-red-600" />
       default:
-        return <Activity className="h-4 w-4 text-gray-400" />
+        return null
     }
   }
 
-  const handleFunctionClick = (func: SystemFunction) => {
-    setSelectedFunction(func)
-    setShowFunctionDialog(true)
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case "available":
+        return <Badge className="bg-green-100 text-green-800">Available</Badge>
+      case "partial":
+        return <Badge className="bg-yellow-100 text-yellow-800">Partial</Badge>
+      case "missing":
+        return <Badge className="bg-red-100 text-red-800">Missing</Badge>
+      default:
+        return null
+    }
   }
 
   const testFunction = async (func: SystemFunction) => {
-    if (func.endpoint && func.method) {
-      try {
-        const response = await fetch(func.endpoint, {
-          method: func.method,
-          headers: func.method === "POST" ? { "Content-Type": "application/json" } : {},
-        })
-        const data = await response.json()
+    if (!func.endpoint) {
+      toast.error("No endpoint available for testing")
+      return
+    }
+
+    try {
+      toast.info(`Testing ${func.name}...`)
+      const response = await fetch(func.endpoint)
+      const data = await response.json()
+
+      if (response.ok) {
         toast.success(`${func.name} test successful`)
-        console.log("Function test result:", data)
-      } catch (error) {
-        toast.error(`${func.name} test failed`)
-        console.error("Function test error:", error)
+      } else {
+        toast.error(`${func.name} test failed: ${data.error || "Unknown error"}`)
       }
-    } else if (func.page) {
-      window.open(func.page, "_blank")
-    } else {
-      toast.info(`${func.name} is a component - check the UI`)
+    } catch (error) {
+      toast.error(`${func.name} test failed: ${error instanceof Error ? error.message : "Unknown error"}`)
     }
   }
 
-  const statusCounts = {
-    available: allFunctions.filter((f) => f.status === "available").length,
-    partial: allFunctions.filter((f) => f.status === "partial").length,
-    missing: allFunctions.filter((f) => f.status === "missing").length,
-  }
+  const functionStats = useMemo(() => {
+    const total = systemFunctions.length
+    const available = systemFunctions.filter((f) => f.status === "available").length
+    const partial = systemFunctions.filter((f) => f.status === "partial").length
+    const missing = systemFunctions.filter((f) => f.status === "missing").length
+
+    return { total, available, partial, missing }
+  }, [systemFunctions])
 
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold">System Function Explorer</h1>
-          <p className="text-muted-foreground">Explore all available system functions and APIs</p>
+          <h1 className="text-3xl font-bold">Function Explorer</h1>
+          <p className="text-muted-foreground">Browse and test all system functions</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge className="bg-green-100 text-green-800">{statusCounts.available} Available</Badge>
-          <Badge className="bg-yellow-100 text-yellow-800">{statusCounts.partial} Partial</Badge>
-          <Badge className="bg-red-100 text-red-800">{statusCounts.missing} Missing</Badge>
+        <div className="flex items-center gap-4">
+          <div className="text-sm">
+            <Badge variant="outline" className="mr-2 bg-green-50 text-green-700">
+              {functionStats.available} Available
+            </Badge>
+            <Badge variant="outline" className="mr-2 bg-yellow-50 text-yellow-700">
+              {functionStats.partial} Partial
+            </Badge>
+            <Badge variant="outline" className="mr-2 bg-red-50 text-red-700">
+              {functionStats.missing} Missing
+            </Badge>
+            <Badge variant="secondary">{functionStats.total} Total</Badge>
+          </div>
         </div>
       </div>
 
-      {/* Search and Filter */}
-      <div className="flex gap-4">
-        <div className="flex-1 relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <Input
-            placeholder="Search functions..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-          />
-        </div>
-        <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-          <SelectTrigger className="w-64">
-            <SelectValue placeholder="All Categories" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Categories</SelectItem>
-            {functionCategories.map((category) => (
-              <SelectItem key={category.name} value={category.name}>
-                {category.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {/* Function Categories Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {functionCategories.map((category) => {
-          const Icon = category.icon
-          const categoryFunctions = category.functions
-          const availableCount = categoryFunctions.filter((f) => f.status === "available").length
-          const totalCount = categoryFunctions.length
-
-          return (
-            <Card
-              key={category.name}
-              className="cursor-pointer hover:shadow-md transition-shadow"
-              onClick={() => setSelectedCategory(category.name)}
-            >
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Icon className="h-5 w-5" />
-                    <CardTitle className="text-base">{category.name}</CardTitle>
-                  </div>
-                  <Badge variant="outline">
-                    {availableCount}/{totalCount}
-                  </Badge>
-                </div>
-                <CardDescription className="text-sm">{category.description}</CardDescription>
-              </CardHeader>
-              <CardContent className="pt-0">
-                <div className="flex justify-between text-sm">
-                  <span className="text-green-600">{availableCount} Available</span>
-                  <span className="text-gray-500">{totalCount} Total</span>
-                </div>
-              </CardContent>
-            </Card>
-          )
-        })}
-      </div>
-
-      {/* Functions List */}
+      {/* Filters */}
       <Card>
-        <CardHeader>
-          <CardTitle>
-            Functions ({filteredFunctions.length}){selectedCategory !== "all" && ` - ${selectedCategory}`}
-          </CardTitle>
-          <CardDescription>Click on any function to view details and test it</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ScrollArea className="h-[600px]">
-            <div className="space-y-2">
-              {filteredFunctions.map((func, index) => (
-                <Card
-                  key={index}
-                  className="cursor-pointer hover:shadow-sm transition-shadow"
-                  onClick={() => handleFunctionClick(func)}
-                >
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-2">
-                          {getStatusIcon(func.status)}
-                          <h4 className="font-medium">{func.name}</h4>
-                          {getStatusBadge(func.status)}
-                          <Badge variant="outline" className="text-xs">
-                            {func.category}
-                          </Badge>
-                        </div>
-                        <p className="text-sm text-gray-600 mb-2">{func.description}</p>
-                        <div className="flex items-center gap-4 text-xs text-gray-500">
-                          {func.endpoint && (
-                            <span className="flex items-center gap-1">
-                              <Code className="h-3 w-3" />
-                              {func.method} {func.endpoint}
-                            </span>
-                          )}
-                          {func.component && (
-                            <span className="flex items-center gap-1">
-                              <Package className="h-3 w-3" />
-                              Component: {func.component}
-                            </span>
-                          )}
-                          {func.page && (
-                            <span className="flex items-center gap-1">
-                              <ExternalLink className="h-3 w-3" />
-                              Page: {func.page}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            testFunction(func)
-                          }}
-                          disabled={func.status === "missing"}
-                        >
-                          <Play className="h-3 w-3 mr-1" />
-                          Test
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleFunctionClick(func)
-                          }}
-                        >
-                          <Eye className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+        <CardContent className="p-4">
+          <div className="flex flex-col md:flex-row gap-4">
+            <div className="flex-1">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                <Input
+                  placeholder="Search functions..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-10"
+                />
+              </div>
             </div>
-          </ScrollArea>
+            <div className="flex gap-2">
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                className="px-3 py-2 border rounded-md text-sm"
+              >
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="px-3 py-2 border rounded-md text-sm"
+              >
+                <option value="all">All Status</option>
+                <option value="available">Available</option>
+                <option value="partial">Partial</option>
+                <option value="missing">Missing</option>
+              </select>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
-      {/* Function Details Dialog */}
-      <Dialog open={showFunctionDialog} onOpenChange={setShowFunctionDialog}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {selectedFunction && getStatusIcon(selectedFunction.status)}
-              {selectedFunction?.name}
-            </DialogTitle>
-            <DialogDescription>{selectedFunction?.description}</DialogDescription>
-          </DialogHeader>
-
-          {selectedFunction && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                {getStatusBadge(selectedFunction.status)}
-                <Badge variant="outline">{selectedFunction.category}</Badge>
+      {/* Functions Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {filteredFunctions.map((func, index) => (
+          <Card key={index} className="hover:shadow-md transition-shadow">
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between">
+                <div className="flex-1">
+                  <CardTitle className="text-base font-semibold">{func.name}</CardTitle>
+                  <CardDescription className="text-sm mt-1">{func.category}</CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  {getStatusIcon(func.status)}
+                  {getStatusBadge(func.status)}
+                </div>
               </div>
+            </CardHeader>
+            <CardContent className="pt-0">
+              <p className="text-sm text-gray-600 mb-4">{func.description}</p>
 
-              {selectedFunction.endpoint && (
-                <div>
-                  <h4 className="font-medium mb-2">API Endpoint</h4>
-                  <div className="bg-gray-50 p-3 rounded-md">
-                    <code className="text-sm">
-                      {selectedFunction.method} {selectedFunction.endpoint}
-                    </code>
-                  </div>
-                </div>
-              )}
-
-              {selectedFunction.parameters && (
-                <div>
-                  <h4 className="font-medium mb-2">Parameters</h4>
-                  <div className="space-y-1">
-                    {selectedFunction.parameters.map((param, index) => (
-                      <Badge key={index} variant="outline" className="mr-2">
-                        {param}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {selectedFunction.returns && (
-                <div>
-                  <h4 className="font-medium mb-2">Returns</h4>
-                  <p className="text-sm text-gray-600">{selectedFunction.returns}</p>
-                </div>
-              )}
-
-              {selectedFunction.example && (
-                <div>
-                  <h4 className="font-medium mb-2">Example</h4>
-                  <div className="bg-gray-50 p-3 rounded-md">
-                    <code className="text-sm">{selectedFunction.example}</code>
-                  </div>
-                </div>
-              )}
-
-              {selectedFunction.component && (
-                <div>
-                  <h4 className="font-medium mb-2">Component</h4>
-                  <p className="text-sm text-gray-600">
-                    React component: <code>{selectedFunction.component}</code>
-                  </p>
-                </div>
-              )}
-
-              {selectedFunction.page && (
-                <div>
-                  <h4 className="font-medium mb-2">Page</h4>
+              <div className="space-y-2 text-xs text-gray-500">
+                {func.endpoint && (
                   <div className="flex items-center gap-2">
-                    <code className="text-sm">{selectedFunction.page}</code>
-                    <Button variant="outline" size="sm" onClick={() => window.open(selectedFunction.page, "_blank")}>
-                      <ExternalLink className="h-3 w-3 mr-1" />
-                      Open
-                    </Button>
+                    <Badge variant="outline" className="text-xs">
+                      {func.method}
+                    </Badge>
+                    <code className="bg-gray-100 px-1 py-0.5 rounded text-xs">{func.endpoint}</code>
                   </div>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => testFunction(selectedFunction)}
-                  disabled={selectedFunction.status === "missing"}
-                >
-                  <Play className="h-4 w-4 mr-2" />
-                  Test Function
-                </Button>
-                <Button onClick={() => setShowFunctionDialog(false)}>Close</Button>
+                )}
+                {func.file && (
+                  <div className="flex items-center gap-1">
+                    <Code className="h-3 w-3" />
+                    <span>{func.file}</span>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+
+              <div className="flex items-center gap-2 mt-4">
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Button variant="outline" size="sm" className="flex-1 bg-transparent">
+                      <Eye className="h-3 w-3 mr-1" />
+                      Details
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-2xl">
+                    <DialogHeader>
+                      <DialogTitle className="flex items-center gap-2">
+                        {func.name}
+                        {getStatusBadge(func.status)}
+                      </DialogTitle>
+                      <DialogDescription>{func.description}</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4">
+                      {func.endpoint && (
+                        <div>
+                          <h4 className="font-medium mb-2">API Endpoint</h4>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline">{func.method}</Badge>
+                            <code className="bg-gray-100 px-2 py-1 rounded text-sm">{func.endpoint}</code>
+                          </div>
+                        </div>
+                      )}
+
+                      {func.parameters && func.parameters.length > 0 && (
+                        <div>
+                          <h4 className="font-medium mb-2">Parameters</h4>
+                          <ul className="space-y-1">
+                            {func.parameters.map((param, i) => (
+                              <li key={i} className="text-sm">
+                                <code className="bg-gray-100 px-1 py-0.5 rounded">{param}</code>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {func.returns && (
+                        <div>
+                          <h4 className="font-medium mb-2">Returns</h4>
+                          <code className="bg-gray-100 px-2 py-1 rounded text-sm block">{func.returns}</code>
+                        </div>
+                      )}
+
+                      {func.example && (
+                        <div>
+                          <h4 className="font-medium mb-2">Example Usage</h4>
+                          <code className="bg-gray-100 px-2 py-1 rounded text-sm block">{func.example}</code>
+                        </div>
+                      )}
+                    </div>
+                  </DialogContent>
+                </Dialog>
+
+                {func.status === "available" && func.endpoint && (
+                  <Button variant="default" size="sm" onClick={() => testFunction(func)} className="flex-1">
+                    <Play className="h-3 w-3 mr-1" />
+                    Test
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {filteredFunctions.length === 0 && (
+        <Card>
+          <CardContent className="text-center py-8">
+            <Search className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+            <p className="text-gray-500">No functions found matching your criteria.</p>
+            <p className="text-sm text-gray-400 mt-2">Try adjusting your search terms or filters.</p>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }
