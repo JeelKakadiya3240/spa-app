@@ -1,74 +1,93 @@
--- Insert sample treatment categories
+-- Insert sample treatment categories with proper UUIDs
 INSERT INTO treatment_categories (id, name, color, description, is_active) VALUES
-('cat-facial', 'Facial Treatments', '#3B82F6', 'Skincare and facial rejuvenation treatments', true),
-('cat-massage', 'Massage Therapy', '#10B981', 'Therapeutic and relaxation massage services', true),
-('cat-body', 'Body Treatments', '#8B5CF6', 'Full body wellness and beauty treatments', true),
-('cat-specialty', 'Specialty Services', '#F59E0B', 'Unique and specialized spa treatments', true)
-ON CONFLICT (id) DO UPDATE SET
-  name = EXCLUDED.name,
-  color = EXCLUDED.color,
-  description = EXCLUDED.description,
-  is_active = EXCLUDED.is_active;
+(gen_random_uuid(), 'Facial Treatments', '#3B82F6', 'Skincare and facial rejuvenation treatments', true),
+(gen_random_uuid(), 'Massage Therapy', '#10B981', 'Therapeutic and relaxation massage services', true),
+(gen_random_uuid(), 'Body Treatments', '#8B5CF6', 'Full body wellness and beauty treatments', true),
+(gen_random_uuid(), 'Specialty Services', '#F59E0B', 'Unique and specialized spa treatments', true)
+ON CONFLICT (id) DO NOTHING;
 
--- Insert sample treatments
-INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
-('treat-deep-tissue', 'Deep Tissue Massage', 'Therapeutic massage targeting deep muscle layers to relieve chronic tension and pain', 120.00, 60, 'cat-massage', false, null, true),
-('treat-swedish', 'Swedish Massage', 'Classic relaxation massage using long, flowing strokes to promote relaxation and circulation', 100.00, 60, 'cat-massage', false, null, true),
-('treat-hot-stone', 'Hot Stone Massage', 'Therapeutic massage using heated stones to warm and relax muscles', 140.00, 90, 'cat-massage', false, null, true),
-('treat-hydrafacial', 'HydraFacial', 'Advanced facial treatment that cleanses, exfoliates, and hydrates the skin', 150.00, 45, 'cat-facial', false, null, true),
-('treat-microderm', 'Microdermabrasion', 'Exfoliating treatment that removes dead skin cells to reveal smoother, brighter skin', 80.00, 30, 'cat-facial', false, null, true),
-('treat-chemical-peel', 'Chemical Peel', 'Professional skin resurfacing treatment to improve skin texture and appearance', 120.00, 45, 'cat-facial', true, 'This treatment may cause temporary redness and peeling. Please inform us of any skin sensitivities or allergies.', true),
-('treat-body-wrap', 'Detox Body Wrap', 'Full body treatment designed to detoxify, hydrate, and firm the skin', 130.00, 75, 'cat-body', false, null, true),
-('treat-salt-scrub', 'Sea Salt Body Scrub', 'Exfoliating treatment that removes dead skin cells and leaves skin smooth and moisturized', 90.00, 45, 'cat-body', false, null, true),
-('treat-couples-massage', 'Couples Massage', 'Side-by-side relaxation massage experience for two people', 200.00, 60, 'cat-specialty', false, null, true),
-('treat-prenatal', 'Prenatal Massage', 'Specialized massage designed for expecting mothers to relieve pregnancy-related discomfort', 110.00, 60, 'cat-specialty', true, 'This treatment is designed for pregnant clients. Please confirm your pregnancy stage and any complications with your healthcare provider.', true)
-ON CONFLICT (id) DO UPDATE SET
-  name = EXCLUDED.name,
-  description = EXCLUDED.description,
-  base_price = EXCLUDED.base_price,
-  duration = EXCLUDED.duration,
-  treatment_categories = EXCLUDED.treatment_categories,
-  consent_required = EXCLUDED.consent_required,
-  consent_text = EXCLUDED.consent_text,
-  is_active = EXCLUDED.is_active;
-
--- Insert sample treatment add-ons
-INSERT INTO treatment_addons (id, name, description, base_price, price, duration, treatment_id, is_active, consent_required, consent_text) VALUES
-('addon-aromatherapy', 'Aromatherapy Enhancement', 'Add essential oils to enhance relaxation and therapeutic benefits', 25.00, 25.00, 0, null, true, false, null),
-('addon-hot-towel', 'Hot Towel Treatment', 'Warm, soothing towels to enhance relaxation', 15.00, 15.00, 10, null, true, false, null),
-('addon-scalp-massage', 'Scalp Massage', 'Relaxing scalp and head massage to relieve tension', 30.00, 30.00, 15, 'treat-swedish', true, false, null),
-('addon-foot-scrub', 'Foot Scrub', 'Exfoliating foot treatment to soften and smooth feet', 20.00, 20.00, 15, null, true, false, null),
-('addon-eye-treatment', 'Eye Treatment', 'Specialized treatment for the delicate eye area', 35.00, 35.00, 15, 'treat-hydrafacial', true, false, null),
-('addon-led-therapy', 'LED Light Therapy', 'Advanced light therapy to promote skin healing and rejuvenation', 40.00, 40.00, 20, 'treat-hydrafacial', true, false, null),
-('addon-paraffin', 'Paraffin Hand Treatment', 'Moisturizing paraffin wax treatment for hands', 25.00, 25.00, 20, null, true, false, null),
-('addon-reflexology', 'Reflexology Add-on', 'Therapeutic foot massage focusing on pressure points', 35.00, 35.00, 20, null, true, false, null)
-ON CONFLICT (id) DO UPDATE SET
-  name = EXCLUDED.name,
-  description = EXCLUDED.description,
-  base_price = EXCLUDED.base_price,
-  price = EXCLUDED.price,
-  duration = EXCLUDED.duration,
-  treatment_id = EXCLUDED.treatment_id,
-  is_active = EXCLUDED.is_active,
-  consent_required = EXCLUDED.consent_required,
-  consent_text = EXCLUDED.consent_text;
-
--- Get location IDs for treatment location settings
+-- Get the category IDs we just created
 DO $$
 DECLARE
+    facial_cat_id UUID;
+    massage_cat_id UUID;
+    body_cat_id UUID;
+    specialty_cat_id UUID;
+    treatment_id UUID;
+    addon_id UUID;
     location_record RECORD;
-    treatment_record RECORD;
 BEGIN
+    -- Get category IDs
+    SELECT id INTO facial_cat_id FROM treatment_categories WHERE name = 'Facial Treatments' LIMIT 1;
+    SELECT id INTO massage_cat_id FROM treatment_categories WHERE name = 'Massage Therapy' LIMIT 1;
+    SELECT id INTO body_cat_id FROM treatment_categories WHERE name = 'Body Treatments' LIMIT 1;
+    SELECT id INTO specialty_cat_id FROM treatment_categories WHERE name = 'Specialty Services' LIMIT 1;
+
+    -- Insert sample treatments
+    -- Deep Tissue Massage
+    treatment_id := gen_random_uuid();
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (treatment_id, 'Deep Tissue Massage', 'Therapeutic massage targeting deep muscle layers to relieve chronic tension and pain', 120.00, 60, massage_cat_id, false, null, true);
+
+    -- Swedish Massage
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'Swedish Massage', 'Classic relaxation massage using long, flowing strokes to promote relaxation and circulation', 100.00, 60, massage_cat_id, false, null, true);
+
+    -- Hot Stone Massage
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'Hot Stone Massage', 'Therapeutic massage using heated stones to warm and relax muscles', 140.00, 90, massage_cat_id, false, null, true);
+
+    -- HydraFacial
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'HydraFacial', 'Advanced facial treatment that cleanses, exfoliates, and hydrates the skin', 150.00, 45, facial_cat_id, false, null, true);
+
+    -- Microdermabrasion
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'Microdermabrasion', 'Exfoliating treatment that removes dead skin cells to reveal smoother, brighter skin', 80.00, 30, facial_cat_id, false, null, true);
+
+    -- Chemical Peel
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'Chemical Peel', 'Professional skin resurfacing treatment to improve skin texture and appearance', 120.00, 45, facial_cat_id, true, 'This treatment may cause temporary redness and peeling. Please inform us of any skin sensitivities or allergies.', true);
+
+    -- Detox Body Wrap
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'Detox Body Wrap', 'Full body treatment designed to detoxify, hydrate, and firm the skin', 130.00, 75, body_cat_id, false, null, true);
+
+    -- Sea Salt Body Scrub
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'Sea Salt Body Scrub', 'Exfoliating treatment that removes dead skin cells and leaves skin smooth and moisturized', 90.00, 45, body_cat_id, false, null, true);
+
+    -- Couples Massage
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'Couples Massage', 'Side-by-side relaxation massage experience for two people', 200.00, 60, specialty_cat_id, false, null, true);
+
+    -- Prenatal Massage
+    INSERT INTO treatments (id, name, description, base_price, duration, treatment_categories, consent_required, consent_text, is_active) VALUES
+    (gen_random_uuid(), 'Prenatal Massage', 'Specialized massage designed for expecting mothers to relieve pregnancy-related discomfort', 110.00, 60, specialty_cat_id, true, 'This treatment is designed for pregnant clients. Please confirm your pregnancy stage and any complications with your healthcare provider.', true);
+
+    -- Insert sample treatment add-ons
+    INSERT INTO treatment_addons (id, name, description, base_price, price, duration, treatment_id, is_active, consent_required, consent_text) VALUES
+    (gen_random_uuid(), 'Aromatherapy Enhancement', 'Add essential oils to enhance relaxation and therapeutic benefits', 25.00, 25.00, 0, null, true, false, null),
+    (gen_random_uuid(), 'Hot Towel Treatment', 'Warm, soothing towels to enhance relaxation', 15.00, 15.00, 10, null, true, false, null),
+    (gen_random_uuid(), 'Scalp Massage', 'Relaxing scalp and head massage to relieve tension', 30.00, 30.00, 15, treatment_id, true, false, null),
+    (gen_random_uuid(), 'Foot Scrub', 'Exfoliating foot treatment to soften and smooth feet', 20.00, 20.00, 15, null, true, false, null),
+    (gen_random_uuid(), 'Eye Treatment', 'Specialized treatment for the delicate eye area', 35.00, 35.00, 15, null, true, false, null),
+    (gen_random_uuid(), 'LED Light Therapy', 'Advanced light therapy to promote skin healing and rejuvenation', 40.00, 40.00, 20, null, true, false, null),
+    (gen_random_uuid(), 'Paraffin Hand Treatment', 'Moisturizing paraffin wax treatment for hands', 25.00, 25.00, 20, null, true, false, null),
+    (gen_random_uuid(), 'Reflexology Add-on', 'Therapeutic foot massage focusing on pressure points', 35.00, 35.00, 20, null, true, false, null);
+
     -- Insert treatment location settings for all active locations
     FOR location_record IN SELECT id FROM locations WHERE is_active = true LOOP
-        FOR treatment_record IN SELECT id FROM treatments WHERE is_active = true LOOP
-            INSERT INTO treatment_location_settings (treatment_id, location_id, is_available, price, duration)
-            VALUES (treatment_record.id, location_record.id, true, null, null)
-            ON CONFLICT (treatment_id, location_id) DO UPDATE SET
-                is_available = true,
-                updated_at = CURRENT_TIMESTAMP;
-        END LOOP;
+        INSERT INTO treatment_location_settings (treatment_id, location_id, is_available, price, duration)
+        SELECT t.id, location_record.id, true, null, null
+        FROM treatments t
+        WHERE t.is_active = true
+        ON CONFLICT (treatment_id, location_id) DO UPDATE SET
+            is_available = true,
+            updated_at = CURRENT_TIMESTAMP;
     END LOOP;
+
+    RAISE NOTICE 'Sample treatments and categories created successfully!';
 END $$;
 
 -- Verify the data
