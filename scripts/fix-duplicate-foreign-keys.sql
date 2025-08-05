@@ -1,54 +1,45 @@
--- Fix duplicate foreign key constraints that are causing join issues
+-- Clean up any duplicate foreign key constraints on product_inventory table
+-- This script ensures clean, single foreign key relationships
 
--- First, let's check what constraints currently exist
-SELECT 
-    conname as constraint_name,
-    contype as constraint_type,
-    pg_get_constraintdef(oid) as constraint_definition
-FROM pg_constraint 
-WHERE conrelid = 'product_inventory'::regclass
-    AND contype = 'f'
-ORDER BY conname;
-
--- Drop any existing foreign key constraints to start clean
+-- First, check current constraints
 DO $$
-DECLARE
-    constraint_record RECORD;
 BEGIN
-    -- Drop all foreign key constraints on product_inventory table
-    FOR constraint_record IN 
-        SELECT conname 
-        FROM pg_constraint 
-        WHERE conrelid = 'product_inventory'::regclass 
-        AND contype = 'f'
-    LOOP
-        EXECUTE 'ALTER TABLE product_inventory DROP CONSTRAINT IF EXISTS ' || constraint_record.conname;
-        RAISE NOTICE 'Dropped constraint: %', constraint_record.conname;
-    END LOOP;
+    -- Drop existing foreign key constraints if they exist
+    BEGIN
+        ALTER TABLE product_inventory DROP CONSTRAINT IF EXISTS product_inventory_product_id_fkey;
+    EXCEPTION
+        WHEN undefined_object THEN NULL;
+    END;
+    
+    BEGIN
+        ALTER TABLE product_inventory DROP CONSTRAINT IF EXISTS product_inventory_location_id_fkey;
+    EXCEPTION
+        WHEN undefined_object THEN NULL;
+    END;
+    
+    BEGIN
+        ALTER TABLE product_inventory DROP CONSTRAINT IF EXISTS fk_product_inventory_product;
+    EXCEPTION
+        WHEN undefined_object THEN NULL;
+    END;
+    
+    BEGIN
+        ALTER TABLE product_inventory DROP CONSTRAINT IF EXISTS fk_product_inventory_location;
+    EXCEPTION
+        WHEN undefined_object THEN NULL;
+    END;
 END $$;
 
--- Now add clean, single foreign key constraints
+-- Add clean foreign key constraints
 ALTER TABLE product_inventory 
-ADD CONSTRAINT product_inventory_product_id_fkey 
-FOREIGN KEY (product_id) REFERENCES products(id) 
-ON DELETE CASCADE ON UPDATE CASCADE;
+ADD CONSTRAINT fk_product_inventory_product 
+FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE;
 
 ALTER TABLE product_inventory 
-ADD CONSTRAINT product_inventory_location_id_fkey 
-FOREIGN KEY (location_id) REFERENCES locations(id) 
-ON DELETE CASCADE ON UPDATE CASCADE;
+ADD CONSTRAINT fk_product_inventory_location 
+FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE CASCADE;
 
--- Verify the constraints are now clean
-SELECT 
-    conname as constraint_name,
-    contype as constraint_type,
-    pg_get_constraintdef(oid) as constraint_definition
-FROM pg_constraint 
-WHERE conrelid = 'product_inventory'::regclass
-    AND contype = 'f'
-ORDER BY conname;
-
--- Test the relationships work correctly
+-- Test the relationships work
 SELECT 
     pi.id,
     pi.product_id,
@@ -56,19 +47,9 @@ SELECT
     pi.current_stock,
     p.name as product_name,
     p.brand,
+    p.base_retail_price,
     l.name as location_name
 FROM product_inventory pi
 JOIN products p ON pi.product_id = p.id
 JOIN locations l ON pi.location_id = l.id
 LIMIT 5;
-
--- Test that Supabase joins work correctly
-SELECT 
-    pi.*,
-    p.name as product_name,
-    p.brand,
-    l.name as location_name
-FROM product_inventory pi
-LEFT JOIN products p ON pi.product_id = p.id
-LEFT JOIN locations l ON pi.location_id = l.id
-LIMIT 3;
