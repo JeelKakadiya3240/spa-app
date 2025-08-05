@@ -4,13 +4,13 @@ import type React from "react"
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { createClient } from "@/lib/supabase"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Loader2, SpadeIcon as Spa } from "lucide-react"
-import { createClient } from "@/lib/supabase"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
@@ -28,48 +28,41 @@ export default function LoginPage() {
       console.log("🔍 [DEBUG] Attempting login with:", email)
       const supabase = createClient()
 
-      const { data, error: authError } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
       })
 
-      if (authError) {
-        console.error("❌ [DEBUG] Login error:", authError)
-        setError(authError.message)
+      if (error) {
+        console.error("❌ [DEBUG] Login error:", error)
+        setError(error.message)
         return
       }
 
       console.log("✅ [DEBUG] Login successful:", data)
 
-      if (data.session) {
-        // Store session in cookies via API route
-        try {
-          const response = await fetch("/api/auth/session", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              access_token: data.session.access_token,
-              refresh_token: data.session.refresh_token,
-            }),
-          })
+      // Send session data to server to set cookies
+      const response = await fetch("/api/auth/session", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        }),
+      })
 
-          if (!response.ok) {
-            console.warn("Failed to store session in cookies, but continuing...")
-          }
-        } catch (sessionError) {
-          console.warn("Session storage error:", sessionError)
-          // Continue anyway - the client-side session is still valid
-        }
-
-        // Redirect to dashboard
-        router.push("/dashboard")
-        router.refresh()
+      if (!response.ok) {
+        throw new Error("Failed to set session")
       }
-    } catch (err) {
-      console.error("❌ [DEBUG] Login process error:", err)
-      setError(err instanceof Error ? err.message : "An unexpected error occurred. Please try again.")
+
+      // Redirect to dashboard
+      router.push("/dashboard")
+      router.refresh()
+    } catch (error) {
+      console.error("❌ [DEBUG] Login process error:", error)
+      setError(error instanceof Error ? error.message : "An error occurred during login")
     } finally {
       setLoading(false)
     }

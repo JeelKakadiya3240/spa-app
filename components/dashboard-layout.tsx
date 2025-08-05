@@ -20,6 +20,7 @@ import {
   ShoppingBag,
   UserCheck,
   BookOpen,
+  Clock,
 } from "lucide-react"
 
 const navigation = [
@@ -72,6 +73,11 @@ const navigation = [
     name: "Bookings",
     href: "/admin/bookings",
     icon: BookOpen,
+  },
+  {
+    name: "Staff Scheduling",
+    href: "/staff-scheduling",
+    icon: Clock,
   },
   {
     name: "Reports",
