@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { AlertCircle, Package, TrendingUp, TrendingDown, RotateCcw } from "lucide-react"
-import { toast } from "sonner"
+import { toast } from "@/hooks/use-toast"
 
 interface Location {
   id: string
@@ -101,15 +101,19 @@ export default function TestInventoryPage() {
         throw new Error(`HTTP error! status: ${response.status}`)
       }
       const data = await response.json()
-      setLocations(data)
+      setLocations(data || [])
       setDebugInfo((prev) => ({ ...prev, locations: data }))
 
-      if (data.length > 0) {
+      if (data && data.length > 0) {
         setSelectedLocationId(data[0].id)
       }
     } catch (error) {
       console.error("Error loading locations:", error)
-      toast.error("Failed to load locations")
+      toast({
+        title: "Error",
+        description: "Failed to load locations",
+        variant: "destructive",
+      })
       setDebugInfo((prev) => ({ ...prev, locationError: error.message }))
     } finally {
       setLoading(false)
@@ -125,11 +129,15 @@ export default function TestInventoryPage() {
         throw new Error(`HTTP error! status: ${response.status}`)
       }
       const data = await response.json()
-      setInventory(data)
+      setInventory(data || [])
       setDebugInfo((prev) => ({ ...prev, inventory: data }))
     } catch (error) {
       console.error("Error loading inventory:", error)
-      toast.error("Failed to load inventory")
+      toast({
+        title: "Error",
+        description: "Failed to load inventory",
+        variant: "destructive",
+      })
       setDebugInfo((prev) => ({ ...prev, inventoryError: error.message }))
     }
   }
@@ -143,18 +151,26 @@ export default function TestInventoryPage() {
         throw new Error(`HTTP error! status: ${response.status}`)
       }
       const data = await response.json()
-      setTransactions(data)
+      setTransactions(data || [])
       setDebugInfo((prev) => ({ ...prev, transactions: data }))
     } catch (error) {
       console.error("Error loading transactions:", error)
-      toast.error("Failed to load transactions")
+      toast({
+        title: "Error",
+        description: "Failed to load transactions",
+        variant: "destructive",
+      })
       setDebugInfo((prev) => ({ ...prev, transactionError: error.message }))
     }
   }
 
   const handleStockAdjustment = async () => {
     if (!selectedProductId || !selectedLocationId || quantity <= 0) {
-      toast.error("Please fill in all required fields")
+      toast({
+        title: "Error",
+        description: "Please fill in all required fields",
+        variant: "destructive",
+      })
       return
     }
 
@@ -181,7 +197,10 @@ export default function TestInventoryPage() {
       }
 
       const result = await response.json()
-      toast.success(`Stock adjusted successfully. New stock: ${result.new_stock}`)
+      toast({
+        title: "Success",
+        description: `Stock adjusted successfully. New stock: ${result.new_stock}`,
+      })
 
       // Reset form
       setSelectedProductId("")
@@ -194,7 +213,11 @@ export default function TestInventoryPage() {
       await loadTransactions()
     } catch (error) {
       console.error("Error updating inventory:", error)
-      toast.error(`Error updating inventory: ${error.message}`)
+      toast({
+        title: "Error",
+        description: `Error updating inventory: ${error.message}`,
+        variant: "destructive",
+      })
       setDebugInfo((prev) => ({ ...prev, adjustmentError: error.message }))
     } finally {
       setAdjustmentLoading(false)
@@ -331,34 +354,36 @@ export default function TestInventoryPage() {
               <CardDescription>View current stock levels for all products at the selected location</CardDescription>
             </CardHeader>
             <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead>SKU</TableHead>
-                    <TableHead>Brand</TableHead>
-                    <TableHead>Current Stock</TableHead>
-                    <TableHead>Reorder Level</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Unit Cost</TableHead>
-                    <TableHead>Location Price</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {inventory.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="font-medium">{item.product.name}</TableCell>
-                      <TableCell>{item.product.sku}</TableCell>
-                      <TableCell>{item.product.brand}</TableCell>
-                      <TableCell>{item.current_stock}</TableCell>
-                      <TableCell>{item.reorder_level}</TableCell>
-                      <TableCell>{getStockStatusBadge(item.stock_status)}</TableCell>
-                      <TableCell>${item.unit_cost?.toFixed(2) || "0.00"}</TableCell>
-                      <TableCell>${item.location_price?.toFixed(2) || "0.00"}</TableCell>
+              <div className="rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Product</TableHead>
+                      <TableHead>SKU</TableHead>
+                      <TableHead>Brand</TableHead>
+                      <TableHead>Current Stock</TableHead>
+                      <TableHead>Reorder Level</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Unit Cost</TableHead>
+                      <TableHead>Location Price</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {inventory.map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell className="font-medium">{item.product?.name || "Unknown Product"}</TableCell>
+                        <TableCell>{item.product?.sku || "N/A"}</TableCell>
+                        <TableCell>{item.product?.brand || "N/A"}</TableCell>
+                        <TableCell>{item.current_stock}</TableCell>
+                        <TableCell>{item.reorder_level}</TableCell>
+                        <TableCell>{getStockStatusBadge(item.stock_status)}</TableCell>
+                        <TableCell>${item.unit_cost?.toFixed(2) || "0.00"}</TableCell>
+                        <TableCell>${item.location_price?.toFixed(2) || "0.00"}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
               {inventory.length === 0 && (
                 <div className="text-center py-8 text-muted-foreground">No inventory found for this location</div>
               )}
@@ -457,47 +482,49 @@ export default function TestInventoryPage() {
               <CardDescription>Recent stock adjustments and transactions for this location</CardDescription>
             </CardHeader>
             <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Product</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Change</TableHead>
-                    <TableHead>After</TableHead>
-                    <TableHead>Reason</TableHead>
-                    <TableHead>Notes</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {transactions.map((transaction) => (
-                    <TableRow key={transaction.id}>
-                      <TableCell>{new Date(transaction.created_at).toLocaleDateString()}</TableCell>
-                      <TableCell>
-                        <div>
-                          <div className="font-medium">{transaction.products.name}</div>
-                          <div className="text-sm text-muted-foreground">{transaction.products.sku}</div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          {getTransactionIcon(transaction.transaction_type)}
-                          {transaction.transaction_type}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <span className={transaction.quantity_change > 0 ? "text-green-600" : "text-red-600"}>
-                          {transaction.quantity_change > 0 ? "+" : ""}
-                          {transaction.quantity_change}
-                        </span>
-                      </TableCell>
-                      <TableCell>{transaction.quantity_after}</TableCell>
-                      <TableCell>{transaction.reason}</TableCell>
-                      <TableCell>{transaction.notes}</TableCell>
+              <div className="rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Product</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead>Change</TableHead>
+                      <TableHead>After</TableHead>
+                      <TableHead>Reason</TableHead>
+                      <TableHead>Notes</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {transactions.map((transaction) => (
+                      <TableRow key={transaction.id}>
+                        <TableCell>{new Date(transaction.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell>
+                          <div>
+                            <div className="font-medium">{transaction.products?.name || "Unknown"}</div>
+                            <div className="text-sm text-muted-foreground">{transaction.products?.sku || "N/A"}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            {getTransactionIcon(transaction.transaction_type)}
+                            {transaction.transaction_type}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <span className={transaction.quantity_change > 0 ? "text-green-600" : "text-red-600"}>
+                            {transaction.quantity_change > 0 ? "+" : ""}
+                            {transaction.quantity_change}
+                          </span>
+                        </TableCell>
+                        <TableCell>{transaction.quantity_after}</TableCell>
+                        <TableCell>{transaction.reason}</TableCell>
+                        <TableCell>{transaction.notes}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
               {transactions.length === 0 && (
                 <div className="text-center py-8 text-muted-foreground">No transactions found for this location</div>
               )}
