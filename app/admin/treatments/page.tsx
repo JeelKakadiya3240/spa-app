@@ -229,7 +229,7 @@ export default function AdminTreatmentsPage() {
 
     const matchesLocation =
       selectedLocation === "all" ||
-      treatment.location_settings?.some((ls) => ls.location_id === selectedLocation && ls.is_available)
+      (treatment.location_settings || []).some((ls) => ls.location_id === selectedLocation && ls.is_available)
 
     return matchesSearch && matchesCategory && matchesLocation
   })
@@ -272,12 +272,12 @@ export default function AdminTreatmentsPage() {
   }
 
   const getLocationPrice = (treatment: Treatment, locationId: string) => {
-    const locationSetting = treatment.location_settings?.find((ls) => ls.location_id === locationId)
+    const locationSetting = (treatment.location_settings || []).find((ls) => ls.location_id === locationId)
     return locationSetting?.custom_price || treatment.base_price
   }
 
   const isAvailableAtLocation = (treatment: Treatment, locationId: string) => {
-    const locationSetting = treatment.location_settings?.find((ls) => ls.location_id === locationId)
+    const locationSetting = (treatment.location_settings || []).find((ls) => ls.location_id === locationId)
     return locationSetting?.is_available ?? true
   }
 
@@ -389,7 +389,10 @@ export default function AdminTreatmentsPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {Math.round(treatments.reduce((acc, t) => acc + t.duration, 0) / treatments.length)} min
+              {treatments.length > 0
+                ? Math.round(treatments.reduce((acc, t) => acc + t.duration, 0) / treatments.length)
+                : 0}{" "}
+              min
             </div>
             <p className="text-xs text-muted-foreground">Average treatment time</p>
           </CardContent>
@@ -402,7 +405,10 @@ export default function AdminTreatmentsPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              ${Math.round(treatments.reduce((acc, t) => acc + t.base_price, 0) / treatments.length)}
+              $
+              {treatments.length > 0
+                ? Math.round(treatments.reduce((acc, t) => acc + t.base_price, 0) / treatments.length)
+                : 0}
             </div>
             <p className="text-xs text-muted-foreground">Average base price</p>
           </CardContent>
@@ -498,7 +504,7 @@ export default function AdminTreatmentsPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1">
-                            {treatment.location_settings?.map((ls) => (
+                            {(treatment.location_settings || []).map((ls) => (
                               <Badge
                                 key={ls.location_id}
                                 variant={ls.is_available ? "default" : "secondary"}

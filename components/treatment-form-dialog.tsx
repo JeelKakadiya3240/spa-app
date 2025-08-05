@@ -72,8 +72,8 @@ export function TreatmentFormDialog({
   onOpenChange,
   onSubmit,
   treatment,
-  locations,
-  categories,
+  locations = [],
+  categories = [],
 }: TreatmentFormDialogProps) {
   const [formData, setFormData] = useState({
     name: "",
@@ -102,7 +102,7 @@ export function TreatmentFormDialog({
 
       // Initialize location settings
       const settings = locations.map((location) => {
-        const existingSetting = treatment.location_settings?.find((ls) => ls.location_id === location.id)
+        const existingSetting = (treatment.location_settings || []).find((ls) => ls.location_id === location.id)
         return {
           location_id: location.id,
           location_name: location.name,
