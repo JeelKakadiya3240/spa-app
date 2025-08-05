@@ -16,11 +16,11 @@ import {
   endBreak,
   formatTime,
   type TimeClockEntry,
-} from "@/lib/simple-staff-scheduling"
+} from "@/lib/staff-scheduling-corrected"
 
 interface SimpleTimeClockProps {
-  userId: number
-  locationId: number
+  userId: string
+  locationId: string
 }
 
 export function SimpleTimeClock({ userId, locationId }: SimpleTimeClockProps) {

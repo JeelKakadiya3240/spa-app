@@ -16,8 +16,8 @@ import {
 } from "@/lib/simple-staff-scheduling"
 
 interface StaffDaySchedulerProps {
-  userId: number
-  locationId: number
+  userId: string
+  locationId: string
   locationName?: string
 }
 
