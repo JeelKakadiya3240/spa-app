@@ -6,166 +6,149 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Textarea } from "@/components/ui/textarea"
-import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { AlertCircle, Package, TrendingUp, TrendingDown, RotateCcw } from "lucide-react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Badge } from "@/components/ui/badge"
+import { AlertCircle, Package, TrendingDown, RefreshCw } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { toast } from "@/hooks/use-toast"
-
-interface Location {
-  id: string
-  name: string
-  slug: string
-}
 
 interface Product {
   id: string
   name: string
-  sku: string
-  brand: string
-  size_volume: string
-  unit: string
+  brand?: string
+  sku?: string
   base_retail_price: number
-  product_categories: {
-    name: string
-    color: string
-  }
+  size_volume?: string
+  unit: string
+  is_active: boolean
 }
 
-interface InventoryItem {
+interface Location {
+  id: string
+  name: string
+  city?: string
+  state?: string
+  is_active: boolean
+}
+
+interface ProductInventory {
   id: string
   product_id: string
   location_id: string
   current_stock: number
   reorder_level: number
   unit_cost: number
-  location_price: number
-  stock_status: "in_stock" | "low_stock" | "out_of_stock"
-  product: Product
-  location: Location
+  location_price?: number
+  last_restocked?: string
+  created_at: string
+  updated_at: string
+  product?: Product
+  location?: Location
 }
 
-interface Transaction {
+interface StockAdjustment {
   id: string
   product_id: string
   location_id: string
-  transaction_type: string
+  adjustment_type: "increase" | "decrease" | "restock" | "correction"
   quantity_change: number
-  quantity_after: number
-  reason: string
-  notes: string
+  previous_stock: number
+  new_stock: number
+  reason?: string
+  adjusted_by: string
   created_at: string
-  products: {
-    name: string
-    sku: string
-  }
-  locations: {
-    name: string
-  }
+  product?: Product
+  location?: Location
 }
 
 export default function TestInventoryPage() {
+  const [inventory, setInventory] = useState<ProductInventory[]>([])
+  const [products, setProducts] = useState<Product[]>([])
   const [locations, setLocations] = useState<Location[]>([])
-  const [selectedLocationId, setSelectedLocationId] = useState<string>("")
-  const [inventory, setInventory] = useState<InventoryItem[]>([])
-  const [transactions, setTransactions] = useState<Transaction[]>([])
-  const [loading, setLoading] = useState(true)
-  const [adjustmentLoading, setAdjustmentLoading] = useState(false)
+  const [adjustments, setAdjustments] = useState<StockAdjustment[]>([])
+  const [loading, setLoading] = useState(false)
+  const [selectedLocation, setSelectedLocation] = useState<string>("all")
+  const [selectedProduct, setSelectedProduct] = useState<string>("all")
+  const [adjustmentType, setAdjustmentType] = useState<"increase" | "decrease" | "restock" | "correction">("increase")
+  const [adjustmentQuantity, setAdjustmentQuantity] = useState<number>(0)
+  const [adjustmentReason, setAdjustmentReason] = useState<string>("")
 
-  // Adjustment form state
-  const [selectedProductId, setSelectedProductId] = useState<string>("")
-  const [adjustmentType, setAdjustmentType] = useState<"increase" | "decrease" | "set">("increase")
-  const [quantity, setQuantity] = useState<number>(1)
-  const [reason, setReason] = useState<string>("")
-  const [notes, setNotes] = useState<string>("")
-
-  // Debug state
-  const [debugInfo, setDebugInfo] = useState<any>({})
-
+  // Load initial data
   useEffect(() => {
-    loadLocations()
+    loadData()
   }, [])
 
-  useEffect(() => {
-    if (selectedLocationId) {
-      loadInventory()
-      loadTransactions()
-    }
-  }, [selectedLocationId])
-
-  const loadLocations = async () => {
+  const loadData = async () => {
+    setLoading(true)
     try {
-      const response = await fetch("/api/locations")
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`)
-      }
-      const data = await response.json()
-      setLocations(data || [])
-      setDebugInfo((prev) => ({ ...prev, locations: data }))
-
-      if (data && data.length > 0) {
-        setSelectedLocationId(data[0].id)
-      }
+      await Promise.all([loadInventory(), loadProducts(), loadLocations(), loadAdjustments()])
+      toast({
+        title: "Success",
+        description: "Data loaded successfully",
+      })
     } catch (error) {
-      console.error("Error loading locations:", error)
+      console.error("Error loading data:", error)
       toast({
         title: "Error",
-        description: "Failed to load locations",
+        description: "Failed to load data",
         variant: "destructive",
       })
-      setDebugInfo((prev) => ({ ...prev, locationError: error.message }))
     } finally {
       setLoading(false)
     }
   }
 
   const loadInventory = async () => {
-    if (!selectedLocationId) return
-
     try {
-      const response = await fetch(`/api/products/inventory?locationId=${selectedLocationId}`)
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`)
-      }
+      const response = await fetch("/api/products/inventory")
+      if (!response.ok) throw new Error("Failed to fetch inventory")
       const data = await response.json()
       setInventory(data || [])
-      setDebugInfo((prev) => ({ ...prev, inventory: data }))
     } catch (error) {
       console.error("Error loading inventory:", error)
-      toast({
-        title: "Error",
-        description: "Failed to load inventory",
-        variant: "destructive",
-      })
-      setDebugInfo((prev) => ({ ...prev, inventoryError: error.message }))
+      setInventory([])
     }
   }
 
-  const loadTransactions = async () => {
-    if (!selectedLocationId) return
-
+  const loadProducts = async () => {
     try {
-      const response = await fetch(`/api/products/stock-adjustments?locationId=${selectedLocationId}&limit=20`)
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`)
-      }
+      const response = await fetch("/api/products")
+      if (!response.ok) throw new Error("Failed to fetch products")
       const data = await response.json()
-      setTransactions(data || [])
-      setDebugInfo((prev) => ({ ...prev, transactions: data }))
+      setProducts(data || [])
     } catch (error) {
-      console.error("Error loading transactions:", error)
-      toast({
-        title: "Error",
-        description: "Failed to load transactions",
-        variant: "destructive",
-      })
-      setDebugInfo((prev) => ({ ...prev, transactionError: error.message }))
+      console.error("Error loading products:", error)
+      setProducts([])
+    }
+  }
+
+  const loadLocations = async () => {
+    try {
+      const response = await fetch("/api/locations")
+      if (!response.ok) throw new Error("Failed to fetch locations")
+      const data = await response.json()
+      setLocations(data || [])
+    } catch (error) {
+      console.error("Error loading locations:", error)
+      setLocations([])
+    }
+  }
+
+  const loadAdjustments = async () => {
+    try {
+      const response = await fetch("/api/products/stock-adjustments")
+      if (!response.ok) throw new Error("Failed to fetch adjustments")
+      const data = await response.json()
+      setAdjustments(data || [])
+    } catch (error) {
+      console.error("Error loading adjustments:", error)
+      setAdjustments([])
     }
   }
 
   const handleStockAdjustment = async () => {
-    if (!selectedProductId || !selectedLocationId || quantity <= 0) {
+    if (!selectedLocation || !selectedProduct || adjustmentQuantity === 0) {
       toast({
         title: "Error",
         description: "Please fill in all required fields",
@@ -174,20 +157,20 @@ export default function TestInventoryPage() {
       return
     }
 
-    setAdjustmentLoading(true)
+    setLoading(true)
     try {
-      const response = await fetch("/api/products/inventory", {
+      const response = await fetch("/api/products/stock-adjustments", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          product_id: selectedProductId,
-          location_id: selectedLocationId,
+          product_id: selectedProduct,
+          location_id: selectedLocation,
           adjustment_type: adjustmentType,
-          quantity,
-          reason,
-          notes,
+          quantity_change: adjustmentQuantity,
+          reason: adjustmentReason || undefined,
+          adjusted_by: "test-user",
         }),
       })
 
@@ -203,212 +186,230 @@ export default function TestInventoryPage() {
       })
 
       // Reset form
-      setSelectedProductId("")
-      setQuantity(1)
-      setReason("")
-      setNotes("")
+      setSelectedProduct("all")
+      setAdjustmentQuantity(0)
+      setAdjustmentReason("")
 
       // Reload data
-      await loadInventory()
-      await loadTransactions()
+      await Promise.all([loadInventory(), loadAdjustments()])
     } catch (error) {
-      console.error("Error updating inventory:", error)
+      console.error("Error adjusting stock:", error)
       toast({
         title: "Error",
-        description: `Error updating inventory: ${error.message}`,
+        description: error instanceof Error ? error.message : "Failed to adjust stock",
         variant: "destructive",
       })
-      setDebugInfo((prev) => ({ ...prev, adjustmentError: error.message }))
     } finally {
-      setAdjustmentLoading(false)
+      setLoading(false)
     }
   }
 
-  const getStockStatusBadge = (status: string) => {
-    switch (status) {
-      case "out_of_stock":
-        return <Badge variant="destructive">Out of Stock</Badge>
-      case "low_stock":
-        return <Badge variant="secondary">Low Stock</Badge>
-      case "in_stock":
-        return <Badge variant="default">In Stock</Badge>
-      default:
-        return <Badge variant="outline">Unknown</Badge>
-    }
+  const getStockStatus = (current: number, reorder: number) => {
+    if (current === 0) return { status: "Out of Stock", color: "destructive" as const }
+    if (current <= reorder) return { status: "Low Stock", color: "secondary" as const }
+    return { status: "In Stock", color: "default" as const }
   }
 
-  const getTransactionIcon = (type: string) => {
-    switch (type) {
-      case "adjustment":
-        return <RotateCcw className="h-4 w-4" />
-      case "sale":
-        return <TrendingDown className="h-4 w-4" />
-      case "restock":
-        return <TrendingUp className="h-4 w-4" />
-      default:
-        return <Package className="h-4 w-4" />
-    }
-  }
+  const filteredInventory =
+    selectedLocation === "all" ? inventory : inventory.filter((item) => item.location_id === selectedLocation)
 
-  if (loading) {
-    return (
-      <div className="container mx-auto p-6">
-        <div className="grid gap-6">
-          <div className="h-8 bg-gray-200 rounded animate-pulse" />
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-32 bg-gray-200 rounded animate-pulse" />
-            ))}
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const lowStockItems = inventory.filter((item) => item.current_stock <= item.reorder_level)
+  const outOfStockItems = inventory.filter((item) => item.current_stock === 0)
 
   return (
-    <div className="container mx-auto p-6">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold">Inventory Test System</h1>
-        <p className="text-muted-foreground">Test and manage product inventory across locations</p>
+    <div className="container mx-auto p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">Inventory Test System</h1>
+          <p className="text-muted-foreground">Test and manage product inventory across locations</p>
+        </div>
+        <Button onClick={loadData} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
+          Refresh Data
+        </Button>
       </div>
 
-      {/* Location Selector */}
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle>Select Location</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Select value={selectedLocationId} onValueChange={setSelectedLocationId}>
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Select a location" />
-            </SelectTrigger>
-            <SelectContent>
-              {locations.map((location) => (
-                <SelectItem key={location.id} value={location.id}>
-                  {location.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Products</CardTitle>
             <Package className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
+            <div className="text-2xl font-bold">{products.length}</div>
+            <p className="text-xs text-muted-foreground">Active products</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Inventory Records</CardTitle>
+            <Package className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
             <div className="text-2xl font-bold">{inventory.length}</div>
+            <p className="text-xs text-muted-foreground">Across all locations</p>
           </CardContent>
         </Card>
+
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">In Stock</CardTitle>
-            <TrendingUp className="h-4 w-4 text-green-600" />
+            <CardTitle className="text-sm font-medium">Low Stock Items</CardTitle>
+            <TrendingDown className="h-4 w-4 text-orange-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              {inventory.filter((item) => item.stock_status === "in_stock").length}
-            </div>
+            <div className="text-2xl font-bold text-orange-500">{lowStockItems.length}</div>
+            <p className="text-xs text-muted-foreground">Need restocking</p>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Low Stock</CardTitle>
-            <AlertCircle className="h-4 w-4 text-yellow-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {inventory.filter((item) => item.stock_status === "low_stock").length}
-            </div>
-          </CardContent>
-        </Card>
+
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Out of Stock</CardTitle>
-            <TrendingDown className="h-4 w-4 text-red-600" />
+            <AlertCircle className="h-4 w-4 text-red-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              {inventory.filter((item) => item.stock_status === "out_of_stock").length}
-            </div>
+            <div className="text-2xl font-bold text-red-500">{outOfStockItems.length}</div>
+            <p className="text-xs text-muted-foreground">Urgent attention needed</p>
           </CardContent>
         </Card>
       </div>
 
+      {/* Alerts */}
+      {outOfStockItems.length > 0 && (
+        <Alert>
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>
+            {outOfStockItems.length} product{outOfStockItems.length > 1 ? "s are" : " is"} out of stock and need
+            immediate restocking.
+          </AlertDescription>
+        </Alert>
+      )}
+
       <Tabs defaultValue="inventory" className="space-y-4">
         <TabsList>
           <TabsTrigger value="inventory">Current Inventory</TabsTrigger>
-          <TabsTrigger value="adjust">Adjust Stock</TabsTrigger>
+          <TabsTrigger value="adjustments">Stock Adjustments</TabsTrigger>
           <TabsTrigger value="history">Transaction History</TabsTrigger>
-          <TabsTrigger value="debug">Debug Info</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="inventory">
+        <TabsContent value="inventory" className="space-y-4">
           <Card>
             <CardHeader>
               <CardTitle>Current Inventory</CardTitle>
-              <CardDescription>View current stock levels for all products at the selected location</CardDescription>
+              <CardDescription>View and manage current stock levels across all locations</CardDescription>
             </CardHeader>
-            <CardContent>
-              <div className="rounded-md border">
+            <CardContent className="space-y-4">
+              <div className="flex items-center space-x-4">
+                <div className="flex-1">
+                  <Label htmlFor="location-filter">Filter by Location</Label>
+                  <Select value={selectedLocation} onValueChange={setSelectedLocation}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="All locations" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All locations</SelectItem>
+                      {locations.map((location) => (
+                        <SelectItem key={location.id} value={location.id}>
+                          {location.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="border rounded-lg">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Product</TableHead>
-                      <TableHead>SKU</TableHead>
-                      <TableHead>Brand</TableHead>
+                      <TableHead>Location</TableHead>
                       <TableHead>Current Stock</TableHead>
                       <TableHead>Reorder Level</TableHead>
-                      <TableHead>Status</TableHead>
                       <TableHead>Unit Cost</TableHead>
-                      <TableHead>Location Price</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Last Restocked</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {inventory.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell className="font-medium">{item.product?.name || "Unknown Product"}</TableCell>
-                        <TableCell>{item.product?.sku || "N/A"}</TableCell>
-                        <TableCell>{item.product?.brand || "N/A"}</TableCell>
-                        <TableCell>{item.current_stock}</TableCell>
-                        <TableCell>{item.reorder_level}</TableCell>
-                        <TableCell>{getStockStatusBadge(item.stock_status)}</TableCell>
-                        <TableCell>${item.unit_cost?.toFixed(2) || "0.00"}</TableCell>
-                        <TableCell>${item.location_price?.toFixed(2) || "0.00"}</TableCell>
+                    {filteredInventory.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                          No inventory records found
+                        </TableCell>
                       </TableRow>
-                    ))}
+                    ) : (
+                      filteredInventory.map((item) => {
+                        const stockStatus = getStockStatus(item.current_stock, item.reorder_level)
+                        return (
+                          <TableRow key={item.id}>
+                            <TableCell>
+                              <div>
+                                <div className="font-medium">{item.product?.name || "Unknown Product"}</div>
+                                {item.product?.sku && (
+                                  <div className="text-sm text-muted-foreground">SKU: {item.product.sku}</div>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>{item.location?.name || "Unknown Location"}</TableCell>
+                            <TableCell className="font-mono">{item.current_stock}</TableCell>
+                            <TableCell className="font-mono">{item.reorder_level}</TableCell>
+                            <TableCell className="font-mono">${item.unit_cost.toFixed(2)}</TableCell>
+                            <TableCell>
+                              <Badge variant={stockStatus.color}>{stockStatus.status}</Badge>
+                            </TableCell>
+                            <TableCell>
+                              {item.last_restocked ? new Date(item.last_restocked).toLocaleDateString() : "Never"}
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })
+                    )}
                   </TableBody>
                 </Table>
               </div>
-              {inventory.length === 0 && (
-                <div className="text-center py-8 text-muted-foreground">No inventory found for this location</div>
-              )}
             </CardContent>
           </Card>
         </TabsContent>
 
-        <TabsContent value="adjust">
+        <TabsContent value="adjustments" className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Adjust Stock Levels</CardTitle>
-              <CardDescription>Increase, decrease, or set stock levels for products</CardDescription>
+              <CardTitle>Stock Adjustments</CardTitle>
+              <CardDescription>Adjust stock levels for products at specific locations</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="product">Product</Label>
-                  <Select value={selectedProductId} onValueChange={setSelectedProductId}>
+                  <Label htmlFor="adjustment-location">Location</Label>
+                  <Select value={selectedLocation} onValueChange={setSelectedLocation}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Select a product" />
+                      <SelectValue placeholder="Select location" />
                     </SelectTrigger>
                     <SelectContent>
-                      {inventory.map((item) => (
-                        <SelectItem key={item.product.id} value={item.product.id}>
-                          {item.product.name} ({item.product.sku}) - Current: {item.current_stock}
+                      <SelectItem value="all">All locations</SelectItem>
+                      {locations.map((location) => (
+                        <SelectItem key={location.id} value={location.id}>
+                          {location.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="adjustment-product">Product</Label>
+                  <Select value={selectedProduct} onValueChange={setSelectedProduct}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select product" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All products</SelectItem>
+                      {products.map((product) => (
+                        <SelectItem key={product.id} value={product.id}>
+                          {product.name} {product.sku && `(${product.sku})`}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -417,140 +418,97 @@ export default function TestInventoryPage() {
 
                 <div className="space-y-2">
                   <Label htmlFor="adjustment-type">Adjustment Type</Label>
-                  <Select
-                    value={adjustmentType}
-                    onValueChange={(value: "increase" | "decrease" | "set") => setAdjustmentType(value)}
-                  >
+                  <Select value={adjustmentType} onValueChange={(value: any) => setAdjustmentType(value)}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="increase">Increase Stock</SelectItem>
                       <SelectItem value="decrease">Decrease Stock</SelectItem>
-                      <SelectItem value="set">Set Stock Level</SelectItem>
+                      <SelectItem value="restock">Restock</SelectItem>
+                      <SelectItem value="correction">Correction</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="quantity">Quantity</Label>
+                  <Label htmlFor="adjustment-quantity">Quantity</Label>
                   <Input
-                    id="quantity"
+                    id="adjustment-quantity"
                     type="number"
-                    min="1"
-                    value={quantity}
-                    onChange={(e) => setQuantity(Number.parseInt(e.target.value) || 1)}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="reason">Reason</Label>
-                  <Input
-                    id="reason"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    placeholder="e.g., Restock, Damage, Sale"
+                    value={adjustmentQuantity}
+                    onChange={(e) => setAdjustmentQuantity(Number.parseInt(e.target.value) || 0)}
+                    placeholder="Enter quantity"
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="notes">Notes (Optional)</Label>
-                <Textarea
-                  id="notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Additional notes about this adjustment"
+                <Label htmlFor="adjustment-reason">Reason (Optional)</Label>
+                <Input
+                  id="adjustment-reason"
+                  value={adjustmentReason}
+                  onChange={(e) => setAdjustmentReason(e.target.value)}
+                  placeholder="Enter reason for adjustment"
                 />
               </div>
 
-              <Button
-                onClick={handleStockAdjustment}
-                disabled={adjustmentLoading || !selectedProductId}
-                className="w-full"
-              >
-                {adjustmentLoading ? "Adjusting..." : "Adjust Stock"}
+              <Button onClick={handleStockAdjustment} disabled={loading} className="w-full">
+                {loading ? "Processing..." : "Apply Stock Adjustment"}
               </Button>
             </CardContent>
           </Card>
         </TabsContent>
 
-        <TabsContent value="history">
+        <TabsContent value="history" className="space-y-4">
           <Card>
             <CardHeader>
               <CardTitle>Transaction History</CardTitle>
-              <CardDescription>Recent stock adjustments and transactions for this location</CardDescription>
+              <CardDescription>Recent stock adjustments and changes</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="rounded-md border">
+              <div className="border rounded-lg">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Date</TableHead>
                       <TableHead>Product</TableHead>
+                      <TableHead>Location</TableHead>
                       <TableHead>Type</TableHead>
                       <TableHead>Change</TableHead>
-                      <TableHead>After</TableHead>
+                      <TableHead>Previous</TableHead>
+                      <TableHead>New Stock</TableHead>
                       <TableHead>Reason</TableHead>
-                      <TableHead>Notes</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {transactions.map((transaction) => (
-                      <TableRow key={transaction.id}>
-                        <TableCell>{new Date(transaction.created_at).toLocaleDateString()}</TableCell>
-                        <TableCell>
-                          <div>
-                            <div className="font-medium">{transaction.products?.name || "Unknown"}</div>
-                            <div className="text-sm text-muted-foreground">{transaction.products?.sku || "N/A"}</div>
-                          </div>
+                    {adjustments.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
+                          No adjustments found
                         </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            {getTransactionIcon(transaction.transaction_type)}
-                            {transaction.transaction_type}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <span className={transaction.quantity_change > 0 ? "text-green-600" : "text-red-600"}>
-                            {transaction.quantity_change > 0 ? "+" : ""}
-                            {transaction.quantity_change}
-                          </span>
-                        </TableCell>
-                        <TableCell>{transaction.quantity_after}</TableCell>
-                        <TableCell>{transaction.reason}</TableCell>
-                        <TableCell>{transaction.notes}</TableCell>
                       </TableRow>
-                    ))}
+                    ) : (
+                      adjustments.slice(0, 20).map((adjustment) => (
+                        <TableRow key={adjustment.id}>
+                          <TableCell>{new Date(adjustment.created_at).toLocaleDateString()}</TableCell>
+                          <TableCell>{adjustment.product?.name || "Unknown"}</TableCell>
+                          <TableCell>{adjustment.location?.name || "Unknown"}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline">{adjustment.adjustment_type}</Badge>
+                          </TableCell>
+                          <TableCell className="font-mono">
+                            {adjustment.adjustment_type === "increase" ? "+" : ""}
+                            {adjustment.quantity_change}
+                          </TableCell>
+                          <TableCell className="font-mono">{adjustment.previous_stock}</TableCell>
+                          <TableCell className="font-mono">{adjustment.new_stock}</TableCell>
+                          <TableCell>{adjustment.reason || "-"}</TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
-              </div>
-              {transactions.length === 0 && (
-                <div className="text-center py-8 text-muted-foreground">No transactions found for this location</div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="debug">
-          <Card>
-            <CardHeader>
-              <CardTitle>Debug Information</CardTitle>
-              <CardDescription>Technical information for troubleshooting</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div>
-                  <h4 className="font-semibold mb-2">Selected Location ID:</h4>
-                  <code className="bg-gray-100 p-2 rounded block">{selectedLocationId}</code>
-                </div>
-
-                <div>
-                  <h4 className="font-semibold mb-2">API Responses:</h4>
-                  <pre className="bg-gray-100 p-4 rounded text-sm overflow-auto max-h-96">
-                    {JSON.stringify(debugInfo, null, 2)}
-                  </pre>
-                </div>
               </div>
             </CardContent>
           </Card>
