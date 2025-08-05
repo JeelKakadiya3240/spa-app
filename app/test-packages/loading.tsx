@@ -1,205 +1,219 @@
 import { Skeleton } from "@/components/ui/skeleton"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs"
-import { Database, Package, ShoppingBag, Eye } from "lucide-react"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 export default function TestPackagesLoading() {
   return (
-    <div className="container mx-auto py-8 space-y-8">
-      <div className="text-center space-y-4">
-        <Skeleton className="h-8 w-96 mx-auto" />
-        <Skeleton className="h-4 w-80 mx-auto" />
+    <div className="container mx-auto p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <Skeleton className="h-8 w-64 mb-2" />
+          <Skeleton className="h-4 w-96" />
+        </div>
+        <Skeleton className="h-10 w-32" />
       </div>
 
-      <Tabs defaultValue="tests" className="w-full">
-        <TabsList className="grid w-full grid-cols-5">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
+      <Tabs defaultValue="overview" className="space-y-4">
+        <TabsList className="grid w-full grid-cols-6">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="packages">Packages</TabsTrigger>
+          <TabsTrigger value="treatments">Treatments</TabsTrigger>
+          <TabsTrigger value="products">Products</TabsTrigger>
+          <TabsTrigger value="inventory">Inventory</TabsTrigger>
+          <TabsTrigger value="sessions">Sessions</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="tests" className="space-y-6">
-          {/* Database Tests Loading */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Database className="h-5 w-5" />
-                <Skeleton className="h-6 w-48" />
-                <Skeleton className="h-6 w-20" />
-              </CardTitle>
-              <CardDescription>
-                <Skeleton className="h-4 w-96" />
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {Array.from({ length: 6 }).map((_, index) => (
-                  <div key={index} className="p-4 rounded-lg border bg-blue-50 border-blue-200">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Skeleton className="h-4 w-4 rounded-full" />
-                      <Skeleton className="h-5 w-32" />
-                    </div>
-                    <Skeleton className="h-4 w-24 mb-2" />
-                    <Skeleton className="h-4 w-16" />
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex gap-4">
-                <Skeleton className="h-10 w-32" />
-                <Skeleton className="h-10 w-40" />
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Sample Data Loading */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {Array.from({ length: 3 }).map((_, index) => (
-              <Card key={index}>
-                <CardHeader>
-                  <Skeleton className="h-6 w-32" />
+        <TabsContent value="overview" className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {[...Array(4)].map((_, i) => (
+              <Card key={i}>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-4 w-4" />
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-2">
-                    {Array.from({ length: 3 }).map((_, itemIndex) => (
-                      <div key={itemIndex} className="p-2 bg-muted rounded">
-                        <Skeleton className="h-4 w-full mb-1" />
-                        <Skeleton className="h-3 w-20" />
-                      </div>
-                    ))}
-                  </div>
+                  <Skeleton className="h-8 w-16 mb-2" />
+                  <Skeleton className="h-3 w-32" />
                 </CardContent>
               </Card>
             ))}
           </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <Skeleton className="h-6 w-48" />
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {[...Array(3)].map((_, i) => (
+                  <div key={i} className="flex items-center justify-between">
+                    <div className="space-y-1">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                    <Skeleton className="h-4 w-16" />
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <Skeleton className="h-6 w-48" />
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {[...Array(3)].map((_, i) => (
+                  <div key={i} className="flex items-center justify-between">
+                    <div className="space-y-1">
+                      <Skeleton className="h-4 w-40" />
+                      <Skeleton className="h-3 w-28" />
+                    </div>
+                    <Skeleton className="h-4 w-20" />
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
         </TabsContent>
 
-        <TabsContent value="schema" className="space-y-6">
+        <TabsContent value="packages" className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Database className="h-5 w-5" />
-                <Skeleton className="h-6 w-64" />
+              <CardTitle>
+                <Skeleton className="h-6 w-32" />
               </CardTitle>
-              <CardDescription>
-                <Skeleton className="h-4 w-80" />
-              </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="text-center py-8">
-                <Skeleton className="h-8 w-8 mx-auto mb-4 rounded-full" />
-                <Skeleton className="h-4 w-48 mx-auto" />
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="inventory" className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <ShoppingBag className="h-5 w-5" />
-                <Skeleton className="h-6 w-80" />
-              </CardTitle>
-              <CardDescription>
-                <Skeleton className="h-4 w-96" />
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <Skeleton className="h-12 w-full" />
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {/* Table Status */}
-                <Card>
-                  <CardHeader>
-                    <Skeleton className="h-5 w-24" />
-                  </CardHeader>
-                  <CardContent>
+              <div className="space-y-4">
+                {[...Array(5)].map((_, i) => (
+                  <div key={i} className="flex items-center justify-between p-4 border rounded-lg">
                     <div className="space-y-2">
-                      {Array.from({ length: 3 }).map((_, idx) => (
-                        <div key={idx} className="flex justify-between">
-                          <Skeleton className="h-4 w-20" />
-                          <Skeleton className="h-4 w-12" />
-                        </div>
-                      ))}
+                      <Skeleton className="h-5 w-48" />
+                      <Skeleton className="h-4 w-64" />
+                      <div className="flex space-x-4">
+                        <Skeleton className="h-3 w-20" />
+                        <Skeleton className="h-3 w-24" />
+                        <Skeleton className="h-3 w-16" />
+                      </div>
                     </div>
-                  </CardContent>
-                </Card>
-
-                {/* Relationship Tests */}
-                <Card>
-                  <CardHeader>
-                    <Skeleton className="h-5 w-32" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-3">
-                      {Array.from({ length: 3 }).map((_, idx) => (
-                        <div key={idx} className="flex items-center justify-between">
-                          <Skeleton className="h-4 w-24" />
-                          <div className="flex items-center gap-2">
-                            <Skeleton className="h-4 w-4 rounded-full" />
-                            <Skeleton className="h-4 w-16" />
-                          </div>
-                        </div>
-                      ))}
+                    <div className="flex space-x-2">
+                      <Skeleton className="h-8 w-16" />
+                      <Skeleton className="h-8 w-16" />
                     </div>
-                  </CardContent>
-                </Card>
-
-                {/* Location Breakdown */}
-                <Card>
-                  <CardHeader>
-                    <Skeleton className="h-5 w-32" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-2 max-h-48 overflow-y-auto">
-                      {Array.from({ length: 3 }).map((_, idx) => (
-                        <div key={idx} className="p-2 bg-muted rounded">
-                          <Skeleton className="h-4 w-32 mb-1" />
-                          <Skeleton className="h-3 w-40" />
-                        </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>
         </TabsContent>
 
-        <TabsContent value="locations" className="space-y-6">
+        <TabsContent value="treatments" className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Eye className="h-5 w-5" />
-                <Skeleton className="h-6 w-80" />
+              <CardTitle>
+                <Skeleton className="h-6 w-48" />
               </CardTitle>
-              <CardDescription>
-                <Skeleton className="h-4 w-96" />
-              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex gap-4 items-end">
-                <div className="flex-1">
-                  <Skeleton className="h-4 w-48 mb-2" />
-                  <Skeleton className="h-10 w-full" />
-                </div>
-                <Skeleton className="h-10 w-40" />
-                <Skeleton className="h-10 w-32" />
+            <CardContent>
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {[...Array(6)].map((_, i) => (
+                  <div key={i} className="p-4 border rounded-lg space-y-2">
+                    <Skeleton className="h-5 w-32" />
+                    <Skeleton className="h-4 w-full" />
+                    <div className="flex justify-between">
+                      <Skeleton className="h-4 w-16" />
+                      <Skeleton className="h-4 w-20" />
+                    </div>
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>
         </TabsContent>
 
-        <TabsContent value="creation" className="space-y-6">
+        <TabsContent value="products" className="space-y-4">
           <Card>
-            <CardContent className="text-center py-12">
-              <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-              <Skeleton className="h-6 w-48 mx-auto mb-2" />
-              <Skeleton className="h-4 w-80 mx-auto mb-4" />
-              <Skeleton className="h-10 w-32 mx-auto" />
+            <CardHeader>
+              <CardTitle>
+                <Skeleton className="h-6 w-48" />
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {[...Array(6)].map((_, i) => (
+                  <div key={i} className="p-4 border rounded-lg space-y-2">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-4 w-full" />
+                    <div className="flex justify-between">
+                      <Skeleton className="h-4 w-20" />
+                      <Skeleton className="h-4 w-16" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="inventory" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <Skeleton className="h-6 w-48" />
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {[...Array(8)].map((_, i) => (
+                  <div key={i} className="flex items-center justify-between p-3 border rounded">
+                    <div className="space-y-1">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                    <div className="flex space-x-4">
+                      <Skeleton className="h-4 w-12" />
+                      <Skeleton className="h-4 w-16" />
+                      <Skeleton className="h-4 w-16" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="sessions" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <Skeleton className="h-6 w-48" />
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {[...Array(5)].map((_, i) => (
+                  <div key={i} className="flex items-center justify-between p-4 border rounded-lg">
+                    <div className="space-y-2">
+                      <Skeleton className="h-5 w-40" />
+                      <Skeleton className="h-4 w-32" />
+                      <div className="flex space-x-4">
+                        <Skeleton className="h-3 w-20" />
+                        <Skeleton className="h-3 w-24" />
+                        <Skeleton className="h-3 w-16" />
+                      </div>
+                    </div>
+                    <div className="text-right space-y-1">
+                      <Skeleton className="h-4 w-16" />
+                      <Skeleton className="h-3 w-20" />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
