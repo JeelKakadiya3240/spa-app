@@ -8,25 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Loader2, Database, CheckCircle, AlertTriangle, Package, ShoppingBag, Info, Eye, Search } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import {
-  getAvailableTreatments,
-  getAvailableProducts,
-  getActiveLocations,
-  getPackages,
-  getProductInventoryByLocation,
-  checkProductAvailability,
-  testProductInventory,
-} from "@/lib/comprehensive-packages"
-import { createClient } from "@/lib/supabase"
 
 interface DatabaseTest {
   name: string
@@ -75,55 +57,9 @@ export default function TestPackagesPage() {
   const inspectDatabaseSchema = async () => {
     try {
       console.log("🔍 Inspecting database schema...")
-      const supabase = createClient()
 
-      const schemaResults: any = {}
-
-      // Test each table individually to see what exists
-      const tablesToTest = [
-        "treatments",
-        "products",
-        "locations",
-        "packages",
-        "package_treatments",
-        "package_products",
-        "package_locations",
-        "product_inventory",
-        "location_treatments",
-        "treatment_location_settings",
-        "client_profiles",
-        "package_sessions",
-      ]
-
-      for (const table of tablesToTest) {
-        try {
-          console.log(`🔍 Testing table: ${table}`)
-          const { data, error, count } = await supabase.from(table).select("*", { count: "exact" }).limit(1)
-
-          if (error) {
-            schemaResults[table] = {
-              exists: false,
-              error: error.message,
-              code: error.code,
-              hint: error.hint || null,
-            }
-            console.log(`❌ Table ${table} error:`, error)
-          } else {
-            schemaResults[table] = {
-              exists: true,
-              recordCount: count || 0,
-              sampleRecord: data?.[0] || null,
-            }
-            console.log(`✅ Table ${table} exists with ${count || 0} records`)
-          }
-        } catch (err) {
-          schemaResults[table] = {
-            exists: false,
-            error: err instanceof Error ? err.message : "Unknown error",
-          }
-          console.log(`❌ Table ${table} exception:`, err)
-        }
-      }
+      const response = await fetch("/api/test-database")
+      const schemaResults = await response.json()
 
       updateTest("Database Schema", "success", "Schema inspection complete", schemaResults)
       return schemaResults
@@ -141,204 +77,9 @@ export default function TestPackagesPage() {
   const deepInventoryDebug = async () => {
     try {
       console.log("🔍 Deep debugging product inventory...")
-      const supabase = createClient()
 
-      const debugInfo: InventoryDebugInfo = {
-        tableExists: false,
-        totalRecords: 0,
-        sampleRecords: [],
-        columnInfo: [],
-        joinTests: {
-          productsJoin: { success: false, records: 0 },
-          locationsJoin: { success: false, records: 0 },
-          fullJoin: { success: false, records: 0 },
-        },
-        locationBreakdown: {},
-      }
-
-      // Test 1: Basic table access
-      console.log("🔄 Testing basic product_inventory access...")
-      const {
-        data: basicData,
-        error: basicError,
-        count,
-      } = await supabase.from("product_inventory").select("*", { count: "exact" }).limit(5)
-
-      if (basicError) {
-        console.error("❌ Basic inventory access failed:", basicError)
-        return debugInfo
-      }
-
-      debugInfo.tableExists = true
-      debugInfo.totalRecords = count || 0
-      debugInfo.sampleRecords = basicData || []
-
-      console.log(`✅ Basic inventory access successful: ${count || 0} total records`)
-
-      // Test 2: Get column information
-      if (basicData && basicData.length > 0) {
-        debugInfo.columnInfo = Object.keys(basicData[0]).map((key) => ({
-          name: key,
-          type: typeof basicData[0][key],
-          sampleValue: basicData[0][key],
-        }))
-      }
-
-      // Test 3: Test products join
-      console.log("🔄 Testing products join...")
-      try {
-        const { data: productsJoinData, error: productsJoinError } = await supabase
-          .from("product_inventory")
-          .select(`
-            *,
-            products (
-              id,
-              name,
-              sku,
-              brand,
-              base_retail_price
-            )
-          `)
-          .limit(3)
-
-        if (productsJoinError) {
-          debugInfo.joinTests.productsJoin = {
-            success: false,
-            records: 0,
-            error: productsJoinError.message,
-          }
-          console.error("❌ Products join failed:", productsJoinError)
-        } else {
-          debugInfo.joinTests.productsJoin = {
-            success: true,
-            records: productsJoinData?.length || 0,
-          }
-          console.log(`✅ Products join successful: ${productsJoinData?.length || 0} records`)
-        }
-      } catch (err) {
-        debugInfo.joinTests.productsJoin = {
-          success: false,
-          records: 0,
-          error: err instanceof Error ? err.message : "Unknown error",
-        }
-      }
-
-      // Test 4: Test locations join
-      console.log("🔄 Testing locations join...")
-      try {
-        const { data: locationsJoinData, error: locationsJoinError } = await supabase
-          .from("product_inventory")
-          .select(`
-            *,
-            locations (
-              id,
-              name,
-              city,
-              state
-            )
-          `)
-          .limit(3)
-
-        if (locationsJoinError) {
-          debugInfo.joinTests.locationsJoin = {
-            success: false,
-            records: 0,
-            error: locationsJoinError.message,
-          }
-          console.error("❌ Locations join failed:", locationsJoinError)
-        } else {
-          debugInfo.joinTests.locationsJoin = {
-            success: true,
-            records: locationsJoinData?.length || 0,
-          }
-          console.log(`✅ Locations join successful: ${locationsJoinData?.length || 0} records`)
-        }
-      } catch (err) {
-        debugInfo.joinTests.locationsJoin = {
-          success: false,
-          records: 0,
-          error: err instanceof Error ? err.message : "Unknown error",
-        }
-      }
-
-      // Test 5: Test full join
-      console.log("🔄 Testing full join...")
-      try {
-        const { data: fullJoinData, error: fullJoinError } = await supabase
-          .from("product_inventory")
-          .select(`
-            *,
-            products (
-              id,
-              name,
-              sku,
-              brand,
-              base_retail_price
-            ),
-            locations (
-              id,
-              name,
-              city,
-              state
-            )
-          `)
-          .limit(3)
-
-        if (fullJoinError) {
-          debugInfo.joinTests.fullJoin = {
-            success: false,
-            records: 0,
-            error: fullJoinError.message,
-          }
-          console.error("❌ Full join failed:", fullJoinError)
-        } else {
-          debugInfo.joinTests.fullJoin = {
-            success: true,
-            records: fullJoinData?.length || 0,
-          }
-          console.log(`✅ Full join successful: ${fullJoinData?.length || 0} records`)
-        }
-      } catch (err) {
-        debugInfo.joinTests.fullJoin = {
-          success: false,
-          records: 0,
-          error: err instanceof Error ? err.message : "Unknown error",
-        }
-      }
-
-      // Test 6: Get location breakdown
-      console.log("🔄 Getting location breakdown...")
-      try {
-        const { data: locationData, error: locationError } = await supabase.from("product_inventory").select(`
-            location_id,
-            current_stock,
-            locations (
-              name
-            )
-          `)
-
-        if (!locationError && locationData) {
-          const breakdown: { [key: string]: { name: string; productCount: number; totalStock: number } } = {}
-
-          locationData.forEach((item) => {
-            const locationId = item.location_id
-            if (!breakdown[locationId]) {
-              breakdown[locationId] = {
-                name: (item.locations as any)?.name || "Unknown Location",
-                productCount: 0,
-                totalStock: 0,
-              }
-            }
-            breakdown[locationId].productCount += 1
-            breakdown[locationId].totalStock += item.current_stock || 0
-          })
-
-          debugInfo.locationBreakdown = breakdown
-          console.log("✅ Location breakdown complete:", breakdown)
-        }
-      } catch (err) {
-        console.error("❌ Location breakdown failed:", err)
-      }
+      const response = await fetch("/api/test-database?type=inventory")
+      const debugInfo = await response.json()
 
       setInventoryDebugInfo(debugInfo)
       return debugInfo
@@ -352,78 +93,9 @@ export default function TestPackagesPage() {
     setLoadingLocationDetails(true)
     try {
       console.log(`🔄 Loading details for location: ${locationId}`)
-      const supabase = createClient()
 
-      // Get location info
-      const { data: locationInfo, error: locationError } = await supabase
-        .from("locations")
-        .select("*")
-        .eq("id", locationId)
-        .single()
-
-      if (locationError) throw locationError
-
-      // Get inventory for this location
-      const { data: inventoryData, error: inventoryError } = await supabase
-        .from("product_inventory")
-        .select(`
-          *,
-          products (
-            id,
-            name,
-            sku,
-            brand,
-            base_retail_price,
-            category
-          )
-        `)
-        .eq("location_id", locationId)
-        .order("current_stock", { ascending: true })
-
-      if (inventoryError) throw inventoryError
-
-      // Get treatments available at this location
-      const { data: treatmentSettings, error: treatmentError } = await supabase
-        .from("treatment_location_settings")
-        .select(`
-          *,
-          treatments (
-            id,
-            name,
-            base_price,
-            duration_minutes
-          )
-        `)
-        .eq("location_id", locationId)
-        .eq("is_available", true)
-
-      // Calculate stats
-      const totalProducts = inventoryData?.length || 0
-      const totalStockValue =
-        inventoryData?.reduce(
-          (sum, item) => sum + (item.current_stock || 0) * (item.products?.base_retail_price || 0),
-          0,
-        ) || 0
-      const lowStockItems = inventoryData?.filter((item) => item.current_stock <= (item.reorder_level || 0)) || []
-      const outOfStockItems = inventoryData?.filter((item) => (item.current_stock || 0) === 0) || []
-
-      const details = {
-        location: locationInfo,
-        inventory: inventoryData || [],
-        treatments: treatmentSettings || [],
-        stats: {
-          totalProducts,
-          totalStockValue,
-          lowStockCount: lowStockItems.length,
-          outOfStockCount: outOfStockItems.length,
-          averageStockLevel:
-            totalProducts > 0
-              ? (inventoryData?.reduce((sum, item) => sum + (item.current_stock || 0), 0) || 0) / totalProducts
-              : 0,
-        },
-        lowStockItems,
-        outOfStockItems,
-      }
+      const response = await fetch(`/api/test-database?type=location&locationId=${locationId}`)
+      const details = await response.json()
 
       setSelectedLocationDetails(details)
       console.log("✅ Location details loaded:", details)
@@ -454,12 +126,19 @@ export default function TestPackagesPage() {
         return
       }
 
-      // Test 1: Load Treatments
+      // Test 1: Load Treatments with better error handling
       console.log("🔄 Step 2: Testing treatments...")
       try {
-        const treatments = await getAvailableTreatments()
-        updateTest("Load Treatments", "success", `Loaded ${treatments.length} treatments`, treatments)
-        console.log("✅ Treatments test passed:", treatments.length)
+        const response = await fetch("/api/test-database?type=treatments")
+        const result = await response.json()
+
+        if (result.success) {
+          updateTest("Load Treatments", "success", `Loaded ${result.data?.length || 0} treatments`, result.data)
+          console.log("✅ Treatments test passed:", result.data?.length || 0)
+        } else {
+          updateTest("Load Treatments", "error", result.message || "Failed to load treatments")
+          console.error("❌ Treatments test failed:", result.message)
+        }
       } catch (error) {
         updateTest("Load Treatments", "error", `Error: ${error instanceof Error ? error.message : "Unknown error"}`)
         console.error("❌ Treatments test failed:", error)
@@ -468,9 +147,16 @@ export default function TestPackagesPage() {
       // Test 2: Load Products
       console.log("🔄 Step 3: Testing products...")
       try {
-        const products = await getAvailableProducts()
-        updateTest("Load Products", "success", `Loaded ${products.length} products`, products)
-        console.log("✅ Products test passed:", products.length)
+        const response = await fetch("/api/test-database?type=products")
+        const result = await response.json()
+
+        if (result.success) {
+          updateTest("Load Products", "success", `Loaded ${result.data?.length || 0} products`, result.data)
+          console.log("✅ Products test passed:", result.data?.length || 0)
+        } else {
+          updateTest("Load Products", "error", result.message || "Failed to load products")
+          console.error("❌ Products test failed:", result.message)
+        }
       } catch (error) {
         updateTest("Load Products", "error", `Error: ${error instanceof Error ? error.message : "Unknown error"}`)
         console.error("❌ Products test failed:", error)
@@ -479,24 +165,38 @@ export default function TestPackagesPage() {
       // Test 3: Load Locations
       console.log("🔄 Step 4: Testing locations...")
       try {
-        const locationsData = await getActiveLocations()
-        updateTest("Load Locations", "success", `Loaded ${locationsData.length} locations`, locationsData)
-        setLocations(locationsData)
-        if (locationsData.length > 0) {
-          setSelectedLocation(locationsData[0].id)
+        const response = await fetch("/api/test-database?type=locations")
+        const result = await response.json()
+
+        if (result.success) {
+          updateTest("Load Locations", "success", `Loaded ${result.data?.length || 0} locations`, result.data)
+          setLocations(result.data || [])
+          if (result.data && result.data.length > 0) {
+            setSelectedLocation(result.data[0].id)
+          }
+          console.log("✅ Locations test passed:", result.data?.length || 0)
+        } else {
+          updateTest("Load Locations", "error", result.message || "Failed to load locations")
+          console.error("❌ Locations test failed:", result.message)
         }
-        console.log("✅ Locations test passed:", locationsData.length)
       } catch (error) {
         updateTest("Load Locations", "error", `Error: ${error instanceof Error ? error.message : "Unknown error"}`)
         console.error("❌ Locations test failed:", error)
       }
 
-      // Test 4: Load Packages
+      // Test 4: Load Packages with better error handling
       console.log("🔄 Step 5: Testing packages...")
       try {
-        const packagesData = await getPackages({ isActive: true })
-        updateTest("Load Packages", "success", `Loaded ${packagesData.length} packages`, packagesData)
-        console.log("✅ Packages test passed:", packagesData.length)
+        const response = await fetch("/api/test-database?type=packages")
+        const result = await response.json()
+
+        if (result.success) {
+          updateTest("Load Packages", "success", `Loaded ${result.data?.length || 0} packages`, result.data)
+          console.log("✅ Packages test passed:", result.data?.length || 0)
+        } else {
+          updateTest("Load Packages", "error", result.message || "Failed to load packages")
+          console.error("❌ Packages test failed:", result.message)
+        }
       } catch (error) {
         updateTest("Load Packages", "error", `Error: ${error instanceof Error ? error.message : "Unknown error"}`)
         console.error("❌ Packages test failed:", error)
@@ -505,25 +205,25 @@ export default function TestPackagesPage() {
       // Test 5: Product Inventory (Enhanced)
       console.log("🔄 Step 6: Testing product inventory with deep debugging...")
       try {
-        // Run comprehensive inventory test
-        const inventoryTestResult = await testProductInventory()
+        const response = await fetch("/api/test-database?type=inventory-test")
+        const result = await response.json()
 
         // Run deep debugging
         const debugInfo = await deepInventoryDebug()
 
-        if (inventoryTestResult.success && debugInfo?.tableExists) {
-          updateTest("Product Inventory", "success", inventoryTestResult.message, inventoryTestResult.data, debugInfo)
-          setInventoryDetails(inventoryTestResult.data)
+        if (result.success && debugInfo?.tableExists) {
+          updateTest("Product Inventory", "success", result.message, result.data, debugInfo)
+          setInventoryDetails(result.data)
           console.log("✅ Product inventory test passed with comprehensive debugging")
         } else {
           updateTest(
             "Product Inventory",
             "error",
-            inventoryTestResult.message || "Product inventory test failed during deep debugging",
-            inventoryTestResult.data,
+            result.message || "Product inventory test failed during deep debugging",
+            result.data,
             debugInfo,
           )
-          console.error("❌ Product inventory test failed:", inventoryTestResult.message)
+          console.error("❌ Product inventory test failed:", result.message)
         }
       } catch (error) {
         updateTest("Product Inventory", "error", `Error: ${error instanceof Error ? error.message : "Unknown error"}`)
@@ -564,35 +264,31 @@ export default function TestPackagesPage() {
 
     try {
       console.log("🔄 Testing location inventory for:", selectedLocation)
-      const inventory = await getProductInventoryByLocation(selectedLocation)
-      console.log("✅ Location inventory loaded:", inventory.length)
 
-      // Load comprehensive location details
-      await loadLocationSpecificDetails(selectedLocation)
+      const response = await fetch(`/api/test-database?type=location-inventory&locationId=${selectedLocation}`)
+      const result = await response.json()
 
-      toast({
-        title: "Location Inventory Test",
-        description: `Found ${inventory.length} products in inventory for selected location`,
-      })
+      if (result.success) {
+        console.log("✅ Location inventory loaded:", result.data?.length || 0)
 
-      // Test product availability check
-      if (inventory.length > 0) {
-        const testProducts = inventory.slice(0, 3).map((inv) => ({
-          product_id: inv.product_id,
-          quantity: Math.min((inv.current_stock || 0) + 1, 2), // Request slightly more than available
-        }))
+        // Load comprehensive location details
+        await loadLocationSpecificDetails(selectedLocation)
 
-        const availability = await checkProductAvailability(selectedLocation, testProducts)
-        console.log("✅ Product availability check:", availability)
+        toast({
+          title: "Location Inventory Test",
+          description: `Found ${result.data?.length || 0} products in inventory for selected location`,
+        })
 
         setInventoryDetails((prev: any) => ({
           ...prev,
           locationTest: {
-            inventory: inventory.length,
-            availability,
-            testProducts,
+            inventory: result.data?.length || 0,
+            availability: result.availability,
+            testProducts: result.testProducts,
           },
         }))
+      } else {
+        throw new Error(result.message || "Failed to test location inventory")
       }
     } catch (error) {
       console.error("❌ Location inventory test failed:", error)
@@ -1007,87 +703,6 @@ export default function TestPackagesPage() {
                   </Card>
                 </div>
               )}
-
-              {/* Error Details */}
-              {inventoryTestDetails?.joinTests && (
-                <div className="space-y-4">
-                  {!inventoryTestDetails.joinTests.productsJoin.success && (
-                    <Alert variant="destructive">
-                      <AlertTriangle className="h-4 w-4" />
-                      <AlertDescription>
-                        <strong>Products Join Failed:</strong> {inventoryTestDetails.joinTests.productsJoin.error}
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                  {!inventoryTestDetails.joinTests.locationsJoin.success && (
-                    <Alert variant="destructive">
-                      <AlertTriangle className="h-4 w-4" />
-                      <AlertDescription>
-                        <strong>Locations Join Failed:</strong> {inventoryTestDetails.joinTests.locationsJoin.error}
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                  {!inventoryTestDetails.joinTests.fullJoin.success && (
-                    <Alert variant="destructive">
-                      <AlertTriangle className="h-4 w-4" />
-                      <AlertDescription>
-                        <strong>Full Join Failed:</strong> {inventoryTestDetails.joinTests.fullJoin.error}
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                </div>
-              )}
-
-              {/* Column Information */}
-              {inventoryTestDetails?.columnInfo && inventoryTestDetails.columnInfo.length > 0 && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg">Table Structure</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b">
-                            <th className="text-left p-2">Column</th>
-                            <th className="text-left p-2">Type</th>
-                            <th className="text-left p-2">Sample Value</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {inventoryTestDetails.columnInfo.map((col: any, idx: number) => (
-                            <tr key={idx} className="border-b">
-                              <td className="p-2 font-mono text-xs">{col.name}</td>
-                              <td className="p-2 text-xs">{col.type}</td>
-                              <td className="p-2 text-xs truncate max-w-32">
-                                {col.sampleValue !== null ? String(col.sampleValue) : "null"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Sample Data */}
-              {inventoryTestDetails?.sampleRecords && inventoryTestDetails.sampleRecords.length > 0 && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg">Sample Records</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-3">
-                      {inventoryTestDetails.sampleRecords.map((record: any, idx: number) => (
-                        <div key={idx} className="p-3 bg-muted rounded">
-                          <pre className="text-xs overflow-auto">{JSON.stringify(record, null, 2)}</pre>
-                        </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -1121,208 +736,7 @@ export default function TestPackagesPage() {
                 <Button onClick={testLocationInventory} disabled={!selectedLocation}>
                   Analyze Location Inventory
                 </Button>
-                <Dialog open={showLocationModal} onOpenChange={setShowLocationModal}>
-                  <DialogTrigger asChild>
-                    <Button
-                      variant="outline"
-                      disabled={!selectedLocation}
-                      onClick={() => {
-                        if (selectedLocation) {
-                          loadLocationSpecificDetails(selectedLocation)
-                          setShowLocationModal(true)
-                        }
-                      }}
-                    >
-                      <Eye className="h-4 w-4 mr-2" />
-                      View Details
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
-                    <DialogHeader>
-                      <DialogTitle>Location Inventory Details</DialogTitle>
-                      <DialogDescription>
-                        Comprehensive analysis for {selectedLocationDetails?.location?.name || "Selected Location"}
-                      </DialogDescription>
-                    </DialogHeader>
-                    {loadingLocationDetails ? (
-                      <div className="text-center py-8">
-                        <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
-                        <p>Loading location details...</p>
-                      </div>
-                    ) : selectedLocationDetails ? (
-                      <div className="space-y-6">
-                        {/* Location Info */}
-                        <Card>
-                          <CardHeader>
-                            <CardTitle className="text-lg">Location Information</CardTitle>
-                          </CardHeader>
-                          <CardContent className="space-y-2">
-                            <div>
-                              <strong>Name:</strong> {selectedLocationDetails.location?.name}
-                            </div>
-                            <div>
-                              <strong>Address:</strong> {selectedLocationDetails.location?.address}
-                            </div>
-                            <div>
-                              <strong>City, State:</strong> {selectedLocationDetails.location?.city},{" "}
-                              {selectedLocationDetails.location?.state}
-                            </div>
-                            <div>
-                              <strong>Phone:</strong> {selectedLocationDetails.location?.phone || "Not provided"}
-                            </div>
-                          </CardContent>
-                        </Card>
-
-                        {/* Stats */}
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                          <Card>
-                            <CardContent className="pt-6">
-                              <div className="text-2xl font-bold">{selectedLocationDetails.stats?.totalProducts}</div>
-                              <p className="text-xs text-muted-foreground">Total Products</p>
-                            </CardContent>
-                          </Card>
-                          <Card>
-                            <CardContent className="pt-6">
-                              <div className="text-2xl font-bold">
-                                ${selectedLocationDetails.stats?.totalStockValue.toFixed(2)}
-                              </div>
-                              <p className="text-xs text-muted-foreground">Stock Value</p>
-                            </CardContent>
-                          </Card>
-                          <Card>
-                            <CardContent className="pt-6">
-                              <div className="text-2xl font-bold text-orange-600">
-                                {selectedLocationDetails.stats?.lowStockCount}
-                              </div>
-                              <p className="text-xs text-muted-foreground">Low Stock</p>
-                            </CardContent>
-                          </Card>
-                          <Card>
-                            <CardContent className="pt-6">
-                              <div className="text-2xl font-bold text-red-600">
-                                {selectedLocationDetails.stats?.outOfStockCount}
-                              </div>
-                              <p className="text-xs text-muted-foreground">Out of Stock</p>
-                            </CardContent>
-                          </Card>
-                        </div>
-
-                        {/* Low Stock Items */}
-                        {selectedLocationDetails.lowStockItems?.length > 0 && (
-                          <Card>
-                            <CardHeader>
-                              <CardTitle className="text-lg text-orange-600">Low Stock Items</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                              <div className="space-y-2">
-                                {selectedLocationDetails.lowStockItems.map((item: any, idx: number) => (
-                                  <div key={idx} className="flex justify-between items-center p-2 bg-orange-50 rounded">
-                                    <div>
-                                      <div className="font-medium">{item.products?.name}</div>
-                                      <div className="text-sm text-muted-foreground">{item.products?.brand}</div>
-                                    </div>
-                                    <Badge variant="outline" className="text-orange-600">
-                                      {item.current_stock} / {item.reorder_level} reorder level
-                                    </Badge>
-                                  </div>
-                                ))}
-                              </div>
-                            </CardContent>
-                          </Card>
-                        )}
-
-                        {/* Sample inventory */}
-                        <Card>
-                          <CardHeader>
-                            <CardTitle className="text-lg">Sample Inventory (First 10 items)</CardTitle>
-                          </CardHeader>
-                          <CardContent>
-                            <div className="space-y-2 max-h-64 overflow-y-auto">
-                              {selectedLocationDetails.inventory?.slice(0, 10).map((item: any, idx: number) => (
-                                <div key={idx} className="flex justify-between items-center p-2 bg-muted rounded">
-                                  <div>
-                                    <div className="font-medium">{item.products?.name || "Unknown Product"}</div>
-                                    <div className="text-sm text-muted-foreground">
-                                      {item.products?.brand} - ${item.products?.base_retail_price}
-                                    </div>
-                                  </div>
-                                  <div className="text-right">
-                                    <Badge variant="outline">Stock: {item.current_stock}</Badge>
-                                    <div className="text-xs text-muted-foreground mt-1">
-                                      Reorder: {item.reorder_level}
-                                    </div>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </CardContent>
-                        </Card>
-                      </div>
-                    ) : (
-                      <div className="text-center py-8">
-                        <p className="text-muted-foreground">No location details loaded</p>
-                      </div>
-                    )}
-                  </DialogContent>
-                </Dialog>
               </div>
-
-              {inventoryDetails?.locationTest && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-lg">Location Test Results</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-3">
-                        <div className="flex justify-between">
-                          <span>Products in Inventory:</span>
-                          <Badge variant="outline">{inventoryDetails.locationTest.inventory}</Badge>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Test Products:</span>
-                          <Badge variant="outline">{inventoryDetails.locationTest.testProducts?.length || 0}</Badge>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>All Available:</span>
-                          <Badge
-                            variant={
-                              inventoryDetails.locationTest.availability?.all_available ? "default" : "destructive"
-                            }
-                          >
-                            {inventoryDetails.locationTest.availability?.all_available ? "Yes" : "No"}
-                          </Badge>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-lg">Availability Details</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      {inventoryDetails.locationTest.availability?.items && (
-                        <div className="space-y-2 max-h-48 overflow-y-auto">
-                          {inventoryDetails.locationTest.availability.items.map((item: any, idx: number) => (
-                            <div key={idx} className="p-2 bg-muted rounded text-sm">
-                              <div className="flex justify-between items-center">
-                                <span className="font-medium">Product {idx + 1}</span>
-                                <Badge variant={item.is_available ? "default" : "destructive"}>
-                                  {item.is_available ? "Available" : "Insufficient"}
-                                </Badge>
-                              </div>
-                              <div className="text-xs text-muted-foreground mt-1">
-                                Required: {item.required_quantity} | Available: {item.available_quantity}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                </div>
-              )}
             </CardContent>
           </Card>
         </TabsContent>
