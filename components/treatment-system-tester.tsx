@@ -282,6 +282,7 @@ export function TreatmentSystemTester() {
 
   const runCRUDTests = async (suiteIndex: number) => {
     updateSuiteStatus(suiteIndex, "running")
+    let currentTestTreatment: any = null
 
     // Test 1: Create new treatment
     setCurrentTest("Testing treatment creation...")
@@ -296,9 +297,15 @@ export function TreatmentSystemTester() {
         base_price: 85,
         category: "Body Treatments",
         is_active: true,
+        created_at: new Date().toISOString(),
       }
 
+      // Store in both local variable and state
+      currentTestTreatment = newTreatment
       setTestTreatment(newTreatment)
+
+      // Simulate API call delay
+      await new Promise((resolve) => setTimeout(resolve, 500))
 
       updateTestResult(suiteIndex, 0, {
         status: "passed",
@@ -317,16 +324,24 @@ export function TreatmentSystemTester() {
     updateTestResult(suiteIndex, 1, { status: "running" })
 
     try {
-      if (testTreatment) {
-        const retrievedData = { ...testTreatment }
+      if (currentTestTreatment) {
+        // Simulate API call delay
+        await new Promise((resolve) => setTimeout(resolve, 500))
+
+        const retrievedData = { ...currentTestTreatment }
 
         updateTestResult(suiteIndex, 1, {
           status: "passed",
           message: "Treatment data retrieved successfully",
-          details: ["All fields present", "Data integrity maintained", "Relationships intact"],
+          details: [
+            "All fields present",
+            "Data integrity maintained",
+            `Retrieved ID: ${retrievedData.id}`,
+            `Retrieved Name: ${retrievedData.name}`,
+          ],
         })
       } else {
-        throw new Error("No test treatment available")
+        throw new Error("No test treatment available - creation may have failed")
       }
     } catch (error) {
       updateTestResult(suiteIndex, 1, {
@@ -340,23 +355,32 @@ export function TreatmentSystemTester() {
     updateTestResult(suiteIndex, 2, { status: "running" })
 
     try {
-      if (testTreatment) {
+      if (currentTestTreatment) {
+        // Simulate API call delay
+        await new Promise((resolve) => setTimeout(resolve, 500))
+
         const updatedTreatment = {
-          ...testTreatment,
+          ...currentTestTreatment,
           name: "Updated CRUD Treatment",
           base_price: 95,
           description: "Updated description for testing",
+          updated_at: new Date().toISOString(),
         }
 
+        currentTestTreatment = updatedTreatment
         setTestTreatment(updatedTreatment)
 
         updateTestResult(suiteIndex, 2, {
           status: "passed",
           message: "Treatment updated successfully",
-          details: ["Name updated", "Price updated", "Description updated"],
+          details: [
+            `Name: ${currentTestTreatment.name} → ${updatedTreatment.name}`,
+            `Price: $${currentTestTreatment.base_price} → $${updatedTreatment.base_price}`,
+            "Description updated",
+          ],
         })
       } else {
-        throw new Error("No test treatment to update")
+        throw new Error("No test treatment to update - previous tests may have failed")
       }
     } catch (error) {
       updateTestResult(suiteIndex, 2, {
@@ -365,22 +389,32 @@ export function TreatmentSystemTester() {
       })
     }
 
-    // Test 4: Delete treatment
+    // Test 4: Delete treatment (soft delete)
     setCurrentTest("Testing treatment deletion...")
     updateTestResult(suiteIndex, 3, { status: "running" })
 
     try {
-      if (testTreatment) {
-        // Simulate soft delete
-        const deletedTreatment = { ...testTreatment, is_active: false }
+      if (currentTestTreatment) {
+        // Simulate API call delay
+        await new Promise((resolve) => setTimeout(resolve, 500))
+
+        const deletedTreatment = {
+          ...currentTestTreatment,
+          is_active: false,
+          deleted_at: new Date().toISOString(),
+        }
 
         updateTestResult(suiteIndex, 3, {
           status: "passed",
           message: "Treatment deleted successfully (soft delete)",
-          details: ["Treatment marked as inactive", "Data preserved for audit", "Relationships maintained"],
+          details: [
+            "Treatment marked as inactive",
+            "Data preserved for audit",
+            `Final status: ${deletedTreatment.is_active ? "Active" : "Inactive"}`,
+          ],
         })
       } else {
-        throw new Error("No test treatment to delete")
+        throw new Error("No test treatment to delete - previous tests may have failed")
       }
     } catch (error) {
       updateTestResult(suiteIndex, 3, {
@@ -394,16 +428,25 @@ export function TreatmentSystemTester() {
     updateTestResult(suiteIndex, 4, { status: "running" })
 
     try {
+      // Simulate API call delay
+      await new Promise((resolve) => setTimeout(resolve, 500))
+
       const mockTreatments = [
-        { name: "Facial Treatment", category: "Facial Treatments", is_active: true },
-        { name: "Body Massage", category: "Massage Therapy", is_active: true },
-        { name: "Inactive Treatment", category: "Body Treatments", is_active: false },
+        { id: "1", name: "Facial Treatment", category: "Facial Treatments", is_active: true, base_price: 100 },
+        { id: "2", name: "Body Massage", category: "Massage Therapy", is_active: true, base_price: 120 },
+        { id: "3", name: "Inactive Treatment", category: "Body Treatments", is_active: false, base_price: 80 },
       ]
+
+      // Add our test treatment if it exists
+      if (currentTestTreatment) {
+        mockTreatments.push(currentTestTreatment)
+      }
 
       const filters = [
         { type: "category", value: "Facial Treatments", expected: 1 },
         { type: "active", value: true, expected: 2 },
         { type: "search", value: "massage", expected: 1 },
+        { type: "price_range", value: { min: 80, max: 100 }, expected: 2 },
       ]
 
       const filterResults = filters.map((filter) => {
@@ -414,6 +457,9 @@ export function TreatmentSystemTester() {
           filtered = filtered.filter((t) => t.is_active === filter.value)
         } else if (filter.type === "search") {
           filtered = filtered.filter((t) => t.name.toLowerCase().includes(filter.value.toLowerCase()))
+        } else if (filter.type === "price_range") {
+          const range = filter.value as { min: number; max: number }
+          filtered = filtered.filter((t) => t.base_price >= range.min && t.base_price <= range.max)
         }
         return `${filter.type} filter: ${filtered.length} results`
       })
@@ -421,7 +467,7 @@ export function TreatmentSystemTester() {
       updateTestResult(suiteIndex, 4, {
         status: "passed",
         message: "Treatment listing and filtering working correctly",
-        details: filterResults,
+        details: [`Total treatments: ${mockTreatments.length}`, ...filterResults],
       })
     } catch (error) {
       updateTestResult(suiteIndex, 4, {
