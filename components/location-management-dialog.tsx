@@ -54,6 +54,7 @@ import {
   calculateFinalPrice,
   calculateFinalDuration,
 } from "@/lib/locations"
+import { supabase } from "@/supabase"
 
 interface LocationManagementDialogProps {
   location: Location | null
@@ -78,6 +79,10 @@ export function LocationManagementDialog({
   const [priceHistory, setPriceHistory] = useState<LocationTreatmentPriceHistory[]>([])
   const [allLocations, setAllLocations] = useState<Location[]>([])
   const [copyFromLocationId, setCopyFromLocationId] = useState<string>("")
+
+  const [editingHours, setEditingHours] = useState(false)
+  const [locationHours, setLocationHours] = useState<any[]>([])
+  const [hoursUpdates, setHoursUpdates] = useState<Record<number, any>>({})
 
   // Stats
   const [locationStats, setLocationStats] = useState({
@@ -113,6 +118,16 @@ export function LocationManagementDialog({
     >
   >({})
 
+  const DAYS_OF_WEEK = [
+    { value: 1, label: "Monday" },
+    { value: 2, label: "Tuesday" },
+    { value: 3, label: "Wednesday" },
+    { value: 4, label: "Thursday" },
+    { value: 5, label: "Friday" },
+    { value: 6, label: "Saturday" },
+    { value: 0, label: "Sunday" },
+  ]
+
   useEffect(() => {
     if (location && open) {
       setLocationData(location)
@@ -136,13 +151,19 @@ export function LocationManagementDialog({
     setLoading(true)
     try {
       // Load all data in parallel
-      const [treatments, available, staff, unassigned, history, locations] = await Promise.all([
+      const [treatments, available, staff, unassigned, history, locations, hours] = await Promise.all([
         getLocationTreatments(location.id),
         getAvailableTreatments(location.id),
         getLocationStaff(location.id),
         getUnassignedUsers(),
         getLocationTreatmentPriceHistory(location.id),
         getAllLocations(),
+        // Load operating hours
+        supabase
+          .from("location_operating_hours")
+          .select("*")
+          .eq("location_id", location.id)
+          .order("day_of_week"),
       ])
 
       setLocationTreatments(treatments)
@@ -150,6 +171,7 @@ export function LocationManagementDialog({
       setLocationStaff(staff)
       setUnassignedUsers(unassigned)
       setPriceHistory(history)
+      setLocationHours(hours.data || [])
 
       // Filter out current location from copy options
       if (locations.success && locations.locations) {
@@ -182,6 +204,55 @@ export function LocationManagementDialog({
       toast({
         title: "Error",
         description: "Failed to load location data",
+        variant: "destructive",
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleHoursChange = (dayOfWeek: number, field: string, value: any) => {
+    setHoursUpdates((prev) => ({
+      ...prev,
+      [dayOfWeek]: {
+        ...prev[dayOfWeek],
+        day_of_week: dayOfWeek,
+        location_id: location.id,
+        [field]: value,
+      },
+    }))
+  }
+
+  const handleSaveHours = async () => {
+    if (!location) return
+
+    setLoading(true)
+    try {
+      for (const [dayOfWeek, hours] of Object.entries(hoursUpdates)) {
+        const { error } = await supabase.from("location_operating_hours").upsert({
+          location_id: location.id,
+          day_of_week: Number.parseInt(dayOfWeek),
+          is_closed: hours.is_closed || false,
+          open_time: hours.open_time || "09:00:00",
+          close_time: hours.close_time || "18:00:00",
+          updated_at: new Date().toISOString(),
+        })
+
+        if (error) throw error
+      }
+
+      await loadLocationData()
+      setEditingHours(false)
+      setHoursUpdates({})
+      toast({
+        title: "Success",
+        description: "Operating hours updated successfully",
+      })
+    } catch (error) {
+      console.error("Error updating hours:", error)
+      toast({
+        title: "Error",
+        description: "Failed to update operating hours",
         variant: "destructive",
       })
     } finally {
@@ -456,6 +527,14 @@ export function LocationManagementDialog({
     }
   }
 
+  const formatTime = (timeString: string | undefined) => {
+    if (!timeString) return "Not set"
+    const [hours, minutes] = timeString.slice(0, 5).split(":")
+    const period = Number.parseInt(hours) < 12 ? "AM" : "PM"
+    const formattedHours = Number.parseInt(hours) % 12 || 12
+    return `${formattedHours}:${minutes} ${period}`
+  }
+
   if (!location) return null
 
   return (
@@ -636,6 +715,100 @@ export function LocationManagementDialog({
                             <Mail className="h-4 w-4 text-muted-foreground" />
                             <p>{locationData?.email || "No email"}</p>
                           </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {/* Location Operating Hours */}
+                  <Card>
+                    <CardHeader className="flex flex-row items-center justify-between">
+                      <div>
+                        <CardTitle>Operating Hours</CardTitle>
+                        <CardDescription>Set the operating hours for each day of the week</CardDescription>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEditingHours(!editingHours)}
+                        disabled={loading}
+                      >
+                        {editingHours ? <X className="h-4 w-4" /> : <Edit2 className="h-4 w-4" />}
+                        {editingHours ? "Cancel" : "Edit Hours"}
+                      </Button>
+                    </CardHeader>
+                    <CardContent>
+                      {editingHours ? (
+                        <div className="space-y-4">
+                          {DAYS_OF_WEEK.map((day) => {
+                            const dayHours = locationHours.find((h) => h.day_of_week === day.value)
+                            return (
+                              <div key={day.value} className="flex items-center gap-4 p-3 border rounded-lg">
+                                <div className="w-24 font-medium">{day.label}</div>
+                                <div className="flex items-center gap-2">
+                                  <Switch
+                                    checked={!dayHours?.is_closed}
+                                    onCheckedChange={(checked) => handleHoursChange(day.value, "is_closed", !checked)}
+                                  />
+                                  <span className="text-sm">Open</span>
+                                </div>
+                                {!dayHours?.is_closed && (
+                                  <>
+                                    <div className="flex items-center gap-2">
+                                      <Label className="text-sm">Open:</Label>
+                                      <Input
+                                        type="time"
+                                        value={dayHours?.open_time?.slice(0, 5) || "09:00"}
+                                        onChange={(e) =>
+                                          handleHoursChange(day.value, "open_time", e.target.value + ":00")
+                                        }
+                                        className="w-24"
+                                      />
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <Label className="text-sm">Close:</Label>
+                                      <Input
+                                        type="time"
+                                        value={dayHours?.close_time?.slice(0, 5) || "18:00"}
+                                        onChange={(e) =>
+                                          handleHoursChange(day.value, "close_time", e.target.value + ":00")
+                                        }
+                                        className="w-24"
+                                      />
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            )
+                          })}
+                          <div className="flex justify-end">
+                            <Button onClick={handleSaveHours} disabled={loading}>
+                              <Save className="h-4 w-4 mr-2" />
+                              Save Hours
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {DAYS_OF_WEEK.map((day) => {
+                            const dayHours = locationHours.find((h) => h.day_of_week === day.value)
+                            return (
+                              <div key={day.value} className="flex items-center justify-between p-2 border rounded">
+                                <span className="font-medium">{day.label}</span>
+                                <div>
+                                  {dayHours?.is_closed ? (
+                                    <Badge variant="secondary">Closed</Badge>
+                                  ) : dayHours ? (
+                                    <span className="text-sm">
+                                      {formatTime(dayHours.open_time)} - {formatTime(dayHours.close_time)}
+                                    </span>
+                                  ) : (
+                                    <Badge variant="outline">Not set</Badge>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
                         </div>
                       )}
                     </CardContent>
