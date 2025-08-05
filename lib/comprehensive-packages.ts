@@ -234,7 +234,7 @@ async function safelyUpdateRelationships(table: string, packageId: string, inser
 }
 
 // Package CRUD operations
-export async function getPackages(filters: { locationId?: string } = {}): Promise<Package[]> {
+export async function getPackages(filters: { locationId?: string; isActive?: boolean } = {}): Promise<Package[]> {
   try {
     console.log("🔄 getPackages called with filters:", filters)
 
@@ -283,6 +283,10 @@ export async function getPackages(filters: { locationId?: string } = {}): Promis
 
     if (filters.locationId) {
       query = query.eq("package_locations.location_id", filters.locationId)
+    }
+
+    if (filters.isActive !== undefined) {
+      query = query.eq("is_active", filters.isActive)
     }
 
     const { data: packages, error } = await query
@@ -948,7 +952,7 @@ export async function getAvailableTreatments(): Promise<Treatment[]> {
   try {
     const { data, error } = await supabaseAdmin
       .from("treatments")
-      .select("id, name, base_price, duration, description, is_active")
+      .select("id, name, base_price, duration_minutes as duration, description, is_active")
       .eq("is_active", true)
       .order("name")
 
@@ -1251,31 +1255,78 @@ export async function getLocationAvailability(
   }
 }
 
-// Export missing functions for compatibility
-export async function testProductInventory(locationId: string, productId: string, quantity: number) {
+// Test product inventory system
+export async function testProductInventory(): Promise<{
+  success: boolean
+  message: string
+  data?: any
+}> {
   try {
-    const { data, error } = await supabaseAdmin
-      .from("product_inventory")
-      .select("current_stock")
-      .eq("location_id", locationId)
-      .eq("product_id", productId)
-      .single()
+    console.log("🧪 Testing product inventory system...")
 
-    if (error) {
-      console.error("Error checking product inventory:", error)
-      return { available: false, current_stock: 0 }
+    // Test 1: Check if product_inventory table exists and has data
+    const { data: inventoryData, error: inventoryError } = await supabaseAdmin
+      .from("product_inventory")
+      .select("*")
+      .limit(5)
+
+    if (inventoryError) {
+      console.error("❌ Product inventory table error:", inventoryError)
+      return {
+        success: false,
+        message: `Product inventory table error: ${inventoryError.message}`,
+      }
     }
+
+    console.log("✅ Product inventory table accessible, records:", inventoryData?.length || 0)
+
+    // Test 2: Test inventory with product joins
+    const { data: joinData, error: joinError } = await supabaseAdmin
+      .from("product_inventory")
+      .select(`
+        *,
+        products (
+          id,
+          name,
+          sku,
+          base_retail_price
+        ),
+        locations (
+          id,
+          name
+        )
+      `)
+      .limit(3)
+
+    if (joinError) {
+      console.error("❌ Product inventory join error:", joinError)
+      return {
+        success: false,
+        message: `Product inventory join error: ${joinError.message}`,
+      }
+    }
+
+    console.log("✅ Product inventory joins working, records:", joinData?.length || 0)
 
     return {
-      available: data.current_stock >= quantity,
-      current_stock: data.current_stock,
+      success: true,
+      message: `Product inventory system working correctly. Found ${inventoryData?.length || 0} inventory records with ${joinData?.length || 0} successful joins.`,
+      data: {
+        inventoryRecords: inventoryData?.length || 0,
+        joinRecords: joinData?.length || 0,
+        sampleInventory: joinData?.slice(0, 3) || [],
+      },
     }
   } catch (error) {
-    console.error("Error in testProductInventory:", error)
-    return { available: false, current_stock: 0 }
+    console.error("❌ Product inventory test failed:", error)
+    return {
+      success: false,
+      message: `Product inventory test failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+    }
   }
 }
 
+// Get product inventory by location
 export async function getProductInventoryByLocation(locationId: string) {
   try {
     const { data, error } = await supabaseAdmin
@@ -1304,6 +1355,7 @@ export async function getProductInventoryByLocation(locationId: string) {
   }
 }
 
+// Check product availability for packages
 export async function checkProductAvailability(
   locationId: string,
   productRequirements: Array<{ product_id: string; quantity: number }>,

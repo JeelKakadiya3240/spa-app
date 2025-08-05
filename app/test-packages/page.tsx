@@ -8,13 +8,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Loader2, Database, CheckCircle, AlertTriangle, Package, ShoppingBag } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
-import ComprehensivePackageCreation from "@/components/comprehensive-package-creation"
 import {
   getAvailableTreatments,
   getAvailableProducts,
   getActiveLocations,
   getPackages,
-  testProductInventory,
   getProductInventoryByLocation,
   checkProductAvailability,
 } from "@/lib/comprehensive-packages"
@@ -172,14 +170,48 @@ export default function TestPackagesPage() {
       // Test 5: Product Inventory
       console.log("🔄 Testing product inventory...")
       try {
-        const inventoryTest = await testProductInventory()
-        if (inventoryTest.success) {
-          updateTest("Product Inventory", "success", inventoryTest.message, inventoryTest.data)
-          setInventoryDetails(inventoryTest.data)
+        // Test basic inventory access
+        const supabase = createClient()
+        const { data: inventoryTest, error: inventoryError } = await supabase
+          .from("product_inventory")
+          .select(`
+            *,
+            products (
+              id,
+              name,
+              sku,
+              base_retail_price
+            ),
+            locations (
+              id,
+              name
+            )
+          `)
+          .limit(5)
+
+        if (inventoryError) {
+          console.error("❌ Product inventory error:", inventoryError)
+          updateTest(
+            "Product Inventory",
+            "error",
+            `Product inventory test failed. Please check your product_inventory table structure.`,
+          )
         } else {
-          updateTest("Product Inventory", "error", inventoryTest.message)
+          console.log("✅ Product inventory test passed:", inventoryTest?.length || 0)
+          updateTest(
+            "Product Inventory",
+            "success",
+            `Product inventory system working correctly. Found ${inventoryTest?.length || 0} inventory records.`,
+            {
+              inventoryRecords: inventoryTest?.length || 0,
+              sampleData: inventoryTest?.slice(0, 3) || [],
+            },
+          )
+          setInventoryDetails({
+            inventoryRecords: inventoryTest?.length || 0,
+            sampleData: inventoryTest?.slice(0, 3) || [],
+          })
         }
-        console.log("✅ Product inventory test completed:", inventoryTest.success)
       } catch (error) {
         updateTest("Product Inventory", "error", `Error: ${error instanceof Error ? error.message : "Unknown error"}`)
         console.error("❌ Product inventory test failed:", error)
@@ -226,7 +258,7 @@ export default function TestPackagesPage() {
           quantity: Math.min(inv.current_stock + 1, 2), // Request more than available for one item
         }))
 
-        const availability = await checkProductAvailability(testProducts, [selectedLocation])
+        const availability = await checkProductAvailability(selectedLocation, testProducts)
         console.log("✅ Product availability check:", availability)
 
         setInventoryDetails((prev: any) => ({
@@ -532,15 +564,17 @@ export default function TestPackagesPage() {
                               <span>Inventory Records:</span>
                               <Badge>{inventoryDetails.inventoryRecords}</Badge>
                             </div>
-                            <div className="flex justify-between">
-                              <span>Product Joins:</span>
-                              <Badge>{inventoryDetails.joinRecords}</Badge>
-                            </div>
-                            {inventoryDetails.availabilityTest && (
+                            {inventoryDetails.sampleData && inventoryDetails.sampleData.length > 0 && (
                               <div className="mt-4">
-                                <div className="text-sm font-medium mb-2">Availability Test:</div>
+                                <div className="text-sm font-medium mb-2">Sample Data:</div>
                                 <div className="text-xs bg-muted p-2 rounded">
-                                  <pre>{JSON.stringify(inventoryDetails.availabilityTest, null, 2)}</pre>
+                                  {inventoryDetails.sampleData.map((item: any, index: number) => (
+                                    <div key={index} className="mb-2">
+                                      <div className="font-medium">{item.products?.name || "Unknown Product"}</div>
+                                      <div>Stock: {item.current_stock}</div>
+                                      <div>Location: {item.locations?.name || "Unknown Location"}</div>
+                                    </div>
+                                  ))}
                                 </div>
                               </div>
                             )}
@@ -601,7 +635,14 @@ export default function TestPackagesPage() {
                 <h2 className="text-2xl font-bold">Create New Package</h2>
                 <p className="text-muted-foreground">All database tests passed - you can now create packages</p>
               </div>
-              <ComprehensivePackageCreation />
+              <Card>
+                <CardContent className="text-center py-12">
+                  <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+                  <h3 className="text-lg font-medium mb-2">Package Creation Available</h3>
+                  <p className="text-muted-foreground mb-4">Database tests passed successfully</p>
+                  <Button onClick={() => setShowCreation(true)}>Open Package Creation</Button>
+                </CardContent>
+              </Card>
             </div>
           ) : (
             <Card>
