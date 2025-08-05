@@ -1,3 +1,5 @@
+"use client"
+
 import { TreatmentSystemTester } from "@/components/treatment-system-tester"
 
 export default function TestTreatmentsPage() {

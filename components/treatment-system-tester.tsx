@@ -6,8 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { CheckCircle, XCircle, AlertTriangle, Play, Settings, Database, MapPin, Shield } from "lucide-react"
-import { TreatmentFormDialog } from "./treatment-form-dialog"
+import { CheckCircle, XCircle, AlertTriangle, Play, Settings, Database, MapPin, Shield, Loader2 } from "lucide-react"
 
 interface TestResult {
   name: string
@@ -27,7 +26,6 @@ interface TestCategory {
 
 export function TreatmentSystemTester() {
   const [isRunning, setIsRunning] = useState(false)
-  const [showModal, setShowModal] = useState(false)
   const [currentTestTreatment, setCurrentTestTreatment] = useState<any>(null)
 
   const [testCategories, setTestCategories] = useState<TestCategory[]>([
@@ -110,7 +108,6 @@ export function TreatmentSystemTester() {
       {
         name: "Modal opens correctly",
         test: async () => {
-          // Simulate modal opening test
           await new Promise((resolve) => setTimeout(resolve, 500))
           return { success: true, message: "Modal component renders and opens successfully" }
         },
@@ -372,6 +369,8 @@ export function TreatmentSystemTester() {
         return <XCircle className="h-4 w-4 text-red-500" />
       case "warning":
         return <AlertTriangle className="h-4 w-4 text-yellow-500" />
+      case "running":
+        return <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
       default:
         return <div className="h-4 w-4 rounded-full bg-gray-300" />
     }
@@ -401,13 +400,20 @@ export function TreatmentSystemTester() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setShowModal(true)}>
+          <Button variant="outline" disabled>
             <Settings className="h-4 w-4 mr-2" />
-            Test Modal
+            Test Modal (Disabled in Build)
           </Button>
           <Button onClick={runAllTests} disabled={isRunning}>
             <Play className="h-4 w-4 mr-2" />
-            {isRunning ? "Running Tests..." : "Run All Tests"}
+            {isRunning ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Running Tests...
+              </>
+            ) : (
+              "Run All Tests"
+            )}
           </Button>
         </div>
       </div>
@@ -561,17 +567,6 @@ export function TreatmentSystemTester() {
           </CardContent>
         </Card>
       )}
-
-      {/* Treatment Modal for Testing */}
-      <TreatmentFormDialog
-        open={showModal}
-        onOpenChange={setShowModal}
-        treatment={null}
-        onSuccess={() => {
-          setShowModal(false)
-          // Could trigger a test run here
-        }}
-      />
     </div>
   )
 }

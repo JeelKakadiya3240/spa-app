@@ -19,17 +19,15 @@ export default function TestTreatmentsLoading() {
         <CardHeader>
           <Skeleton className="h-6 w-32" />
         </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <Skeleton className="h-2 w-full" />
-            <div className="grid grid-cols-4 gap-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="text-center space-y-2">
-                  <Skeleton className="h-8 w-12 mx-auto" />
-                  <Skeleton className="h-4 w-16 mx-auto" />
-                </div>
-              ))}
-            </div>
+        <CardContent className="space-y-4">
+          <Skeleton className="h-2 w-full" />
+          <div className="grid grid-cols-4 gap-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="text-center space-y-2">
+                <Skeleton className="h-8 w-12 mx-auto" />
+                <Skeleton className="h-4 w-16 mx-auto" />
+              </div>
+            ))}
           </div>
         </CardContent>
       </Card>
@@ -51,7 +49,7 @@ export default function TestTreatmentsLoading() {
               {Array.from({ length: 4 }).map((_, j) => (
                 <div key={j} className="text-center space-y-2">
                   <Skeleton className="h-6 w-8 mx-auto" />
-                  <Skeleton className="h-4 w-12 mx-auto" />
+                  <Skeleton className="h-3 w-12 mx-auto" />
                 </div>
               ))}
             </div>
