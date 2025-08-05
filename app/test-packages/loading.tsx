@@ -1,7 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Database, ShoppingBag, Eye, Package } from "lucide-react"
+import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs"
+import { Database, Package, ShoppingBag, Eye } from "lucide-react"
 
 export default function TestPackagesLoading() {
   return (
@@ -13,13 +13,11 @@ export default function TestPackagesLoading() {
 
       <Tabs defaultValue="tests" className="w-full">
         <TabsList className="grid w-full grid-cols-5">
-          <TabsTrigger value="tests">Database Tests</TabsTrigger>
-          <TabsTrigger value="schema">Schema Debug</TabsTrigger>
-          <TabsTrigger value="inventory">Inventory Debug</TabsTrigger>
-          <TabsTrigger value="locations">Location Analysis</TabsTrigger>
-          <TabsTrigger value="creation" disabled>
-            Package Creation
-          </TabsTrigger>
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
         </TabsList>
 
         <TabsContent value="tests" className="space-y-6">
@@ -28,10 +26,12 @@ export default function TestPackagesLoading() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Database className="h-5 w-5" />
-                Database Connection Tests
+                <Skeleton className="h-6 w-48" />
                 <Skeleton className="h-6 w-20" />
               </CardTitle>
-              <CardDescription>Comprehensive verification of all database tables and functions</CardDescription>
+              <CardDescription>
+                <Skeleton className="h-4 w-96" />
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -39,10 +39,10 @@ export default function TestPackagesLoading() {
                   <div key={index} className="p-4 rounded-lg border bg-blue-50 border-blue-200">
                     <div className="flex items-center gap-2 mb-2">
                       <Skeleton className="h-4 w-4 rounded-full" />
-                      <Skeleton className="h-4 w-24" />
+                      <Skeleton className="h-5 w-32" />
                     </div>
-                    <Skeleton className="h-3 w-32 mb-2" />
-                    <Skeleton className="h-5 w-16" />
+                    <Skeleton className="h-4 w-24 mb-2" />
+                    <Skeleton className="h-4 w-16" />
                   </div>
                 ))}
               </div>
@@ -50,13 +50,6 @@ export default function TestPackagesLoading() {
               <div className="flex gap-4">
                 <Skeleton className="h-10 w-32" />
                 <Skeleton className="h-10 w-40" />
-              </div>
-
-              <div className="p-4 rounded-lg border border-blue-200 bg-blue-50">
-                <div className="flex items-center gap-2">
-                  <Skeleton className="h-4 w-4 rounded-full" />
-                  <Skeleton className="h-4 w-64" />
-                </div>
               </div>
             </CardContent>
           </Card>
@@ -76,7 +69,6 @@ export default function TestPackagesLoading() {
                         <Skeleton className="h-3 w-20" />
                       </div>
                     ))}
-                    <Skeleton className="h-3 w-24 mx-auto" />
                   </div>
                 </CardContent>
               </Card>
@@ -89,13 +81,15 @@ export default function TestPackagesLoading() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Database className="h-5 w-5" />
-                Database Schema Inspection & Debug
+                <Skeleton className="h-6 w-64" />
               </CardTitle>
-              <CardDescription>Detailed analysis of database tables, structure, and relationships</CardDescription>
+              <CardDescription>
+                <Skeleton className="h-4 w-80" />
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="text-center py-8">
-                <Skeleton className="h-8 w-8 rounded-full mx-auto mb-4" />
+                <Skeleton className="h-8 w-8 mx-auto mb-4 rounded-full" />
                 <Skeleton className="h-4 w-48 mx-auto" />
               </div>
             </CardContent>
@@ -107,19 +101,14 @@ export default function TestPackagesLoading() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <ShoppingBag className="h-5 w-5" />
-                Product Inventory Deep Debug Analysis
+                <Skeleton className="h-6 w-80" />
               </CardTitle>
               <CardDescription>
-                Comprehensive debugging of product inventory system with detailed diagnostics
+                <Skeleton className="h-4 w-96" />
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              <div className="p-4 rounded-lg border border-blue-200 bg-blue-50">
-                <div className="flex items-center gap-2">
-                  <Skeleton className="h-4 w-4 rounded-full" />
-                  <Skeleton className="h-4 w-64" />
-                </div>
-              </div>
+              <Skeleton className="h-12 w-full" />
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {/* Table Status */}
@@ -185,14 +174,16 @@ export default function TestPackagesLoading() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Eye className="h-5 w-5" />
-                Location-Specific Inventory Analysis
+                <Skeleton className="h-6 w-80" />
               </CardTitle>
-              <CardDescription>Detailed analysis of inventory by individual locations</CardDescription>
+              <CardDescription>
+                <Skeleton className="h-4 w-96" />
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex gap-4 items-end">
                 <div className="flex-1">
-                  <Skeleton className="h-4 w-32 mb-2" />
+                  <Skeleton className="h-4 w-48 mb-2" />
                   <Skeleton className="h-10 w-full" />
                 </div>
                 <Skeleton className="h-10 w-40" />
@@ -207,7 +198,7 @@ export default function TestPackagesLoading() {
             <CardContent className="text-center py-12">
               <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
               <Skeleton className="h-6 w-48 mx-auto mb-2" />
-              <Skeleton className="h-4 w-64 mx-auto mb-4" />
+              <Skeleton className="h-4 w-80 mx-auto mb-4" />
               <Skeleton className="h-10 w-32 mx-auto" />
             </CardContent>
           </Card>
