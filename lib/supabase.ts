@@ -13,11 +13,11 @@ if (!supabaseAnonKey) {
   throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable")
 }
 
+console.log("🔍 [DEBUG] Supabase URL:", supabaseUrl)
+console.log("🔍 [DEBUG] Anon Key:", supabaseAnonKey ? "✅ Set" : "❌ Missing")
+
 // Client-side Supabase client
 export function createClient() {
-  console.log("🔍 [DEBUG] Supabase URL:", process.env.NEXT_PUBLIC_SUPABASE_URL)
-  console.log("🔍 [DEBUG] Anon Key:", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? "✅ Set" : "❌ Missing")
-
   return createBrowserClient(supabaseUrl, supabaseAnonKey)
 }
 

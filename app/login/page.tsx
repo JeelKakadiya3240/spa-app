@@ -1,10 +1,8 @@
 "use client"
 
 import type React from "react"
-
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { createClient } from "@/lib/supabase"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -25,44 +23,34 @@ export default function LoginPage() {
     setError("")
 
     try {
-      console.log("🔍 [DEBUG] Attempting login with:", email)
-      const supabase = createClient()
+      console.log("🔍 [DEBUG] Attempting mock login with:", email)
 
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      })
+      // Mock authentication for v0 viewer
+      if (email === "admin@jsospa.com" && password === "admin123") {
+        // Set mock session in localStorage
+        localStorage.setItem(
+          "spa_session",
+          JSON.stringify({
+            user: {
+              id: "mock-user-id",
+              email: email,
+              role: "admin",
+            },
+            expires_at: Date.now() + 24 * 60 * 60 * 1000, // 24 hours
+          }),
+        )
 
-      if (error) {
-        console.error("❌ [DEBUG] Login error:", error)
-        setError(error.message)
-        return
+        console.log("✅ [DEBUG] Mock login successful")
+
+        // Redirect to dashboard
+        router.push("/dashboard")
+        router.refresh()
+      } else {
+        setError("Invalid credentials. Use admin@jsospa.com / admin123")
       }
-
-      console.log("✅ [DEBUG] Login successful:", data)
-
-      // Send session data to server to set cookies
-      const response = await fetch("/api/auth/session", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        }),
-      })
-
-      if (!response.ok) {
-        throw new Error("Failed to set session")
-      }
-
-      // Redirect to dashboard
-      router.push("/dashboard")
-      router.refresh()
     } catch (error) {
       console.error("❌ [DEBUG] Login process error:", error)
-      setError(error instanceof Error ? error.message : "An error occurred during login")
+      setError("An error occurred during login")
     } finally {
       setLoading(false)
     }

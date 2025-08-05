@@ -1,70 +1,34 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import {
-  Plus,
-  Search,
-  MoreHorizontal,
-  Edit,
-  Trash2,
-  MapPin,
-  Clock,
-  DollarSign,
-  Loader2,
-  AlertCircle,
-} from "lucide-react"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { LocationSwitcher } from "@/components/location-switcher"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Plus, Search, Edit, Trash2, MapPin, Clock, DollarSign, Package, AlertCircle, CheckCircle } from "lucide-react"
 import { TreatmentFormDialog } from "@/components/treatment-form-dialog"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
-import { useToast } from "@/hooks/use-toast"
-import { getTreatments, getTreatmentAddons, deleteTreatment } from "@/lib/treatments"
-import { getCategories } from "@/lib/categories"
-import { getAllLocations } from "@/lib/locations"
+import { LocationSwitcher } from "@/components/location-switcher"
 
 interface Treatment {
   id: string
   name: string
   description: string
-  base_price: number
   duration: number
-  treatment_categories?: string
-  consent_required: boolean
-  consent_text?: string
+  base_price: number
+  category: string
   is_active: boolean
-  created_at: string
-  updated_at: string
-  category?: {
-    id: string
-    name: string
-    color: string
-  }
-  location_settings?: Array<{
-    id: string
+  location_settings?: {
     location_id: string
-    treatment_id: string
+    location_name: string
+    custom_price?: number
     is_available: boolean
-    price?: number
-    duration?: number
-  }>
+  }[]
 }
 
 interface TreatmentAddon {
@@ -72,29 +36,21 @@ interface TreatmentAddon {
   name: string
   description: string
   price: number
-  base_price: number
   duration: number
-  treatment_id?: string
+  category: string
   is_active: boolean
-  consent_required?: boolean
-  consent_text?: string
-  created_at: string
 }
 
 interface Location {
   id: string
   name: string
   slug: string
-  city: string
-  state: string
-  is_active: boolean
 }
 
 interface Category {
   id: string
   name: string
-  color: string
-  description?: string
+  description: string
 }
 
 export default function AdminTreatmentsPage() {
@@ -104,128 +60,172 @@ export default function AdminTreatmentsPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [selectedLocation, setSelectedLocation] = useState<string>("all")
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
-  const [selectedLocation, setSelectedLocation] = useState<string>("all")
-  const [currentLocationId, setCurrentLocationId] = useState<string>("")
-  const [showTreatmentDialog, setShowTreatmentDialog] = useState(false)
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [editingTreatment, setEditingTreatment] = useState<Treatment | null>(null)
-  const [deletingTreatment, setDeletingTreatment] = useState<Treatment | null>(null)
-  const { toast } = useToast()
 
+  // Mock data for v0 viewer
   useEffect(() => {
-    loadData()
+    const loadMockData = async () => {
+      setLoading(true)
+      try {
+        // Simulate API delay
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+
+        // Mock locations
+        const mockLocations: Location[] = [
+          { id: "1", name: "Downtown Spa", slug: "downtown" },
+          { id: "2", name: "Wellness Center", slug: "wellness" },
+          { id: "3", name: "Resort Spa", slug: "resort" },
+        ]
+
+        // Mock categories
+        const mockCategories: Category[] = [
+          { id: "1", name: "Facial Treatments", description: "Face care and rejuvenation" },
+          { id: "2", name: "Body Treatments", description: "Full body wellness" },
+          { id: "3", name: "Massage Therapy", description: "Therapeutic massage services" },
+          { id: "4", name: "Wellness Packages", description: "Combined treatment packages" },
+        ]
+
+        // Mock treatments
+        const mockTreatments: Treatment[] = [
+          {
+            id: "1",
+            name: "Deep Cleansing Facial",
+            description: "A thorough facial treatment that cleanses and purifies the skin",
+            duration: 60,
+            base_price: 120,
+            category: "Facial Treatments",
+            is_active: true,
+            location_settings: [
+              { location_id: "1", location_name: "Downtown Spa", custom_price: 130, is_available: true },
+              { location_id: "2", location_name: "Wellness Center", is_available: true },
+              { location_id: "3", location_name: "Resort Spa", custom_price: 150, is_available: true },
+            ],
+          },
+          {
+            id: "2",
+            name: "Swedish Massage",
+            description: "Relaxing full-body massage using traditional Swedish techniques",
+            duration: 90,
+            base_price: 180,
+            category: "Massage Therapy",
+            is_active: true,
+            location_settings: [
+              { location_id: "1", location_name: "Downtown Spa", is_available: true },
+              { location_id: "2", location_name: "Wellness Center", custom_price: 170, is_available: true },
+              { location_id: "3", location_name: "Resort Spa", custom_price: 200, is_available: true },
+            ],
+          },
+          {
+            id: "3",
+            name: "Hot Stone Therapy",
+            description: "Therapeutic massage using heated stones to relax muscles",
+            duration: 75,
+            base_price: 200,
+            category: "Massage Therapy",
+            is_active: true,
+            location_settings: [
+              { location_id: "1", location_name: "Downtown Spa", is_available: false },
+              { location_id: "2", location_name: "Wellness Center", is_available: true },
+              { location_id: "3", location_name: "Resort Spa", custom_price: 220, is_available: true },
+            ],
+          },
+          {
+            id: "4",
+            name: "Body Wrap Treatment",
+            description: "Detoxifying body wrap with natural ingredients",
+            duration: 45,
+            base_price: 95,
+            category: "Body Treatments",
+            is_active: true,
+            location_settings: [
+              { location_id: "1", location_name: "Downtown Spa", custom_price: 100, is_available: true },
+              { location_id: "2", location_name: "Wellness Center", is_available: true },
+              { location_id: "3", location_name: "Resort Spa", is_available: true },
+            ],
+          },
+          {
+            id: "5",
+            name: "Couples Massage Package",
+            description: "Romantic massage experience for two people",
+            duration: 120,
+            base_price: 350,
+            category: "Wellness Packages",
+            is_active: true,
+            location_settings: [
+              { location_id: "1", location_name: "Downtown Spa", is_available: false },
+              { location_id: "2", location_name: "Wellness Center", custom_price: 320, is_available: true },
+              { location_id: "3", location_name: "Resort Spa", custom_price: 380, is_available: true },
+            ],
+          },
+        ]
+
+        // Mock addons
+        const mockAddons: TreatmentAddon[] = [
+          {
+            id: "1",
+            name: "Aromatherapy Enhancement",
+            description: "Add essential oils to any treatment",
+            price: 25,
+            duration: 0,
+            category: "Enhancement",
+            is_active: true,
+          },
+          {
+            id: "2",
+            name: "Hot Towel Service",
+            description: "Warm towel treatment for ultimate relaxation",
+            price: 15,
+            duration: 5,
+            category: "Enhancement",
+            is_active: true,
+          },
+          {
+            id: "3",
+            name: "Scalp Massage Add-on",
+            description: "Relaxing scalp massage addition",
+            price: 30,
+            duration: 15,
+            category: "Massage",
+            is_active: true,
+          },
+          {
+            id: "4",
+            name: "Paraffin Hand Treatment",
+            description: "Moisturizing paraffin treatment for hands",
+            price: 20,
+            duration: 10,
+            category: "Enhancement",
+            is_active: true,
+          },
+        ]
+
+        setLocations(mockLocations)
+        setCategories(mockCategories)
+        setTreatments(mockTreatments)
+        setAddons(mockAddons)
+        setError(null)
+      } catch (err) {
+        console.error("Error loading data:", err)
+        setError("Failed to load treatments data")
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadMockData()
   }, [])
 
-  const loadData = async () => {
-    try {
-      setLoading(true)
-      setError(null)
-
-      console.log("🔄 Loading treatments data...")
-
-      // Load all data in parallel
-      const [treatmentsData, addonsData, locationsResult, categoriesData] = await Promise.allSettled([
-        getTreatments(),
-        getTreatmentAddons(),
-        getAllLocations(),
-        getCategories(),
-      ])
-
-      // Handle treatments
-      if (treatmentsData.status === "fulfilled") {
-        console.log("✅ Treatments loaded:", treatmentsData.value.length)
-        setTreatments(treatmentsData.value)
-      } else {
-        console.error("❌ Failed to load treatments:", treatmentsData.reason)
-      }
-
-      // Handle addons
-      if (addonsData.status === "fulfilled") {
-        console.log("✅ Addons loaded:", addonsData.value.length)
-        setAddons(addonsData.value)
-      } else {
-        console.error("❌ Failed to load addons:", addonsData.reason)
-      }
-
-      // Handle locations
-      if (locationsResult.status === "fulfilled" && locationsResult.value.success) {
-        console.log("✅ Locations loaded:", locationsResult.value.locations?.length)
-        setLocations(locationsResult.value.locations || [])
-
-        // Set first location as default if none selected
-        if (!currentLocationId && locationsResult.value.locations && locationsResult.value.locations.length > 0) {
-          setCurrentLocationId(locationsResult.value.locations[0].id)
-        }
-      } else {
-        console.error(
-          "❌ Failed to load locations:",
-          locationsResult.status === "rejected" ? locationsResult.reason : "No locations",
-        )
-      }
-
-      // Handle categories
-      if (categoriesData.status === "fulfilled") {
-        console.log("✅ Categories loaded:", categoriesData.value?.length)
-        setCategories(categoriesData.value || [])
-      } else {
-        console.error("❌ Failed to load categories:", categoriesData.reason)
-      }
-    } catch (err) {
-      console.error("❌ Error loading data:", err)
-      setError(err instanceof Error ? err.message : "Failed to load data")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleCreateTreatment = () => {
-    setEditingTreatment(null)
-    setShowTreatmentDialog(true)
-  }
-
-  const handleEditTreatment = (treatment: Treatment) => {
-    setEditingTreatment(treatment)
-    setShowTreatmentDialog(true)
-  }
-
-  const handleDeleteTreatment = async (treatment: Treatment) => {
-    try {
-      const success = await deleteTreatment(treatment.id)
-      if (success) {
-        await loadData()
-        setDeletingTreatment(null)
-        toast({
-          title: "Success",
-          description: "Treatment deleted successfully",
-        })
-      }
-    } catch (error) {
-      console.error("Error deleting treatment:", error)
-      toast({
-        title: "Error",
-        description: "Failed to delete treatment",
-        variant: "destructive",
-      })
-    }
-  }
-
-  const handleTreatmentSaved = () => {
-    loadData()
-    setShowTreatmentDialog(false)
-    setEditingTreatment(null)
-  }
-
-  const handleLocationChange = (locationId: string) => {
-    setCurrentLocationId(locationId)
-  }
-
+  // Filter treatments based on search and filters
   const filteredTreatments = treatments.filter((treatment) => {
     const matchesSearch =
       treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      treatment.description?.toLowerCase().includes(searchTerm.toLowerCase())
+      treatment.description.toLowerCase().includes(searchTerm.toLowerCase())
 
-    const matchesCategory = selectedCategory === "all" || treatment.treatment_categories === selectedCategory
+    const matchesCategory = selectedCategory === "all" || treatment.category === selectedCategory
 
     const matchesLocation =
       selectedLocation === "all" ||
@@ -234,144 +234,177 @@ export default function AdminTreatmentsPage() {
     return matchesSearch && matchesCategory && matchesLocation
   })
 
-  const stats = {
-    totalTreatments: treatments.length,
-    activeTreatments: treatments.filter((t) => t.is_active).length,
-    totalAddons: addons.length,
-    activeAddons: addons.filter((a) => a.is_active).length,
-    withLocations: treatments.filter((t) => t.location_settings && t.location_settings.length > 0).length,
-    avgDuration:
-      treatments.length > 0
-        ? Math.round(treatments.reduce((sum, t) => sum + (t.duration || 0), 0) / treatments.length)
-        : 0,
-    avgPrice:
-      treatments.length > 0
-        ? Math.round(treatments.reduce((sum, t) => sum + (t.base_price || 0), 0) / treatments.length)
-        : 0,
+  const handleCreateTreatment = async (treatmentData: any) => {
+    try {
+      // Mock creation
+      const newTreatment: Treatment = {
+        id: Date.now().toString(),
+        ...treatmentData,
+        is_active: true,
+      }
+
+      setTreatments((prev) => [...prev, newTreatment])
+      setIsCreateDialogOpen(false)
+    } catch (error) {
+      console.error("Error creating treatment:", error)
+    }
   }
 
-  const formatPrice = (price: number) => {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(price || 0)
+  const handleEditTreatment = async (treatmentData: any) => {
+    try {
+      // Mock update
+      setTreatments((prev) => prev.map((t) => (t.id === editingTreatment?.id ? { ...t, ...treatmentData } : t)))
+      setEditingTreatment(null)
+    } catch (error) {
+      console.error("Error updating treatment:", error)
+    }
+  }
+
+  const handleDeleteTreatment = async (treatmentId: string) => {
+    if (confirm("Are you sure you want to delete this treatment?")) {
+      try {
+        // Mock deletion (soft delete)
+        setTreatments((prev) => prev.map((t) => (t.id === treatmentId ? { ...t, is_active: false } : t)))
+      } catch (error) {
+        console.error("Error deleting treatment:", error)
+      }
+    }
+  }
+
+  const getLocationPrice = (treatment: Treatment, locationId: string) => {
+    const locationSetting = treatment.location_settings?.find((ls) => ls.location_id === locationId)
+    return locationSetting?.custom_price || treatment.base_price
+  }
+
+  const isAvailableAtLocation = (treatment: Treatment, locationId: string) => {
+    const locationSetting = treatment.location_settings?.find((ls) => ls.location_id === locationId)
+    return locationSetting?.is_available ?? true
   }
 
   if (loading) {
     return (
-      <div className="container mx-auto p-6">
-        <div className="flex items-center justify-center h-64">
-          <div className="text-center">
-            <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
-            <p className="text-muted-foreground">Loading treatments...</p>
+      <div className="container mx-auto p-6 space-y-6">
+        <div className="flex justify-between items-center">
+          <div>
+            <Skeleton className="h-8 w-48 mb-2" />
+            <Skeleton className="h-4 w-96" />
           </div>
+          <Skeleton className="h-10 w-32" />
         </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          {[...Array(4)].map((_, i) => (
+            <Card key={i}>
+              <CardHeader className="pb-2">
+                <Skeleton className="h-4 w-24" />
+              </CardHeader>
+              <CardContent>
+                <Skeleton className="h-8 w-16" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-6 w-32" />
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              {[...Array(5)].map((_, i) => (
+                <div key={i} className="flex items-center space-x-4">
+                  <Skeleton className="h-4 w-48" />
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-4 w-16" />
+                  <Skeleton className="h-4 w-20" />
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="container mx-auto p-6">
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       </div>
     )
   }
 
   return (
     <div className="container mx-auto p-6 space-y-6">
-      {error && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-
-      {/* Header with Location Switcher */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold">Treatment Management</h1>
-          <p className="text-muted-foreground">Manage treatments, add-ons, and location settings</p>
+          <p className="text-muted-foreground">Manage treatments, pricing, and availability across all locations</p>
         </div>
-
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          {/* Location Switcher for Admin */}
-          <div className="w-full sm:w-auto">
-            <LocationSwitcher
-              currentLocationId={currentLocationId}
-              onLocationChange={handleLocationChange}
-              variant="compact"
-            />
-          </div>
-
-          <Button onClick={handleCreateTreatment}>
+        <div className="flex items-center gap-2">
+          <LocationSwitcher
+            locations={locations}
+            selectedLocation={selectedLocation}
+            onLocationChange={setSelectedLocation}
+          />
+          <Button onClick={() => setIsCreateDialogOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />
             Add Treatment
           </Button>
         </div>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
+      {/* Statistics Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Treatments</CardTitle>
+            <Package className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.totalTreatments}</div>
-            <p className="text-xs text-muted-foreground">{stats.activeTreatments} active</p>
+            <div className="text-2xl font-bold">{treatments.filter((t) => t.is_active).length}</div>
+            <p className="text-xs text-muted-foreground">{treatments.filter((t) => !t.is_active).length} inactive</p>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Total Add-ons</CardTitle>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Treatment Add-ons</CardTitle>
+            <Plus className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.totalAddons}</div>
-            <p className="text-xs text-muted-foreground">{stats.activeAddons} active</p>
+            <div className="text-2xl font-bold">{addons.filter((a) => a.is_active).length}</div>
+            <p className="text-xs text-muted-foreground">Available add-ons</p>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">With Locations</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.withLocations}</div>
-            <p className="text-xs text-muted-foreground">assigned to locations</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Avg Duration</CardTitle>
+            <Clock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.avgDuration}</div>
-            <p className="text-xs text-muted-foreground">minutes</p>
+            <div className="text-2xl font-bold">
+              {Math.round(treatments.reduce((acc, t) => acc + t.duration, 0) / treatments.length)} min
+            </div>
+            <p className="text-xs text-muted-foreground">Average treatment time</p>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Avg Price</CardTitle>
+            <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{formatPrice(stats.avgPrice)}</div>
-            <p className="text-xs text-muted-foreground">base price</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Categories</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{categories.length}</div>
-            <p className="text-xs text-muted-foreground">available</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Locations</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{locations.length}</div>
-            <p className="text-xs text-muted-foreground">available</p>
+            <div className="text-2xl font-bold">
+              ${Math.round(treatments.reduce((acc, t) => acc + t.base_price, 0) / treatments.length)}
+            </div>
+            <p className="text-xs text-muted-foreground">Average base price</p>
           </CardContent>
         </Card>
       </div>
@@ -402,7 +435,6 @@ export default function AdminTreatmentsPage() {
                     />
                   </div>
                 </div>
-
                 <Select value={selectedCategory} onValueChange={setSelectedCategory}>
                   <SelectTrigger className="w-full sm:w-48">
                     <SelectValue placeholder="All Categories" />
@@ -410,25 +442,8 @@ export default function AdminTreatmentsPage() {
                   <SelectContent>
                     <SelectItem value="all">All Categories</SelectItem>
                     {categories.map((category) => (
-                      <SelectItem key={category.id} value={category.id}>
-                        <div className="flex items-center gap-2">
-                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: category.color }} />
-                          {category.name}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                <Select value={selectedLocation} onValueChange={setSelectedLocation}>
-                  <SelectTrigger className="w-full sm:w-48">
-                    <SelectValue placeholder="All Locations" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Locations</SelectItem>
-                    {locations.map((location) => (
-                      <SelectItem key={location.id} value={location.id}>
-                        {location.name}
+                      <SelectItem key={category.id} value={category.name}>
+                        {category.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -441,152 +456,140 @@ export default function AdminTreatmentsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Treatments ({filteredTreatments.length})</CardTitle>
-              <CardDescription>Manage your spa treatments and their settings</CardDescription>
+              <CardDescription>Manage your treatment catalog and location-specific settings</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="rounded-md border">
+              <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
+                      <TableHead>Treatment</TableHead>
                       <TableHead>Category</TableHead>
-                      <TableHead>Price</TableHead>
                       <TableHead>Duration</TableHead>
+                      <TableHead>Base Price</TableHead>
                       <TableHead>Locations</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredTreatments.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center py-8">
-                          <div className="text-muted-foreground">
-                            {treatments.length === 0
-                              ? "No treatments found. Click 'Add Treatment' to create your first treatment."
-                              : "No treatments found matching your criteria"}
+                    {filteredTreatments.map((treatment) => (
+                      <TableRow key={treatment.id}>
+                        <TableCell>
+                          <div>
+                            <div className="font-medium">{treatment.name}</div>
+                            <div className="text-sm text-muted-foreground">{treatment.description}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="secondary">{treatment.category}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center">
+                            <Clock className="h-4 w-4 mr-1 text-muted-foreground" />
+                            {treatment.duration} min
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center">
+                            <DollarSign className="h-4 w-4 mr-1 text-muted-foreground" />
+                            {treatment.base_price}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {treatment.location_settings?.map((ls) => (
+                              <Badge
+                                key={ls.location_id}
+                                variant={ls.is_available ? "default" : "secondary"}
+                                className="text-xs"
+                              >
+                                <MapPin className="h-3 w-3 mr-1" />
+                                {ls.location_name}
+                                {ls.custom_price && <span className="ml-1">${ls.custom_price}</span>}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={treatment.is_active ? "default" : "secondary"}>
+                            {treatment.is_active ? (
+                              <>
+                                <CheckCircle className="h-3 w-3 mr-1" />
+                                Active
+                              </>
+                            ) : (
+                              <>
+                                <AlertCircle className="h-3 w-3 mr-1" />
+                                Inactive
+                              </>
+                            )}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            <Button variant="outline" size="sm" onClick={() => setEditingTreatment(treatment)}>
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleDeleteTreatment(treatment.id)}
+                              className="text-destructive hover:text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>
-                    ) : (
-                      filteredTreatments.map((treatment) => (
-                        <TableRow key={treatment.id}>
-                          <TableCell>
-                            <div>
-                              <div className="font-medium">{treatment.name}</div>
-                              {treatment.description && (
-                                <div className="text-sm text-muted-foreground line-clamp-1">
-                                  {treatment.description}
-                                </div>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            {treatment.category ? (
-                              <Badge
-                                variant="secondary"
-                                style={{
-                                  backgroundColor: treatment.category.color + "20",
-                                  color: treatment.category.color,
-                                  borderColor: treatment.category.color + "40",
-                                }}
-                              >
-                                {treatment.category.name}
-                              </Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">No category</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1">
-                              <DollarSign className="h-3 w-3" />
-                              {treatment.base_price || 0}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {treatment.duration || 0}m
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1">
-                              <MapPin className="h-3 w-3" />
-                              {treatment.location_settings?.filter((ls) => ls.is_available).length || 0}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant={treatment.is_active ? "default" : "secondary"}>
-                              {treatment.is_active ? "Active" : "Inactive"}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="sm">
-                                  <MoreHorizontal className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => handleEditTreatment(treatment)}>
-                                  <Edit className="h-4 w-4 mr-2" />
-                                  Edit
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => setDeletingTreatment(treatment)}
-                                  className="text-destructive"
-                                >
-                                  <Trash2 className="h-4 w-4 mr-2" />
-                                  Delete
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
+                    ))}
                   </TableBody>
                 </Table>
               </div>
+
+              {filteredTreatments.length === 0 && (
+                <div className="text-center py-8">
+                  <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No treatments found</h3>
+                  <p className="text-muted-foreground mb-4">
+                    {searchTerm || selectedCategory !== "all" || selectedLocation !== "all"
+                      ? "Try adjusting your filters"
+                      : "Get started by creating your first treatment"}
+                  </p>
+                  <Button onClick={() => setIsCreateDialogOpen(true)}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add Treatment
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
 
         <TabsContent value="addons">
-          <TreatmentAddonManager addons={addons} treatments={treatments} onAddonsChange={loadData} />
+          <TreatmentAddonManager addons={addons} onAddonsChange={setAddons} />
         </TabsContent>
       </Tabs>
 
-      {/* Treatment Form Dialog */}
+      {/* Dialogs */}
       <TreatmentFormDialog
-        open={showTreatmentDialog}
-        onOpenChange={setShowTreatmentDialog}
-        treatment={editingTreatment}
+        open={isCreateDialogOpen}
+        onOpenChange={setIsCreateDialogOpen}
+        onSubmit={handleCreateTreatment}
         locations={locations}
         categories={categories}
-        onSaved={handleTreatmentSaved}
       />
 
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={!!deletingTreatment} onOpenChange={() => setDeletingTreatment(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Treatment</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete "{deletingTreatment?.name}"? This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => deletingTreatment && handleDeleteTreatment(deletingTreatment)}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {editingTreatment && (
+        <TreatmentFormDialog
+          open={!!editingTreatment}
+          onOpenChange={(open) => !open && setEditingTreatment(null)}
+          onSubmit={handleEditTreatment}
+          treatment={editingTreatment}
+          locations={locations}
+          categories={categories}
+        />
+      )}
     </div>
   )
 }
