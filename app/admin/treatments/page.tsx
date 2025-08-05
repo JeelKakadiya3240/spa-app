@@ -10,7 +10,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Plus, Search, Edit, Trash2, MapPin, Clock, DollarSign, Package, AlertCircle, CheckCircle } from "lucide-react"
+import {
+  Plus,
+  Search,
+  Edit,
+  Trash2,
+  MapPin,
+  Clock,
+  DollarSign,
+  Package,
+  AlertCircle,
+  CheckCircle,
+  Globe,
+} from "lucide-react"
 import { TreatmentFormDialog } from "@/components/treatment-form-dialog"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { LocationSwitcher } from "@/components/location-switcher"
@@ -45,6 +57,8 @@ interface Location {
   id: string
   name: string
   slug: string
+  city?: string
+  state?: string
 }
 
 interface Category {
@@ -76,9 +90,10 @@ export default function AdminTreatmentsPage() {
 
         // Mock locations
         const mockLocations: Location[] = [
-          { id: "1", name: "Downtown Spa", slug: "downtown" },
-          { id: "2", name: "Wellness Center", slug: "wellness" },
-          { id: "3", name: "Resort Spa", slug: "resort" },
+          { id: "1", name: "Downtown Spa", slug: "downtown", city: "Downtown", state: "CA" },
+          { id: "2", name: "Wellness Center", slug: "wellness", city: "Midtown", state: "CA" },
+          { id: "3", name: "Resort Spa", slug: "resort", city: "Resort", state: "CA" },
+          { id: "4", name: "Beach Club Spa", slug: "beach", city: "Coastal", state: "CA" },
         ]
 
         // Mock categories
@@ -103,6 +118,7 @@ export default function AdminTreatmentsPage() {
               { location_id: "1", location_name: "Downtown Spa", custom_price: 130, is_available: true },
               { location_id: "2", location_name: "Wellness Center", is_available: true },
               { location_id: "3", location_name: "Resort Spa", custom_price: 150, is_available: true },
+              { location_id: "4", location_name: "Beach Club Spa", custom_price: 140, is_available: true },
             ],
           },
           {
@@ -117,6 +133,7 @@ export default function AdminTreatmentsPage() {
               { location_id: "1", location_name: "Downtown Spa", is_available: true },
               { location_id: "2", location_name: "Wellness Center", custom_price: 170, is_available: true },
               { location_id: "3", location_name: "Resort Spa", custom_price: 200, is_available: true },
+              { location_id: "4", location_name: "Beach Club Spa", is_available: false },
             ],
           },
           {
@@ -131,6 +148,7 @@ export default function AdminTreatmentsPage() {
               { location_id: "1", location_name: "Downtown Spa", is_available: false },
               { location_id: "2", location_name: "Wellness Center", is_available: true },
               { location_id: "3", location_name: "Resort Spa", custom_price: 220, is_available: true },
+              { location_id: "4", location_name: "Beach Club Spa", custom_price: 210, is_available: true },
             ],
           },
           {
@@ -145,6 +163,7 @@ export default function AdminTreatmentsPage() {
               { location_id: "1", location_name: "Downtown Spa", custom_price: 100, is_available: true },
               { location_id: "2", location_name: "Wellness Center", is_available: true },
               { location_id: "3", location_name: "Resort Spa", is_available: true },
+              { location_id: "4", location_name: "Beach Club Spa", custom_price: 105, is_available: true },
             ],
           },
           {
@@ -159,6 +178,22 @@ export default function AdminTreatmentsPage() {
               { location_id: "1", location_name: "Downtown Spa", is_available: false },
               { location_id: "2", location_name: "Wellness Center", custom_price: 320, is_available: true },
               { location_id: "3", location_name: "Resort Spa", custom_price: 380, is_available: true },
+              { location_id: "4", location_name: "Beach Club Spa", custom_price: 360, is_available: true },
+            ],
+          },
+          {
+            id: "6",
+            name: "Aromatherapy Massage",
+            description: "Relaxing massage with essential oils",
+            duration: 60,
+            base_price: 160,
+            category: "Massage Therapy",
+            is_active: true,
+            location_settings: [
+              { location_id: "1", location_name: "Downtown Spa", is_available: true },
+              { location_id: "2", location_name: "Wellness Center", is_available: true },
+              { location_id: "3", location_name: "Resort Spa", custom_price: 175, is_available: true },
+              { location_id: "4", location_name: "Beach Club Spa", is_available: false },
             ],
           },
         ]
@@ -281,6 +316,52 @@ export default function AdminTreatmentsPage() {
     return locationSetting?.is_available ?? true
   }
 
+  // Get statistics based on selected location
+  const getLocationStats = () => {
+    if (selectedLocation === "all") {
+      return {
+        totalTreatments: treatments.filter((t) => t.is_active).length,
+        avgDuration:
+          treatments.length > 0
+            ? Math.round(treatments.reduce((acc, t) => acc + t.duration, 0) / treatments.length)
+            : 0,
+        avgPrice:
+          treatments.length > 0
+            ? Math.round(treatments.reduce((acc, t) => acc + t.base_price, 0) / treatments.length)
+            : 0,
+      }
+    } else {
+      const locationTreatments = treatments.filter(
+        (t) =>
+          t.is_active &&
+          (t.location_settings || []).some((ls) => ls.location_id === selectedLocation && ls.is_available),
+      )
+      return {
+        totalTreatments: locationTreatments.length,
+        avgDuration:
+          locationTreatments.length > 0
+            ? Math.round(locationTreatments.reduce((acc, t) => acc + t.duration, 0) / locationTreatments.length)
+            : 0,
+        avgPrice:
+          locationTreatments.length > 0
+            ? Math.round(
+                locationTreatments.reduce((acc, t) => {
+                  const locationSetting = (t.location_settings || []).find((ls) => ls.location_id === selectedLocation)
+                  const price = locationSetting?.custom_price || t.base_price
+                  return acc + price
+                }, 0) / locationTreatments.length,
+              )
+            : 0,
+      }
+    }
+  }
+
+  const stats = getLocationStats()
+  const selectedLocationName =
+    selectedLocation === "all"
+      ? "All Locations"
+      : locations.find((l) => l.id === selectedLocation)?.name || "Unknown Location"
+
   if (loading) {
     return (
       <div className="container mx-auto p-6 space-y-6">
@@ -344,12 +425,21 @@ export default function AdminTreatmentsPage() {
         <div>
           <h1 className="text-3xl font-bold">Treatment Management</h1>
           <p className="text-muted-foreground">Manage treatments, pricing, and availability across all locations</p>
+          {selectedLocation !== "all" && (
+            <div className="flex items-center gap-2 mt-2">
+              <Badge variant="outline" className="flex items-center gap-1">
+                <MapPin className="h-3 w-3" />
+                Viewing: {selectedLocationName}
+              </Badge>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <LocationSwitcher
             locations={locations}
             selectedLocation={selectedLocation}
             onLocationChange={setSelectedLocation}
+            showAllOption={true}
           />
           <Button onClick={() => setIsCreateDialogOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />
@@ -362,12 +452,18 @@ export default function AdminTreatmentsPage() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Treatments</CardTitle>
+            <CardTitle className="text-sm font-medium">
+              {selectedLocation === "all" ? "Total Treatments" : "Available Treatments"}
+            </CardTitle>
             <Package className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{treatments.filter((t) => t.is_active).length}</div>
-            <p className="text-xs text-muted-foreground">{treatments.filter((t) => !t.is_active).length} inactive</p>
+            <div className="text-2xl font-bold">{stats.totalTreatments}</div>
+            <p className="text-xs text-muted-foreground">
+              {selectedLocation === "all"
+                ? `${treatments.filter((t) => !t.is_active).length} inactive`
+                : `at ${selectedLocationName}`}
+            </p>
           </CardContent>
         </Card>
 
@@ -388,13 +484,10 @@ export default function AdminTreatmentsPage() {
             <Clock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              {treatments.length > 0
-                ? Math.round(treatments.reduce((acc, t) => acc + t.duration, 0) / treatments.length)
-                : 0}{" "}
-              min
-            </div>
-            <p className="text-xs text-muted-foreground">Average treatment time</p>
+            <div className="text-2xl font-bold">{stats.avgDuration} min</div>
+            <p className="text-xs text-muted-foreground">
+              {selectedLocation === "all" ? "All treatments" : selectedLocationName}
+            </p>
           </CardContent>
         </Card>
 
@@ -404,13 +497,10 @@ export default function AdminTreatmentsPage() {
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              $
-              {treatments.length > 0
-                ? Math.round(treatments.reduce((acc, t) => acc + t.base_price, 0) / treatments.length)
-                : 0}
-            </div>
-            <p className="text-xs text-muted-foreground">Average base price</p>
+            <div className="text-2xl font-bold">${stats.avgPrice}</div>
+            <p className="text-xs text-muted-foreground">
+              {selectedLocation === "all" ? "Base pricing" : "Location pricing"}
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -461,8 +551,20 @@ export default function AdminTreatmentsPage() {
           {/* Treatments Table */}
           <Card>
             <CardHeader>
-              <CardTitle>Treatments ({filteredTreatments.length})</CardTitle>
-              <CardDescription>Manage your treatment catalog and location-specific settings</CardDescription>
+              <CardTitle>
+                Treatments ({filteredTreatments.length})
+                {selectedLocation !== "all" && (
+                  <Badge variant="outline" className="ml-2">
+                    <Globe className="h-3 w-3 mr-1" />
+                    {selectedLocationName}
+                  </Badge>
+                )}
+              </CardTitle>
+              <CardDescription>
+                {selectedLocation === "all"
+                  ? "Manage your treatment catalog and location-specific settings"
+                  : `Manage treatments available at ${selectedLocationName}`}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
@@ -472,8 +574,8 @@ export default function AdminTreatmentsPage() {
                       <TableHead>Treatment</TableHead>
                       <TableHead>Category</TableHead>
                       <TableHead>Duration</TableHead>
-                      <TableHead>Base Price</TableHead>
-                      <TableHead>Locations</TableHead>
+                      <TableHead>{selectedLocation === "all" ? "Base Price" : "Price"}</TableHead>
+                      {selectedLocation === "all" && <TableHead>Locations</TableHead>}
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
@@ -499,24 +601,34 @@ export default function AdminTreatmentsPage() {
                         <TableCell>
                           <div className="flex items-center">
                             <DollarSign className="h-4 w-4 mr-1 text-muted-foreground" />
-                            {treatment.base_price}
+                            {selectedLocation === "all"
+                              ? treatment.base_price
+                              : getLocationPrice(treatment, selectedLocation)}
+                            {selectedLocation !== "all" &&
+                              getLocationPrice(treatment, selectedLocation) !== treatment.base_price && (
+                                <Badge variant="outline" className="ml-2 text-xs">
+                                  Base: ${treatment.base_price}
+                                </Badge>
+                              )}
                           </div>
                         </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {(treatment.location_settings || []).map((ls) => (
-                              <Badge
-                                key={ls.location_id}
-                                variant={ls.is_available ? "default" : "secondary"}
-                                className="text-xs"
-                              >
-                                <MapPin className="h-3 w-3 mr-1" />
-                                {ls.location_name}
-                                {ls.custom_price && <span className="ml-1">${ls.custom_price}</span>}
-                              </Badge>
-                            ))}
-                          </div>
-                        </TableCell>
+                        {selectedLocation === "all" && (
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1">
+                              {(treatment.location_settings || []).map((ls) => (
+                                <Badge
+                                  key={ls.location_id}
+                                  variant={ls.is_available ? "default" : "secondary"}
+                                  className="text-xs"
+                                >
+                                  <MapPin className="h-3 w-3 mr-1" />
+                                  {ls.location_name}
+                                  {ls.custom_price && <span className="ml-1">${ls.custom_price}</span>}
+                                </Badge>
+                              ))}
+                            </div>
+                          </TableCell>
+                        )}
                         <TableCell>
                           <Badge variant={treatment.is_active ? "default" : "secondary"}>
                             {treatment.is_active ? (

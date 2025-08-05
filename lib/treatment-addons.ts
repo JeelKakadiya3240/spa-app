@@ -47,6 +47,22 @@ export async function getTreatmentAddons(): Promise<TreatmentAddon[]> {
   }
 }
 
+export async function getActiveTreatmentAddons(): Promise<TreatmentAddon[]> {
+  try {
+    const { data, error } = await supabase.from("treatment_addons").select("*").eq("is_active", true).order("name")
+
+    if (error) {
+      console.error("Error fetching active treatment addons:", error)
+      throw new Error(`Failed to fetch active treatment addons: ${error.message}`)
+    }
+
+    return data || []
+  } catch (error) {
+    console.error("Error in getActiveTreatmentAddons:", error)
+    throw error
+  }
+}
+
 export async function getTreatmentAddonById(id: string): Promise<TreatmentAddon | null> {
   try {
     const { data, error } = await supabase.from("treatment_addons").select("*").eq("id", id).single()
@@ -157,7 +173,7 @@ export async function updateTreatmentAddon(id: string, addonData: UpdateTreatmen
 
 export async function deleteTreatmentAddon(id: string): Promise<void> {
   try {
-    console.log("Deleting treatment addon:", id)
+    console.log("Soft deleting treatment addon:", id)
 
     // Use soft delete by setting is_active to false
     const { error } = await supabase
@@ -173,9 +189,27 @@ export async function deleteTreatmentAddon(id: string): Promise<void> {
       throw new Error(`Failed to delete treatment addon: ${error.message}`)
     }
 
-    console.log("Deleted treatment addon:", id)
+    console.log("Soft deleted treatment addon:", id)
   } catch (error) {
     console.error("Error in deleteTreatmentAddon:", error)
+    throw error
+  }
+}
+
+export async function hardDeleteTreatmentAddon(id: string): Promise<void> {
+  try {
+    console.log("Hard deleting treatment addon:", id)
+
+    const { error } = await supabase.from("treatment_addons").delete().eq("id", id)
+
+    if (error) {
+      console.error("Error hard deleting treatment addon:", error)
+      throw new Error(`Failed to hard delete treatment addon: ${error.message}`)
+    }
+
+    console.log("Hard deleted treatment addon:", id)
+  } catch (error) {
+    console.error("Error in hardDeleteTreatmentAddon:", error)
     throw error
   }
 }
@@ -224,6 +258,41 @@ export async function toggleTreatmentAddonStatus(id: string, isActive: boolean):
     return data
   } catch (error) {
     console.error("Error in toggleTreatmentAddonStatus:", error)
+    throw error
+  }
+}
+
+export async function bulkUpdateTreatmentAddons(
+  updates: Array<{ id: string; data: Partial<UpdateTreatmentAddonData> }>,
+): Promise<TreatmentAddon[]> {
+  try {
+    console.log("Bulk updating treatment addons:", updates)
+
+    const results: TreatmentAddon[] = []
+
+    for (const update of updates) {
+      const { data, error } = await supabase
+        .from("treatment_addons")
+        .update({
+          ...update.data,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", update.id)
+        .select()
+        .single()
+
+      if (error) {
+        console.error(`Error updating treatment addon ${update.id}:`, error)
+        throw new Error(`Failed to update treatment addon ${update.id}: ${error.message}`)
+      }
+
+      results.push(data)
+    }
+
+    console.log("Bulk updated treatment addons:", results)
+    return results
+  } catch (error) {
+    console.error("Error in bulkUpdateTreatmentAddons:", error)
     throw error
   }
 }
