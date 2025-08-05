@@ -233,79 +233,7 @@ async function safelyUpdateRelationships(table: string, packageId: string, inser
   }
 }
 
-// Get available treatments for package creation
-export async function getAvailableTreatments(): Promise<Treatment[]> {
-  try {
-    console.log("🔄 Fetching available treatments...")
-
-    const { data, error } = await supabaseAdmin
-      .from("treatments")
-      .select("id, name, base_price, duration_minutes as duration, description, is_active")
-      .eq("is_active", true)
-      .order("name")
-
-    if (error) {
-      console.error("❌ Error fetching treatments:", error)
-      throw new Error(`Failed to fetch treatments: ${error.message}`)
-    }
-
-    console.log(`✅ Treatments fetched: ${data?.length || 0}`)
-    return data || []
-  } catch (error) {
-    console.error("❌ Error in getAvailableTreatments:", error)
-    throw error
-  }
-}
-
-// Get available products for package creation
-export async function getAvailableProducts(): Promise<Product[]> {
-  try {
-    console.log("🔄 Fetching available products...")
-
-    const { data, error } = await supabaseAdmin
-      .from("products")
-      .select("id, name, brand, base_retail_price, size_volume, unit, description, is_active")
-      .eq("is_active", true)
-      .order("name")
-
-    if (error) {
-      console.error("❌ Error fetching products:", error)
-      throw new Error(`Failed to fetch products: ${error.message}`)
-    }
-
-    console.log(`✅ Products fetched: ${data?.length || 0}`)
-    return data || []
-  } catch (error) {
-    console.error("❌ Error in getAvailableProducts:", error)
-    throw error
-  }
-}
-
-// Get active locations
-export async function getActiveLocations(): Promise<Location[]> {
-  try {
-    console.log("🔄 Fetching active locations...")
-
-    const { data, error } = await supabaseAdmin
-      .from("locations")
-      .select("id, name, address, city, state, is_active")
-      .eq("is_active", true)
-      .order("name")
-
-    if (error) {
-      console.error("❌ Error fetching locations:", error)
-      throw new Error(`Failed to fetch locations: ${error.message}`)
-    }
-
-    console.log(`✅ Locations fetched: ${data?.length || 0}`)
-    return data || []
-  } catch (error) {
-    console.error("❌ Error in getActiveLocations:", error)
-    throw error
-  }
-}
-
-// Get packages with proper joins
+// Package CRUD operations
 export async function getPackages(filters: { locationId?: string; isActive?: boolean } = {}): Promise<Package[]> {
   try {
     console.log("🔄 getPackages called with filters:", filters)
@@ -318,7 +246,7 @@ export async function getPackages(filters: { locationId?: string; isActive?: boo
           id,
           treatment_id,
           quantity,
-          treatment:treatments!inner(
+          treatment:treatments(
             id,
             name,
             base_price,
@@ -330,7 +258,7 @@ export async function getPackages(filters: { locationId?: string; isActive?: boo
           id,
           product_id,
           quantity,
-          product:products!inner(
+          product:products(
             id,
             name,
             base_retail_price,
@@ -344,7 +272,7 @@ export async function getPackages(filters: { locationId?: string; isActive?: boo
           id,
           location_id,
           is_active,
-          location:locations!inner(
+          location:locations(
             id,
             name,
             address
@@ -376,7 +304,6 @@ export async function getPackages(filters: { locationId?: string; isActive?: boo
   }
 }
 
-// Create a new package
 export async function createPackage(packageData: CreatePackageData): Promise<Package> {
   try {
     console.log("🔄 Creating new package:", packageData.name)
@@ -470,7 +397,6 @@ export async function createPackage(packageData: CreatePackageData): Promise<Pac
   }
 }
 
-// Update an existing package
 export async function updatePackage(packageId: string, updates: Partial<CreatePackageData>): Promise<Package> {
   try {
     console.log(`🔄 Updating package: ${packageId}`)
@@ -539,6 +465,581 @@ export async function updatePackage(packageId: string, updates: Partial<CreatePa
   } catch (error) {
     console.error("❌ Error in updatePackage:", error)
     throw error
+  }
+}
+
+export async function deletePackage(packageId: string): Promise<boolean> {
+  try {
+    console.log(`🔄 Deleting package: ${packageId}`)
+
+    // Check for active sessions first
+    const { data: activeSessions, error: sessionError } = await supabaseAdmin
+      .from("package_sessions")
+      .select("id")
+      .eq("package_id", packageId)
+      .eq("is_active", true)
+
+    if (sessionError) {
+      console.error("❌ Error checking active sessions:", sessionError)
+      throw new Error("Failed to check active sessions")
+    }
+
+    if (activeSessions && activeSessions.length > 0) {
+      throw new Error("Cannot delete package with active sessions")
+    }
+
+    // Soft delete the package
+    const { error } = await supabaseAdmin
+      .from("packages")
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .eq("id", packageId)
+
+    if (error) {
+      console.error("❌ Error deleting package:", error)
+      throw new Error(error.message || "Failed to delete package")
+    }
+
+    console.log("✅ Package deleted successfully")
+    return true
+  } catch (error) {
+    console.error("❌ Error in deletePackage:", error)
+    throw error
+  }
+}
+
+// Package location management
+export async function assignPackageToLocation(packageId: string, locationId: string): Promise<boolean> {
+  try {
+    console.log(`🔄 Assigning package ${packageId} to location ${locationId}`)
+
+    const { error } = await supabaseAdmin.from("package_locations").upsert(
+      {
+        package_id: packageId,
+        location_id: locationId,
+        is_active: true,
+      },
+      {
+        onConflict: "package_id,location_id",
+      },
+    )
+
+    if (error) {
+      console.error("❌ Error assigning package to location:", error)
+      throw new Error(error.message || "Failed to assign package to location")
+    }
+
+    console.log("✅ Package assigned to location successfully")
+    return true
+  } catch (error) {
+    console.error("❌ Error in assignPackageToLocation:", error)
+    throw error
+  }
+}
+
+export async function removePackageFromLocation(packageId: string, locationId: string): Promise<boolean> {
+  try {
+    console.log(`🔄 Removing package ${packageId} from location ${locationId}`)
+
+    const { error } = await supabaseAdmin
+      .from("package_locations")
+      .update({ is_active: false })
+      .eq("package_id", packageId)
+      .eq("location_id", locationId)
+
+    if (error) {
+      console.error("❌ Error removing package from location:", error)
+      throw new Error(error.message || "Failed to remove package from location")
+    }
+
+    console.log("✅ Package removed from location successfully")
+    return true
+  } catch (error) {
+    console.error("❌ Error in removePackageFromLocation:", error)
+    throw error
+  }
+}
+
+// Package session management
+export async function getPackageSessions(locationId?: string): Promise<PackageSession[]> {
+  try {
+    console.log("🔄 Fetching package sessions...")
+
+    let query = supabaseAdmin
+      .from("package_sessions")
+      .select(`
+        *,
+        package:packages(
+          id,
+          name,
+          total_price
+        ),
+        client:client_profiles(
+          id,
+          full_name,
+          first_name,
+          last_name,
+          email,
+          phone
+        ),
+        location:locations(
+          id,
+          name,
+          address
+        )
+      `)
+      .order("created_at", { ascending: false })
+
+    if (locationId) {
+      query = query.eq("location_id", locationId)
+    }
+
+    const { data: sessions, error } = await query
+
+    if (error) {
+      console.error("❌ Error fetching package sessions:", error)
+      throw new Error(error.message || "Failed to fetch package sessions")
+    }
+
+    console.log(`✅ Package sessions fetched: ${sessions?.length || 0}`)
+    return sessions || []
+  } catch (error) {
+    console.error("❌ Error in getPackageSessions:", error)
+    throw error
+  }
+}
+
+export async function getExpiringPackageSessions(days = 30, locationId?: string): Promise<PackageSession[]> {
+  try {
+    console.log(`🔄 Fetching sessions expiring in ${days} days...`)
+
+    const futureDate = new Date()
+    futureDate.setDate(futureDate.getDate() + days)
+
+    let query = supabaseAdmin
+      .from("package_sessions")
+      .select(`
+        *,
+        package:packages(
+          id,
+          name,
+          total_price
+        ),
+        client:client_profiles(
+          id,
+          full_name,
+          first_name,
+          last_name,
+          email,
+          phone
+        ),
+        location:locations(
+          id,
+          name,
+          address
+        )
+      `)
+      .eq("is_active", true)
+      .not("expires_at", "is", null)
+      .lte("expires_at", futureDate.toISOString())
+      .order("expires_at", { ascending: true })
+
+    if (locationId) {
+      query = query.eq("location_id", locationId)
+    }
+
+    const { data: sessions, error } = await query
+
+    if (error) {
+      console.error("❌ Error fetching expiring sessions:", error)
+      throw new Error(error.message || "Failed to fetch expiring sessions")
+    }
+
+    console.log(`✅ Expiring sessions fetched: ${sessions?.length || 0}`)
+    return sessions || []
+  } catch (error) {
+    console.error("❌ Error in getExpiringPackageSessions:", error)
+    throw error
+  }
+}
+
+export async function createPackageSession(sessionData: CreatePackageSessionData): Promise<PackageSession> {
+  try {
+    console.log("🔄 Creating package session...")
+
+    // Get package details to determine default values
+    const { data: packageDetails, error: packageError } = await supabaseAdmin
+      .from("packages")
+      .select("*")
+      .eq("id", sessionData.package_id)
+      .single()
+
+    if (packageError) {
+      console.error("❌ Error fetching package details:", packageError)
+      throw new Error("Package not found")
+    }
+
+    // Calculate expiry date
+    const purchaseDate = new Date()
+    const expiryDate = new Date(purchaseDate)
+    expiryDate.setMonth(expiryDate.getMonth() + packageDetails.expires_months)
+
+    const newSession = {
+      package_id: sessionData.package_id,
+      client_id: sessionData.client_id,
+      location_id: sessionData.location_id,
+      total_sessions: sessionData.total_sessions || 1,
+      sessions_remaining: sessionData.total_sessions || 1,
+      sessions_used: 0,
+      total_paid: sessionData.total_paid,
+      purchase_date: purchaseDate.toISOString(),
+      expires_at: expiryDate.toISOString(),
+      status: "active" as const,
+      is_active: true,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+
+    const { data: session, error } = await supabaseAdmin.from("package_sessions").insert([newSession]).select().single()
+
+    if (error) {
+      console.error("❌ Error creating package session:", error)
+      throw new Error(error.message || "Failed to create package session")
+    }
+
+    console.log("✅ Package session created successfully")
+    return session
+  } catch (error) {
+    console.error("❌ Error in createPackageSession:", error)
+    throw error
+  }
+}
+
+export async function usePackageSession(sessionId: string): Promise<PackageSession | null> {
+  try {
+    console.log(`🔄 Using package session: ${sessionId}`)
+
+    // Get current session
+    const { data: currentSession, error: fetchError } = await supabaseAdmin
+      .from("package_sessions")
+      .select("*")
+      .eq("id", sessionId)
+      .single()
+
+    if (fetchError) {
+      console.error("❌ Error fetching session:", fetchError)
+      throw new Error("Session not found")
+    }
+
+    if (!currentSession.is_active || currentSession.sessions_remaining <= 0) {
+      throw new Error("Session is not active or has no remaining sessions")
+    }
+
+    // Update session
+    const newSessionsRemaining = currentSession.sessions_remaining - 1
+    const newSessionsUsed = currentSession.sessions_used + 1
+    const newStatus = newSessionsRemaining === 0 ? "completed" : "active"
+    const newIsActive = newSessionsRemaining > 0
+
+    const { data: updatedSession, error: updateError } = await supabaseAdmin
+      .from("package_sessions")
+      .update({
+        sessions_remaining: newSessionsRemaining,
+        sessions_used: newSessionsUsed,
+        status: newStatus,
+        is_active: newIsActive,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", sessionId)
+      .select()
+      .single()
+
+    if (updateError) {
+      console.error("❌ Error updating session:", updateError)
+      throw new Error(updateError.message || "Failed to update session")
+    }
+
+    console.log("✅ Package session used successfully")
+    return updatedSession
+  } catch (error) {
+    console.error("❌ Error in usePackageSession:", error)
+    throw error
+  }
+}
+
+export async function deletePackageSession(sessionId: string): Promise<boolean> {
+  try {
+    console.log(`🔄 Deleting package session: ${sessionId}`)
+
+    const { error } = await supabaseAdmin.from("package_sessions").delete().eq("id", sessionId)
+
+    if (error) {
+      console.error("❌ Error deleting session:", error)
+      throw new Error(error.message || "Failed to delete session")
+    }
+
+    console.log("✅ Package session deleted successfully")
+    return true
+  } catch (error) {
+    console.error("❌ Error in deletePackageSession:", error)
+    throw error
+  }
+}
+
+// Analytics and reporting
+export async function getPackagePerformanceSummary(locationId?: string): Promise<PackagePerformanceSummary[]> {
+  try {
+    console.log("🔄 Fetching package performance summary...")
+
+    let query = supabaseAdmin.from("package_sessions").select(`
+        package_id,
+        package:packages(name),
+        total_paid,
+        status,
+        is_active
+      `)
+
+    if (locationId) {
+      query = query.eq("location_id", locationId)
+    }
+
+    const { data: sessions, error } = await query
+
+    if (error) {
+      console.error("❌ Error fetching performance data:", error)
+      throw new Error(error.message || "Failed to fetch performance data")
+    }
+
+    // Group by package and calculate metrics
+    const packageMap = new Map<
+      string,
+      {
+        package_id: string
+        package_name: string
+        total_sold: number
+        total_revenue: number
+        active_sessions: number
+        completed_sessions: number
+        expired_sessions: number
+      }
+    >()
+
+    sessions?.forEach((session) => {
+      const packageId = session.package_id
+      const packageName = session.package?.name || "Unknown Package"
+
+      if (!packageMap.has(packageId)) {
+        packageMap.set(packageId, {
+          package_id: packageId,
+          package_name: packageName,
+          total_sold: 0,
+          total_revenue: 0,
+          active_sessions: 0,
+          completed_sessions: 0,
+          expired_sessions: 0,
+        })
+      }
+
+      const packageData = packageMap.get(packageId)!
+      packageData.total_sold += 1
+      packageData.total_revenue += session.total_paid || 0
+
+      if (session.status === "active") {
+        packageData.active_sessions += 1
+      } else if (session.status === "completed") {
+        packageData.completed_sessions += 1
+      } else if (session.status === "expired") {
+        packageData.expired_sessions += 1
+      }
+    })
+
+    // Convert to array and calculate utilization
+    const performance: PackagePerformanceSummary[] = Array.from(packageMap.values()).map((pkg) => ({
+      ...pkg,
+      utilization_percentage: pkg.total_sold > 0 ? (pkg.completed_sessions / pkg.total_sold) * 100 : 0,
+    }))
+
+    console.log(`✅ Performance summary calculated for ${performance.length} packages`)
+    return performance
+  } catch (error) {
+    console.error("❌ Error in getPackagePerformanceSummary:", error)
+    throw error
+  }
+}
+
+export async function getPackageRevenue(locationId?: string): Promise<PackageRevenue[]> {
+  try {
+    console.log("🔄 Fetching package revenue data...")
+
+    let query = supabaseAdmin
+      .from("package_sessions")
+      .select(`
+        id,
+        package_id,
+        client_id,
+        location_id,
+        total_paid,
+        purchase_date,
+        package:packages(
+          id,
+          name
+        ),
+        client:client_profiles(
+          id,
+          full_name
+        ),
+        location:locations(
+          id,
+          name
+        )
+      `)
+      .order("purchase_date", { ascending: false })
+
+    if (locationId) {
+      query = query.eq("location_id", locationId)
+    }
+
+    const { data: revenue, error } = await query
+
+    if (error) {
+      console.error("❌ Error fetching revenue data:", error)
+      throw new Error(error.message || "Failed to fetch revenue data")
+    }
+
+    const revenueData: PackageRevenue[] = (revenue || []).map((session) => ({
+      id: session.id,
+      package_id: session.package_id,
+      client_id: session.client_id,
+      location_id: session.location_id,
+      amount_paid: session.total_paid || 0,
+      sale_date: session.purchase_date,
+      package: session.package,
+      client: session.client,
+      location: session.location,
+    }))
+
+    console.log(`✅ Revenue data fetched: ${revenueData.length} records`)
+    return revenueData
+  } catch (error) {
+    console.error("❌ Error in getPackageRevenue:", error)
+    throw error
+  }
+}
+
+// Utility functions
+export async function isPackageExpiringSoon(session: PackageSession, days = 30): Promise<boolean> {
+  if (!session.expires_at) return false
+
+  const expiryDate = new Date(session.expires_at)
+  const warningDate = new Date()
+  warningDate.setDate(warningDate.getDate() + days)
+
+  return expiryDate <= warningDate
+}
+
+export async function getDaysUntilExpiration(session: PackageSession): Promise<number> {
+  if (!session.expires_at) return Number.POSITIVE_INFINITY
+
+  const expiryDate = new Date(session.expires_at)
+  const today = new Date()
+  const diffTime = expiryDate.getTime() - today.getTime()
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
+
+  return Math.max(0, diffDays)
+}
+
+// Get available treatments for package creation
+export async function getAvailableTreatments(): Promise<Treatment[]> {
+  try {
+    console.log("🔄 Fetching available treatments...")
+
+    const { data, error } = await supabaseAdmin
+      .from("treatments")
+      .select("id, name, base_price, duration_minutes as duration, description, is_active")
+      .eq("is_active", true)
+      .order("name")
+
+    if (error) {
+      console.error("❌ Error fetching treatments:", error)
+      throw new Error(`Failed to fetch treatments: ${error.message}`)
+    }
+
+    console.log(`✅ Treatments fetched: ${data?.length || 0}`)
+    return data || []
+  } catch (error) {
+    console.error("❌ Error in getAvailableTreatments:", error)
+    throw error
+  }
+}
+
+// Get available products for package creation
+export async function getAvailableProducts(): Promise<Product[]> {
+  try {
+    console.log("🔄 Fetching available products...")
+
+    const { data, error } = await supabaseAdmin
+      .from("products")
+      .select("id, name, brand, base_retail_price, size_volume, unit, description, is_active")
+      .eq("is_active", true)
+      .order("name")
+
+    if (error) {
+      console.error("❌ Error fetching products:", error)
+      throw new Error(`Failed to fetch products: ${error.message}`)
+    }
+
+    console.log(`✅ Products fetched: ${data?.length || 0}`)
+    return data || []
+  } catch (error) {
+    console.error("❌ Error in getAvailableProducts:", error)
+    throw error
+  }
+}
+
+// Get active locations
+export async function getActiveLocations(): Promise<Location[]> {
+  try {
+    console.log("🔄 Fetching active locations...")
+
+    const { data, error } = await supabaseAdmin
+      .from("locations")
+      .select("id, name, address, city, state, is_active")
+      .eq("is_active", true)
+      .order("name")
+
+    if (error) {
+      console.error("❌ Error fetching locations:", error)
+      throw new Error(`Failed to fetch locations: ${error.message}`)
+    }
+
+    console.log(`✅ Locations fetched: ${data?.length || 0}`)
+    return data || []
+  } catch (error) {
+    console.error("❌ Error in getActiveLocations:", error)
+    throw error
+  }
+}
+
+// Calculate package value from treatments and products
+export async function calculatePackageValue(
+  treatmentItems: Array<{ treatment?: Treatment; quantity: number }>,
+  productItems: Array<{ product?: Product; quantity: number }>,
+): Promise<{
+  treatmentTotal: number
+  productTotal: number
+  individualTotal: number
+}> {
+  const treatmentTotal = treatmentItems.reduce((sum, item) => {
+    return sum + (item.treatment?.base_price || 0) * item.quantity
+  }, 0)
+
+  const productTotal = productItems.reduce((sum, item) => {
+    return sum + (item.product?.base_retail_price || 0) * item.quantity
+  }, 0)
+
+  return {
+    treatmentTotal,
+    productTotal,
+    individualTotal: treatmentTotal + productTotal,
   }
 }
 
@@ -713,18 +1214,21 @@ export async function getLocationAvailability(
         }
       }
 
-      // Check product availability and stock
+      // Check product availability and stock - now with working foreign keys
       if (packageData.products.length > 0) {
         const productIds = packageData.products.map((p) => p.product_id)
 
-        // Get products available at this location
+        // Get products available at this location using the fixed foreign key relationship
         const { data: locationProducts, error: lpError } = await supabaseAdmin
           .from("product_inventory")
           .select(`
             product_id,
             current_stock,
             reorder_level,
-            products!inner(id, name)
+            products!inner (
+              id,
+              name
+            )
           `)
           .eq("location_id", locationId)
           .in("product_id", productIds)
@@ -763,350 +1267,6 @@ export async function getLocationAvailability(
   }
 }
 
-// Calculate package value from treatments and products
-export async function calculatePackageValue(
-  treatmentItems: Array<{ treatment?: Treatment; quantity: number }>,
-  productItems: Array<{ product?: Product; quantity: number }>,
-): Promise<{
-  treatmentTotal: number
-  productTotal: number
-  individualTotal: number
-}> {
-  const treatmentTotal = treatmentItems.reduce((sum, item) => {
-    return sum + (item.treatment?.base_price || 0) * item.quantity
-  }, 0)
-
-  const productTotal = productItems.reduce((sum, item) => {
-    return sum + (item.product?.base_retail_price || 0) * item.quantity
-  }, 0)
-
-  return {
-    treatmentTotal,
-    productTotal,
-    individualTotal: treatmentTotal + productTotal,
-  }
-}
-
-// Get package sessions
-export async function getPackageSessions(locationId?: string): Promise<PackageSession[]> {
-  try {
-    console.log("🔄 Fetching package sessions...")
-
-    let query = supabaseAdmin
-      .from("package_sessions")
-      .select(`
-        *,
-        package:packages(
-          id,
-          name,
-          total_price
-        ),
-        client:client_profiles(
-          id,
-          full_name,
-          first_name,
-          last_name,
-          email,
-          phone
-        ),
-        location:locations(
-          id,
-          name,
-          address
-        )
-      `)
-      .order("created_at", { ascending: false })
-
-    if (locationId) {
-      query = query.eq("location_id", locationId)
-    }
-
-    const { data: sessions, error } = await query
-
-    if (error) {
-      console.error("❌ Error fetching package sessions:", error)
-      throw new Error(error.message || "Failed to fetch package sessions")
-    }
-
-    console.log(`✅ Package sessions fetched: ${sessions?.length || 0}`)
-    return sessions || []
-  } catch (error) {
-    console.error("❌ Error in getPackageSessions:", error)
-    throw error
-  }
-}
-
-// Get expiring package sessions
-export async function getExpiringPackageSessions(days = 30, locationId?: string): Promise<PackageSession[]> {
-  try {
-    console.log(`🔄 Fetching sessions expiring in ${days} days...`)
-
-    const futureDate = new Date()
-    futureDate.setDate(futureDate.getDate() + days)
-
-    let query = supabaseAdmin
-      .from("package_sessions")
-      .select(`
-        *,
-        package:packages(name),
-        total_paid,
-        status,
-        is_active
-      `)
-      .eq("is_active", true)
-      .not("expires_at", "is", null)
-      .lte("expires_at", futureDate.toISOString())
-      .order("expires_at", { ascending: true })
-
-    if (locationId) {
-      query = query.eq("location_id", locationId)
-    }
-
-    const { data: sessions, error } = await query
-
-    if (error) {
-      console.error("❌ Error fetching expiring sessions:", error)
-      throw new Error(error.message || "Failed to fetch expiring sessions")
-    }
-
-    console.log(`✅ Expiring sessions fetched: ${sessions?.length || 0}`)
-    return sessions || []
-  } catch (error) {
-    console.error("❌ Error in getExpiringPackageSessions:", error)
-    throw error
-  }
-}
-
-// Get package performance summary
-export async function getPackagePerformanceSummary(locationId?: string): Promise<PackagePerformanceSummary[]> {
-  try {
-    console.log("🔄 Fetching package performance summary...")
-
-    let query = supabaseAdmin.from("package_sessions").select(`
-        package_id,
-        package:packages(name),
-        total_paid,
-        status,
-        is_active
-      `)
-
-    if (locationId) {
-      query = query.eq("location_id", locationId)
-    }
-
-    const { data: sessions, error } = await query
-
-    if (error) {
-      console.error("❌ Error fetching performance data:", error)
-      throw new Error(error.message || "Failed to fetch performance data")
-    }
-
-    // Group by package and calculate metrics
-    const packageMap = new Map<
-      string,
-      {
-        package_id: string
-        package_name: string
-        total_sold: number
-        total_revenue: number
-        active_sessions: number
-        completed_sessions: number
-        expired_sessions: number
-      }
-    >()
-
-    sessions?.forEach((session) => {
-      const packageId = session.package_id
-      const packageName = session.package?.name || "Unknown Package"
-
-      if (!packageMap.has(packageId)) {
-        packageMap.set(packageId, {
-          package_id: packageId,
-          package_name: packageName,
-          total_sold: 0,
-          total_revenue: 0,
-          active_sessions: 0,
-          completed_sessions: 0,
-          expired_sessions: 0,
-        })
-      }
-
-      const packageData = packageMap.get(packageId)!
-      packageData.total_sold += 1
-      packageData.total_revenue += session.total_paid || 0
-
-      if (session.status === "active") {
-        packageData.active_sessions += 1
-      } else if (session.status === "completed") {
-        packageData.completed_sessions += 1
-      } else if (session.status === "expired") {
-        packageData.expired_sessions += 1
-      }
-    })
-
-    // Convert to array and calculate utilization
-    const performance: PackagePerformanceSummary[] = Array.from(packageMap.values()).map((pkg) => ({
-      ...pkg,
-      utilization_percentage: pkg.total_sold > 0 ? (pkg.completed_sessions / pkg.total_sold) * 100 : 0,
-    }))
-
-    console.log(`✅ Performance summary calculated for ${performance.length} packages`)
-    return performance
-  } catch (error) {
-    console.error("❌ Error in getPackagePerformanceSummary:", error)
-    throw error
-  }
-}
-
-// Create package session
-export async function createPackageSession(sessionData: CreatePackageSessionData): Promise<PackageSession> {
-  try {
-    console.log("🔄 Creating package session...")
-
-    // Get package details to determine default values
-    const { data: packageDetails, error: packageError } = await supabaseAdmin
-      .from("packages")
-      .select("*")
-      .eq("id", sessionData.package_id)
-      .single()
-
-    if (packageError) {
-      console.error("❌ Error fetching package details:", packageError)
-      throw new Error("Package not found")
-    }
-
-    // Calculate expiry date
-    const purchaseDate = new Date()
-    const expiryDate = new Date(purchaseDate)
-    expiryDate.setMonth(expiryDate.getMonth() + packageDetails.expires_months)
-
-    const newSession = {
-      package_id: sessionData.package_id,
-      client_id: sessionData.client_id,
-      location_id: sessionData.location_id,
-      total_sessions: sessionData.total_sessions || 1,
-      sessions_remaining: sessionData.total_sessions || 1,
-      sessions_used: 0,
-      total_paid: sessionData.total_paid,
-      purchase_date: purchaseDate.toISOString(),
-      expires_at: expiryDate.toISOString(),
-      status: "active" as const,
-      is_active: true,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
-
-    const { data: session, error } = await supabaseAdmin.from("package_sessions").insert([newSession]).select().single()
-
-    if (error) {
-      console.error("❌ Error creating package session:", error)
-      throw new Error(error.message || "Failed to create package session")
-    }
-
-    console.log("✅ Package session created successfully")
-    return session
-  } catch (error) {
-    console.error("❌ Error in createPackageSession:", error)
-    throw error
-  }
-}
-
-// Use package session
-export async function usePackageSession(sessionId: string): Promise<PackageSession | null> {
-  try {
-    console.log(`🔄 Using package session: ${sessionId}`)
-
-    // Get current session
-    const { data: currentSession, error: fetchError } = await supabaseAdmin
-      .from("package_sessions")
-      .select("*")
-      .eq("id", sessionId)
-      .single()
-
-    if (fetchError) {
-      console.error("❌ Error fetching session:", fetchError)
-      throw new Error("Session not found")
-    }
-
-    if (!currentSession.is_active || currentSession.sessions_remaining <= 0) {
-      throw new Error("Session is not active or has no remaining sessions")
-    }
-
-    // Update session
-    const newSessionsRemaining = currentSession.sessions_remaining - 1
-    const newSessionsUsed = currentSession.sessions_used + 1
-    const newStatus = newSessionsRemaining === 0 ? "completed" : "active"
-    const newIsActive = newSessionsRemaining > 0
-
-    const { data: updatedSession, error: updateError } = await supabaseAdmin
-      .from("package_sessions")
-      .update({
-        sessions_remaining: newSessionsRemaining,
-        sessions_used: newSessionsUsed,
-        status: newStatus,
-        is_active: newIsActive,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", sessionId)
-      .select()
-      .single()
-
-    if (updateError) {
-      console.error("❌ Error updating session:", updateError)
-      throw new Error(updateError.message || "Failed to update session")
-    }
-
-    console.log("✅ Package session used successfully")
-    return updatedSession
-  } catch (error) {
-    console.error("❌ Error in usePackageSession:", error)
-    throw error
-  }
-}
-
-// Delete package session
-export async function deletePackageSession(sessionId: string): Promise<boolean> {
-  try {
-    console.log(`🔄 Deleting package session: ${sessionId}`)
-
-    const { error } = await supabaseAdmin.from("package_sessions").delete().eq("id", sessionId)
-
-    if (error) {
-      console.error("❌ Error deleting session:", error)
-      throw new Error(error.message || "Failed to delete session")
-    }
-
-    console.log("✅ Package session deleted successfully")
-    return true
-  } catch (error) {
-    console.error("❌ Error in deletePackageSession:", error)
-    throw error
-  }
-}
-
-// Check if package is expiring soon
-export async function isPackageExpiringSoon(session: PackageSession, days = 30): Promise<boolean> {
-  if (!session.expires_at) return false
-
-  const expiryDate = new Date(session.expires_at)
-  const warningDate = new Date()
-  warningDate.setDate(warningDate.getDate() + days)
-
-  return expiryDate <= warningDate
-}
-
-// Get days until expiration
-export async function getDaysUntilExpiration(session: PackageSession): Promise<number> {
-  if (!session.expires_at) return Number.POSITIVE_INFINITY
-
-  const expiryDate = new Date(session.expires_at)
-  const today = new Date()
-  const diffTime = expiryDate.getTime() - today.getTime()
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
-
-  return Math.max(0, diffDays)
-}
-
 // Test product inventory system with improved error handling
 export async function testProductInventory(): Promise<{
   success: boolean
@@ -1133,7 +1293,7 @@ export async function testProductInventory(): Promise<{
 
     console.log(`✅ Product inventory table accessible, records: ${count || 0}`)
 
-    // Test 2: Test inventory with product joins - using proper inner join syntax
+    // Test 2: Test inventory with product joins - now should work with foreign keys
     const { data: joinData, error: joinError } = await supabaseAdmin
       .from("product_inventory")
       .select(`
@@ -1158,40 +1318,14 @@ export async function testProductInventory(): Promise<{
 
     if (joinError) {
       console.error("❌ Product inventory join error:", joinError)
-
-      // Try alternative approach - manual join
-      console.log("🔄 Attempting manual join approach...")
-
-      const { data: inventoryOnly, error: invError } = await supabaseAdmin
-        .from("product_inventory")
-        .select("*")
-        .limit(3)
-
-      if (invError) {
-        return {
-          success: false,
-          message: `Product inventory access failed: ${invError.message}`,
-        }
-      }
-
-      const { data: productsOnly, error: prodError } = await supabaseAdmin.from("products").select("*").limit(3)
-
-      if (prodError) {
-        return {
-          success: false,
-          message: `Products table access failed: ${prodError.message}`,
-        }
-      }
-
       return {
-        success: true,
-        message: `Product inventory system partially working. Found ${count || 0} inventory records. Join failed but tables accessible separately.`,
+        success: false,
+        message: `Product inventory join failed: ${joinError.message}. Foreign key relationship may still be missing.`,
         data: {
           inventoryRecords: count || 0,
           joinRecords: 0,
           joinError: joinError.message,
-          inventorySample: inventoryOnly?.slice(0, 2) || [],
-          productsSample: productsOnly?.slice(0, 2) || [],
+          inventorySample: inventoryData?.slice(0, 2) || [],
         },
       }
     }
