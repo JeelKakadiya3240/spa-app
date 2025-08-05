@@ -1,60 +1,36 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-})
+import { createClient } from "@/lib/supabase"
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const locationId = searchParams.get("locationId")
     const productId = searchParams.get("productId")
-    const lowStock = searchParams.get("lowStock")
-    const category = searchParams.get("category")
 
-    // First check if the inventory table exists
-    const { data: tableCheck, error: tableError } = await supabaseAdmin.from("product_inventory").select("id").limit(1)
+    const supabase = createClient()
 
-    if (tableError) {
-      console.error("Product inventory table not found:", tableError)
-
-      // Return empty array with success status for graceful degradation
-      return NextResponse.json({
-        success: true,
-        data: [],
-        count: 0,
-        message: "Product inventory system not yet initialized",
-        setup_required: true,
-        error: tableError.message,
-      })
-    }
-
-    let query = supabaseAdmin
-      .from("product_inventory")
-      .select(`
+    let query = supabase.from("product_inventory").select(`
         *,
-        product:products(
+        products (
           id,
           name,
-          description,
-          price,
-          category,
           sku,
-          is_active
+          brand,
+          size_volume,
+          unit,
+          base_retail_price,
+          product_categories (
+            name,
+            color
+          )
         ),
-        location:locations(
+        locations (
           id,
           name,
           slug
         )
       `)
-      .order("updated_at", { ascending: false })
 
-    // Apply filters
     if (locationId) {
       query = query.eq("location_id", locationId)
     }
@@ -63,243 +39,147 @@ export async function GET(request: NextRequest) {
       query = query.eq("product_id", productId)
     }
 
-    if (category) {
-      query = query.eq("product.category", category)
-    }
-
-    const { data: inventory, error } = await query
+    const { data: inventory, error } = await query.order("created_at", { ascending: false })
 
     if (error) {
-      console.error("Error fetching product inventory:", error)
-
-      // Return empty array with success status for graceful degradation
-      return NextResponse.json({
-        success: true,
-        data: [],
-        count: 0,
-        message: "No inventory data available yet",
-        error: error.message,
-      })
+      console.error("Error fetching inventory:", error)
+      return NextResponse.json({ error: "Failed to fetch inventory" }, { status: 500 })
     }
 
-    let filteredInventory = inventory || []
-
-    // Apply low stock filter after fetching data
-    if (lowStock === "true") {
-      filteredInventory = filteredInventory.filter((item) => item.current_stock <= (item.minimum_stock || 0))
-    }
-
-    // Transform the data to ensure consistent structure
-    const transformedInventory = filteredInventory.map((item) => ({
-      ...item,
-      product_name: item.product?.name || "Unknown Product",
-      product_sku: item.product?.sku || "N/A",
-      product_category: item.product?.category || "Uncategorized",
-      location_name: item.location?.name || "Unknown Location",
-      stock_status: item.current_stock <= (item.minimum_stock || 0) ? "low" : "normal",
-      stock_value: (item.current_stock || 0) * (item.product?.price || 0),
+    // Transform data to match frontend expectations
+    const transformedInventory = inventory?.map((item) => ({
+      id: item.id,
+      product_id: item.product_id,
+      location_id: item.location_id,
+      current_stock: item.current_stock,
+      reorder_level: item.reorder_level,
+      unit_cost: item.unit_cost,
+      location_price: item.location_price,
+      product: item.products,
+      location: item.locations,
+      stock_status:
+        item.current_stock === 0 ? "out_of_stock" : item.current_stock <= item.reorder_level ? "low_stock" : "in_stock",
     }))
 
-    return NextResponse.json({
-      success: true,
-      data: transformedInventory,
-      count: transformedInventory.length,
-      summary: {
-        total_items: transformedInventory.length,
-        low_stock_items: transformedInventory.filter((item) => item.stock_status === "low").length,
-        total_value: transformedInventory.reduce((sum, item) => sum + item.stock_value, 0),
-        locations: [...new Set(transformedInventory.map((item) => item.location_name))],
-      },
-      filters: {
-        locationId,
-        productId,
-        lowStock,
-        category,
-      },
-    })
+    return NextResponse.json(transformedInventory)
   } catch (error) {
-    console.error("Unexpected error in product inventory API:", error)
-
-    // Return empty array with success status for graceful degradation
-    return NextResponse.json({
-      success: true,
-      data: [],
-      count: 0,
-      message: "Product inventory system is initializing",
-      error: error instanceof Error ? error.message : "Unknown error",
-    })
+    console.error("Unexpected error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
+    const { product_id, location_id, adjustment_type, quantity, reason, notes } = body
 
-    // Validate required fields
-    const requiredFields = ["product_id", "location_id", "current_stock"]
-    const missingFields = requiredFields.filter((field) => body[field] === undefined || body[field] === null)
+    const supabase = createClient()
 
-    if (missingFields.length > 0) {
-      return NextResponse.json(
-        {
-          error: "Missing required fields",
-          missing: missingFields,
-          success: false,
-        },
-        { status: 400 },
-      )
-    }
-
-    const inventoryData = {
-      product_id: body.product_id,
-      location_id: body.location_id,
-      current_stock: body.current_stock,
-      minimum_stock: body.minimum_stock || 0,
-      maximum_stock: body.maximum_stock || null,
-      reorder_point: body.reorder_point || body.minimum_stock || 0,
-      cost_per_unit: body.cost_per_unit || 0,
-      last_restocked: body.last_restocked || new Date().toISOString(),
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
-
-    const { data: inventory, error } = await supabaseAdmin
+    // Get current inventory
+    const { data: currentInventory, error: fetchError } = await supabase
       .from("product_inventory")
-      .insert([inventoryData])
-      .select(`
-        *,
-        product:products(name, sku, category, price),
-        location:locations(name)
-      `)
+      .select("current_stock")
+      .eq("product_id", product_id)
+      .eq("location_id", location_id)
       .single()
 
-    if (error) {
-      console.error("Error creating inventory record:", error)
-      return NextResponse.json(
-        {
-          error: "Failed to create inventory record",
-          details: error.message,
-          success: false,
-        },
-        { status: 500 },
-      )
+    if (fetchError) {
+      console.error("Error fetching current inventory:", fetchError)
+      return NextResponse.json({ error: "Failed to fetch current inventory" }, { status: 500 })
     }
 
-    return NextResponse.json(
-      {
-        success: true,
-        data: inventory,
-        message: "Inventory record created successfully",
-      },
-      { status: 201 },
-    )
+    let newStock = currentInventory.current_stock
+    let quantityChange = 0
+
+    switch (adjustment_type) {
+      case "increase":
+        newStock += quantity
+        quantityChange = quantity
+        break
+      case "decrease":
+        newStock = Math.max(0, newStock - quantity)
+        quantityChange = -quantity
+        break
+      case "set":
+        quantityChange = quantity - newStock
+        newStock = quantity
+        break
+      default:
+        return NextResponse.json({ error: "Invalid adjustment type" }, { status: 400 })
+    }
+
+    // Update inventory
+    const { error: updateError } = await supabase
+      .from("product_inventory")
+      .update({
+        current_stock: newStock,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("product_id", product_id)
+      .eq("location_id", location_id)
+
+    if (updateError) {
+      console.error("Error updating inventory:", updateError)
+      return NextResponse.json({ error: "Failed to update inventory" }, { status: 500 })
+    }
+
+    // Log transaction
+    try {
+      await supabase.from("product_transactions").insert([
+        {
+          product_id,
+          location_id,
+          transaction_type: "adjustment",
+          quantity_change: quantityChange,
+          quantity_after: newStock,
+          reason: reason || adjustment_type,
+          notes: notes || "",
+          created_at: new Date().toISOString(),
+        },
+      ])
+    } catch (logError) {
+      console.warn("Failed to log transaction:", logError)
+      // Don't fail the request if logging fails
+    }
+
+    return NextResponse.json({
+      success: true,
+      new_stock: newStock,
+      quantity_change: quantityChange,
+    })
   } catch (error) {
-    console.error("Unexpected error creating inventory record:", error)
-    return NextResponse.json(
-      {
-        error: "Internal server error",
-        success: false,
-      },
-      { status: 500 },
-    )
+    console.error("Unexpected error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
 
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json()
-    const { id, ...updateData } = body
+    const { id, reorder_level, unit_cost, location_price } = body
 
-    if (!id) {
-      return NextResponse.json({ error: "Inventory record ID is required", success: false }, { status: 400 })
-    }
+    const supabase = createClient()
 
-    const inventoryData = {
-      ...updateData,
-      updated_at: new Date().toISOString(),
-    }
-
-    const { data: inventory, error } = await supabaseAdmin
+    const { data: inventory, error } = await supabase
       .from("product_inventory")
-      .update(inventoryData)
-      .eq("id", id)
-      .select(`
-        *,
-        product:products(name, sku, category, price),
-        location:locations(name)
-      `)
-      .single()
-
-    if (error) {
-      console.error("Error updating inventory record:", error)
-      return NextResponse.json(
-        {
-          error: "Failed to update inventory record",
-          details: error.message,
-          success: false,
-        },
-        { status: 500 },
-      )
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: inventory,
-      message: "Inventory record updated successfully",
-    })
-  } catch (error) {
-    console.error("Unexpected error updating inventory record:", error)
-    return NextResponse.json(
-      {
-        error: "Internal server error",
-        success: false,
-      },
-      { status: 500 },
-    )
-  }
-}
-
-export async function DELETE(request: NextRequest) {
-  try {
-    const { searchParams } = new URL(request.url)
-    const id = searchParams.get("id")
-
-    if (!id) {
-      return NextResponse.json({ error: "Inventory record ID is required", success: false }, { status: 400 })
-    }
-
-    const { data: inventory, error } = await supabaseAdmin
-      .from("product_inventory")
-      .delete()
+      .update({
+        reorder_level,
+        unit_cost,
+        location_price,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", id)
       .select()
       .single()
 
     if (error) {
-      console.error("Error deleting inventory record:", error)
-      return NextResponse.json(
-        {
-          error: "Failed to delete inventory record",
-          details: error.message,
-          success: false,
-        },
-        { status: 500 },
-      )
+      console.error("Error updating inventory settings:", error)
+      return NextResponse.json({ error: "Failed to update inventory settings" }, { status: 500 })
     }
 
-    return NextResponse.json({
-      success: true,
-      data: inventory,
-      message: "Inventory record deleted successfully",
-    })
+    return NextResponse.json(inventory)
   } catch (error) {
-    console.error("Unexpected error deleting inventory record:", error)
-    return NextResponse.json(
-      {
-        error: "Internal server error",
-        success: false,
-      },
-      { status: 500 },
-    )
+    console.error("Unexpected error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }

@@ -3,78 +3,127 @@ import { createClient } from "@supabase/supabase-js"
 
 const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
-function generateMembershipNumber(): string {
-  const prefix = "SPA"
-  const timestamp = Date.now().toString().slice(-6)
-  const random = Math.floor(Math.random() * 1000)
-    .toString()
-    .padStart(3, "0")
-  return `${prefix}-${timestamp}-${random}`
-}
-
-function generateQRCode(membershipNumber: string): string {
-  return `QR-${membershipNumber}`
-}
-
 export async function GET(request: NextRequest) {
   try {
+    console.log("🔍 [DEBUG] Clients API called")
+
     const { searchParams } = new URL(request.url)
     const search = searchParams.get("search")
-    const membershipType = searchParams.get("membership_type")
-    const isActive = searchParams.get("is_active")
-    const hasAllergies = searchParams.get("has_allergies")
-    const hasMedicalConditions = searchParams.get("has_medical_conditions")
+    const membership_type = searchParams.get("membership_type")
+    const include_inactive = searchParams.get("include_inactive") === "true"
     const limit = Number.parseInt(searchParams.get("limit") || "50")
     const offset = Number.parseInt(searchParams.get("offset") || "0")
 
-    let query = supabase.from("client_profiles").select("*").order("created_at", { ascending: false })
+    let query = supabase
+      .from("client_profiles")
+      .select(`
+        id,
+        full_name,
+        email,
+        phone,
+        date_of_birth,
+        membership_type,
+        membership_number,
+        emergency_contact_name,
+        emergency_contact_phone,
+        medical_conditions,
+        allergies,
+        marketing_consent,
+        total_visits,
+        last_visit,
+        is_active,
+        created_at,
+        updated_at
+      `)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1)
 
-    // Apply filters
+    if (!include_inactive) {
+      query = query.eq("is_active", true)
+    }
+
     if (search) {
-      query = query.or(
-        `first_name.ilike.%${search}%,last_name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%,membership_number.ilike.%${search}%`,
+      query = query.or(`full_name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%`)
+    }
+
+    if (membership_type) {
+      query = query.eq("membership_type", membership_type)
+    }
+
+    const { data: clients, error, count } = await query
+
+    if (error) {
+      console.error("❌ [DEBUG] Supabase error:", error)
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to fetch clients",
+          details: error.message,
+          supabase_error: error,
+        },
+        { status: 500 },
       )
     }
 
-    if (membershipType) {
-      query = query.eq("membership_type", membershipType)
-    }
+    console.log("✅ [DEBUG] Clients fetched successfully:", clients?.length || 0)
 
-    if (isActive !== null) {
-      query = query.eq("is_active", isActive === "true")
-    }
+    // Process clients data
+    const processedClients = (clients || []).map((client) => ({
+      id: client.id,
+      full_name: client.full_name,
+      email: client.email,
+      phone: client.phone,
+      date_of_birth: client.date_of_birth,
+      membership_type: client.membership_type,
+      membership_number: client.membership_number,
+      emergency_contact_name: client.emergency_contact_name,
+      emergency_contact_phone: client.emergency_contact_phone,
+      medical_conditions: client.medical_conditions,
+      allergies: client.allergies,
+      marketing_consent: client.marketing_consent,
+      total_visits: client.total_visits || 0,
+      last_visit: client.last_visit,
+      is_active: client.is_active,
+      created_at: client.created_at,
+      updated_at: client.updated_at,
+    }))
 
-    if (hasAllergies === "true") {
-      query = query.not("allergies", "is", null)
-    } else if (hasAllergies === "false") {
-      query = query.is("allergies", null)
-    }
-
-    if (hasMedicalConditions === "true") {
-      query = query.not("medical_conditions", "is", null)
-    } else if (hasMedicalConditions === "false") {
-      query = query.is("medical_conditions", null)
-    }
-
-    // Apply pagination
-    query = query.range(offset, offset + limit - 1)
-
-    const { data, error, count } = await query
-
-    if (error) {
-      console.error("Error fetching clients:", error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
+    // Get membership type distribution
+    const membershipDistribution = processedClients.reduce(
+      (acc, client) => {
+        const type = client.membership_type || "None"
+        acc[type] = (acc[type] || 0) + 1
+        return acc
+      },
+      {} as Record<string, number>,
+    )
 
     return NextResponse.json({
-      data: data || [],
-      count,
-      limit,
-      offset,
+      success: true,
+      clients: processedClients,
+      total_count: count || processedClients.length,
+      membership_distribution: membershipDistribution,
+      pagination: {
+        limit,
+        offset,
+        has_more: (count || 0) > offset + limit,
+      },
+      filters_applied: {
+        search,
+        membership_type,
+        include_inactive,
+      },
     })
   } catch (error) {
-    console.error("Unexpected error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("❌ [DEBUG] Clients API error:", error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
@@ -82,188 +131,116 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const {
-      first_name,
-      last_name,
+      full_name,
       email,
       phone,
       date_of_birth,
-      address,
-      city,
-      state,
-      zip_code,
+      membership_type,
       emergency_contact_name,
       emergency_contact_phone,
       medical_conditions,
       allergies,
-      medications,
-      marketing_consent,
-      notes,
-      membership_type,
-      preferred_therapist,
+      marketing_consent = false,
     } = body
 
-    if (!first_name || !last_name || !email) {
+    if (!full_name || !email) {
       return NextResponse.json(
         {
-          error: "First name, last name, and email are required",
+          success: false,
+          error: "full_name and email are required",
         },
         { status: 400 },
       )
     }
 
-    const membershipNumber = generateMembershipNumber()
-    const qrCode = generateQRCode(membershipNumber)
-
-    const { data, error } = await supabase
+    // Check if client with this email already exists
+    const { data: existingClient, error: checkError } = await supabase
       .from("client_profiles")
-      .insert([
+      .select("id, email")
+      .eq("email", email)
+      .single()
+
+    if (checkError && checkError.code !== "PGRST116") {
+      console.error("Error checking existing client:", checkError)
+      return NextResponse.json(
         {
-          first_name,
-          last_name,
-          email,
-          phone,
-          date_of_birth,
-          address,
-          city,
-          state,
-          zip_code,
-          emergency_contact_name,
-          emergency_contact_phone,
-          medical_conditions,
-          allergies,
-          medications,
-          marketing_consent: marketing_consent || false,
-          notes,
-          membership_type: membership_type || "standard",
-          preferred_therapist,
-          membership_number: membershipNumber,
-          qr_code: qrCode,
-          total_spent: 0.0,
-          total_visits: 0,
-          is_active: true,
+          success: false,
+          error: "Failed to check existing client",
         },
-      ])
+        { status: 500 },
+      )
+    }
+
+    if (existingClient) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Client with this email already exists",
+          existing_client_id: existingClient.id,
+        },
+        { status: 409 },
+      )
+    }
+
+    // Generate membership number if membership type is provided
+    let membership_number = null
+    if (membership_type && membership_type !== "none") {
+      const timestamp = Date.now().toString().slice(-6)
+      const prefix = membership_type.substring(0, 3).toUpperCase()
+      membership_number = `${prefix}${timestamp}`
+    }
+
+    const { data: client, error } = await supabase
+      .from("client_profiles")
+      .insert({
+        full_name,
+        email,
+        phone,
+        date_of_birth,
+        membership_type: membership_type || "none",
+        membership_number,
+        emergency_contact_name,
+        emergency_contact_phone,
+        medical_conditions,
+        allergies,
+        marketing_consent,
+        total_visits: 0,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
       .select()
       .single()
 
     if (error) {
       console.error("Error creating client:", error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to create client",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
 
-    return NextResponse.json(data, { status: 201 })
+    return NextResponse.json(
+      {
+        success: true,
+        client,
+        message: "Client created successfully",
+      },
+      { status: 201 },
+    )
   } catch (error) {
-    console.error("Unexpected error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
-  }
-}
-
-export async function PUT(request: NextRequest) {
-  try {
-    const body = await request.json()
-    const {
-      id,
-      first_name,
-      last_name,
-      email,
-      phone,
-      date_of_birth,
-      address,
-      city,
-      state,
-      zip_code,
-      emergency_contact_name,
-      emergency_contact_phone,
-      medical_conditions,
-      allergies,
-      medications,
-      marketing_consent,
-      notes,
-      membership_type,
-      preferred_therapist,
-      total_spent,
-      total_visits,
-      is_active,
-    } = body
-
-    if (!id) {
-      return NextResponse.json({ error: "ID is required" }, { status: 400 })
-    }
-
-    const updateData: any = { updated_at: new Date().toISOString() }
-
-    if (first_name !== undefined) updateData.first_name = first_name
-    if (last_name !== undefined) updateData.last_name = last_name
-    if (email !== undefined) updateData.email = email
-    if (phone !== undefined) updateData.phone = phone
-    if (date_of_birth !== undefined) updateData.date_of_birth = date_of_birth
-    if (address !== undefined) updateData.address = address
-    if (city !== undefined) updateData.city = city
-    if (state !== undefined) updateData.state = state
-    if (zip_code !== undefined) updateData.zip_code = zip_code
-    if (emergency_contact_name !== undefined) updateData.emergency_contact_name = emergency_contact_name
-    if (emergency_contact_phone !== undefined) updateData.emergency_contact_phone = emergency_contact_phone
-    if (medical_conditions !== undefined) updateData.medical_conditions = medical_conditions
-    if (allergies !== undefined) updateData.allergies = allergies
-    if (medications !== undefined) updateData.medications = medications
-    if (marketing_consent !== undefined) updateData.marketing_consent = marketing_consent
-    if (notes !== undefined) updateData.notes = notes
-    if (membership_type !== undefined) updateData.membership_type = membership_type
-    if (preferred_therapist !== undefined) updateData.preferred_therapist = preferred_therapist
-    if (total_spent !== undefined) updateData.total_spent = total_spent
-    if (total_visits !== undefined) updateData.total_visits = total_visits
-    if (is_active !== undefined) updateData.is_active = is_active
-
-    const { data, error } = await supabase.from("client_profiles").update(updateData).eq("id", id).select().single()
-
-    if (error) {
-      console.error("Error updating client:", error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-
-    if (!data) {
-      return NextResponse.json({ error: "Client not found" }, { status: 404 })
-    }
-
-    return NextResponse.json(data)
-  } catch (error) {
-    console.error("Unexpected error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
-  }
-}
-
-export async function DELETE(request: NextRequest) {
-  try {
-    const { searchParams } = new URL(request.url)
-    const id = searchParams.get("id")
-
-    if (!id) {
-      return NextResponse.json({ error: "ID is required" }, { status: 400 })
-    }
-
-    // Soft delete - set is_active to false
-    const { data, error } = await supabase
-      .from("client_profiles")
-      .update({
-        is_active: false,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .select()
-      .single()
-
-    if (error) {
-      console.error("Error deleting client:", error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-
-    if (!data) {
-      return NextResponse.json({ error: "Client not found" }, { status: 404 })
-    }
-
-    return NextResponse.json({ message: "Client deleted successfully" })
-  } catch (error) {
-    console.error("Unexpected error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Create client error:", error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }

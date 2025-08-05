@@ -1,125 +1,254 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 
-const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-})
+const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const search = searchParams.get("search")
     const category = searchParams.get("category")
-    const isPortable = searchParams.get("isPortable")
-    const active = searchParams.get("active")
+    const include_inactive = searchParams.get("include_inactive") === "true"
 
-    let query = supabaseAdmin.from("equipment").select("*").order("name", { ascending: true })
+    let query = supabase
+      .from("equipment")
+      .select(`
+        id,
+        name,
+        description,
+        category,
+        is_active,
+        created_at,
+        updated_at,
+        room_equipment(
+          id,
+          room_id,
+          quantity,
+          room:rooms(
+            id,
+            name,
+            location_id,
+            location:locations(
+              id,
+              name,
+              slug
+            )
+          )
+        )
+      `)
+      .order("category")
+      .order("name")
 
-    // Apply filters
-    if (search) {
-      query = query.or(`name.ilike.%${search}%,description.ilike.%${search}%`)
+    if (!include_inactive) {
+      query = query.eq("is_active", true)
     }
 
     if (category) {
       query = query.eq("category", category)
     }
 
-    if (isPortable !== null && isPortable !== undefined) {
-      query = query.eq("is_portable", isPortable === "true")
-    }
-
-    if (active !== null && active !== undefined) {
-      query = query.eq("is_active", active === "true")
-    }
-
     const { data: equipment, error } = await query
 
     if (error) {
       console.error("Error fetching equipment:", error)
-      return NextResponse.json({ error: "Failed to fetch equipment", details: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to fetch equipment",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
+
+    // Process equipment to include usage statistics
+    const processedEquipment = (equipment || []).map((item) => {
+      const roomAssignments = item.room_equipment || []
+      const totalQuantity = roomAssignments.reduce((sum, assignment) => sum + assignment.quantity, 0)
+      const roomsUsing = roomAssignments.length
+      const locationsUsing = new Set(
+        roomAssignments.map((assignment) => assignment.room?.location?.name).filter(Boolean),
+      ).size
+
+      return {
+        id: item.id,
+        name: item.name,
+        description: item.description,
+        category: item.category,
+        is_active: item.is_active,
+        total_quantity: totalQuantity,
+        rooms_using: roomsUsing,
+        locations_using: locationsUsing,
+        room_assignments: roomAssignments.map((assignment) => ({
+          room_id: assignment.room_id,
+          room_name: assignment.room?.name,
+          location_name: assignment.room?.location?.name,
+          quantity: assignment.quantity,
+        })),
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+      }
+    })
+
+    // Group by category
+    const equipmentByCategory = processedEquipment.reduce(
+      (acc, item) => {
+        const categoryName = item.category || "Uncategorized"
+        if (!acc[categoryName]) {
+          acc[categoryName] = []
+        }
+        acc[categoryName].push(item)
+        return acc
+      },
+      {} as Record<string, any[]>,
+    )
+
+    // Get unique categories
+    const categories = Array.from(new Set(processedEquipment.map((item) => item.category).filter(Boolean)))
 
     return NextResponse.json({
       success: true,
-      data: equipment || [],
-      count: equipment?.length || 0,
+      equipment: processedEquipment,
+      equipment_by_category: equipmentByCategory,
+      categories,
+      total_count: processedEquipment.length,
+      total_quantity_across_all_equipment: processedEquipment.reduce((sum, item) => sum + item.total_quantity, 0),
+      filters_applied: {
+        category,
+        include_inactive,
+      },
     })
   } catch (error) {
-    console.error("Unexpected error in equipment API:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Equipment API error:", error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
+    const { name, description, category } = body
 
-    const equipmentData = {
-      name: body.name,
-      description: body.description,
-      category: body.category,
-      is_portable: body.is_portable || false,
-      is_active: body.is_active !== false, // Default to true
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+    if (!name) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "name is required",
+        },
+        { status: 400 },
+      )
     }
 
-    const { data: equipment, error } = await supabaseAdmin.from("equipment").insert([equipmentData]).select().single()
+    const { data: equipment, error } = await supabase
+      .from("equipment")
+      .insert({
+        name,
+        description,
+        category: category || "General",
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .select()
+      .single()
 
     if (error) {
       console.error("Error creating equipment:", error)
-      return NextResponse.json({ error: "Failed to create equipment", details: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to create equipment",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
 
     return NextResponse.json(
       {
         success: true,
-        data: equipment,
+        equipment,
+        message: "Equipment created successfully",
       },
       { status: 201 },
     )
   } catch (error) {
-    console.error("Unexpected error creating equipment:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Create equipment error:", error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json()
-    const { id, ...updateData } = body
+    const { id, name, description, category, is_active } = body
 
     if (!id) {
-      return NextResponse.json({ error: "Equipment ID is required" }, { status: 400 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "id is required",
+        },
+        { status: 400 },
+      )
     }
 
-    const equipmentData = {
-      ...updateData,
+    const updateData: any = {
       updated_at: new Date().toISOString(),
     }
 
-    const { data: equipment, error } = await supabaseAdmin
+    if (name !== undefined) updateData.name = name
+    if (description !== undefined) updateData.description = description
+    if (category !== undefined) updateData.category = category
+    if (is_active !== undefined) updateData.is_active = is_active
+
+    const { data: equipment, error } = await supabase
       .from("equipment")
-      .update(equipmentData)
+      .update(updateData)
       .eq("id", id)
       .select()
       .single()
 
     if (error) {
       console.error("Error updating equipment:", error)
-      return NextResponse.json({ error: "Failed to update equipment", details: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to update equipment",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
 
     return NextResponse.json({
       success: true,
-      data: equipment,
+      equipment,
+      message: "Equipment updated successfully",
     })
   } catch (error) {
-    console.error("Unexpected error updating equipment:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Update equipment error:", error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
 
@@ -129,11 +258,17 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get("id")
 
     if (!id) {
-      return NextResponse.json({ error: "Equipment ID is required" }, { status: 400 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "id is required",
+        },
+        { status: 400 },
+      )
     }
 
     // Soft delete by setting is_active to false
-    const { data: equipment, error } = await supabaseAdmin
+    const { data: equipment, error } = await supabase
       .from("equipment")
       .update({
         is_active: false,
@@ -145,16 +280,30 @@ export async function DELETE(request: NextRequest) {
 
     if (error) {
       console.error("Error deleting equipment:", error)
-      return NextResponse.json({ error: "Failed to delete equipment", details: error.message }, { status: 500 })
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Failed to delete equipment",
+          details: error.message,
+        },
+        { status: 500 },
+      )
     }
 
     return NextResponse.json({
       success: true,
+      equipment,
       message: "Equipment deleted successfully",
-      data: equipment,
     })
   } catch (error) {
-    console.error("Unexpected error deleting equipment:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("Delete equipment error:", error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    )
   }
 }
