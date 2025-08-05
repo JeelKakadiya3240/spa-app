@@ -250,7 +250,7 @@ export async function getPackages(filters: { locationId?: string; isActive?: boo
             id,
             name,
             base_price,
-            duration,
+            duration_minutes,
             description
           )
         ),
