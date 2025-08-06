@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -11,8 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Plus, Search, Edit, Trash2, Clock, DollarSign, AlertCircle, CheckCircle, Settings, Package } from 'lucide-react'
+import { Plus, Edit, Trash2, Clock, DollarSign, AlertCircle, CheckCircle, Search, Filter } from 'lucide-react'
 import { toast } from "@/hooks/use-toast"
 
 interface TreatmentAddon {
@@ -33,279 +32,167 @@ interface TreatmentAddonManagerProps {
   onAddonsChange: (addons: TreatmentAddon[]) => void
 }
 
-interface AddonFormData {
-  name: string
-  description: string
-  base_price: number
-  duration: number
-  is_active: boolean
-  consent_required: boolean
-  consent_text: string
-}
-
-const initialFormData: AddonFormData = {
-  name: "",
-  description: "",
-  base_price: 0,
-  duration: 0,
-  is_active: true,
-  consent_required: false,
-  consent_text: "",
-}
-
 export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddonManagerProps) {
-  const [localAddons, setLocalAddons] = useState<TreatmentAddon[]>([])
-  const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all")
+  const [showInactive, setShowInactive] = useState(false)
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [editingAddon, setEditingAddon] = useState<TreatmentAddon | null>(null)
-  const [formData, setFormData] = useState<AddonFormData>(initialFormData)
-  const [formErrors, setFormErrors] = useState<Partial<AddonFormData>>({})
+  const [formData, setFormData] = useState({
+    name: "",
+    description: "",
+    base_price: "",
+    duration: "",
+    consent_required: false,
+    consent_text: "",
+  })
 
-  // Sync with parent addons
-  useEffect(() => {
-    console.log("TreatmentAddonManager received addons:", addons)
-    if (addons && addons.length >= 0) {
-      setLocalAddons(addons)
-    }
-  }, [addons])
-
-  // Filter addons based on search and status
-  const filteredAddons = localAddons.filter((addon) => {
-    const matchesSearch =
+  // Filter addons
+  const filteredAddons = addons.filter((addon) => {
+    const matchesSearch = 
       addon.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       addon.description.toLowerCase().includes(searchTerm.toLowerCase())
-
-    const matchesStatus =
-      statusFilter === "all" ||
-      (statusFilter === "active" && addon.is_active) ||
-      (statusFilter === "inactive" && !addon.is_active)
-
+    
+    const matchesStatus = showInactive || addon.is_active
+    
     return matchesSearch && matchesStatus
   })
 
-  const validateForm = (data: AddonFormData): boolean => {
-    const errors: Partial<AddonFormData> = {}
-
-    if (!data.name.trim()) {
-      errors.name = "Name is required"
-    }
-
-    if (!data.description.trim()) {
-      errors.description = "Description is required"
-    }
-
-    if (data.base_price < 0) {
-      errors.base_price = "Price must be positive"
-    }
-
-    if (data.duration < 0) {
-      errors.duration = "Duration must be positive"
-    }
-
-    if (data.consent_required && !data.consent_text.trim()) {
-      errors.consent_text = "Consent text is required when consent is required"
-    }
-
-    setFormErrors(errors)
-    return Object.keys(errors).length === 0
+  const resetForm = () => {
+    setFormData({
+      name: "",
+      description: "",
+      base_price: "",
+      duration: "",
+      consent_required: false,
+      consent_text: "",
+    })
   }
 
-  const handleCreateAddon = async () => {
-    if (!validateForm(formData)) {
-      return
-    }
-
-    try {
-      setLoading(true)
-
-      const newAddon: TreatmentAddon = {
-        id: Date.now().toString(),
-        ...formData,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }
-
-      const updatedAddons = [...localAddons, newAddon]
-      setLocalAddons(updatedAddons)
-      onAddonsChange(updatedAddons)
-
-      setIsCreateDialogOpen(false)
-      setFormData(initialFormData)
-      setFormErrors({})
-
-      toast({
-        title: "Success",
-        description: "Treatment add-on created successfully",
-      })
-    } catch (error) {
-      console.error("Error creating addon:", error)
-      toast({
-        title: "Error",
-        description: "Failed to create treatment add-on",
-        variant: "destructive",
-      })
-    } finally {
-      setLoading(false)
-    }
+  const handleCreate = () => {
+    setEditingAddon(null)
+    resetForm()
+    setIsCreateDialogOpen(true)
   }
 
-  const handleEditAddon = async () => {
-    if (!editingAddon || !validateForm(formData)) {
-      return
-    }
-
-    try {
-      setLoading(true)
-
-      const updatedAddon: TreatmentAddon = {
-        ...editingAddon,
-        ...formData,
-        updated_at: new Date().toISOString(),
-      }
-
-      const updatedAddons = localAddons.map((addon) =>
-        addon.id === editingAddon.id ? updatedAddon : addon
-      )
-
-      setLocalAddons(updatedAddons)
-      onAddonsChange(updatedAddons)
-
-      setEditingAddon(null)
-      setFormData(initialFormData)
-      setFormErrors({})
-
-      toast({
-        title: "Success",
-        description: "Treatment add-on updated successfully",
-      })
-    } catch (error) {
-      console.error("Error updating addon:", error)
-      toast({
-        title: "Error",
-        description: "Failed to update treatment add-on",
-        variant: "destructive",
-      })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleDeleteAddon = async (addonId: string) => {
-    if (!confirm("Are you sure you want to delete this add-on?")) {
-      return
-    }
-
-    try {
-      setLoading(true)
-
-      // Soft delete - mark as inactive
-      const updatedAddons = localAddons.map((addon) =>
-        addon.id === addonId
-          ? { ...addon, is_active: false, updated_at: new Date().toISOString() }
-          : addon
-      )
-
-      setLocalAddons(updatedAddons)
-      onAddonsChange(updatedAddons)
-
-      toast({
-        title: "Success",
-        description: "Treatment add-on deleted successfully",
-      })
-    } catch (error) {
-      console.error("Error deleting addon:", error)
-      toast({
-        title: "Error",
-        description: "Failed to delete treatment add-on",
-        variant: "destructive",
-      })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleToggleStatus = async (addonId: string) => {
-    try {
-      const updatedAddons = localAddons.map((addon) =>
-        addon.id === addonId
-          ? { ...addon, is_active: !addon.is_active, updated_at: new Date().toISOString() }
-          : addon
-      )
-
-      setLocalAddons(updatedAddons)
-      onAddonsChange(updatedAddons)
-
-      toast({
-        title: "Success",
-        description: "Add-on status updated successfully",
-      })
-    } catch (error) {
-      console.error("Error toggling addon status:", error)
-      toast({
-        title: "Error",
-        description: "Failed to update add-on status",
-        variant: "destructive",
-      })
-    }
-  }
-
-  const openEditDialog = (addon: TreatmentAddon) => {
+  const handleEdit = (addon: TreatmentAddon) => {
     setEditingAddon(addon)
     setFormData({
       name: addon.name,
       description: addon.description,
-      base_price: addon.base_price,
-      duration: addon.duration,
-      is_active: addon.is_active,
+      base_price: addon.base_price.toString(),
+      duration: addon.duration.toString(),
       consent_required: addon.consent_required || false,
       consent_text: addon.consent_text || "",
     })
-    setFormErrors({})
+    setIsCreateDialogOpen(true)
   }
 
-  const closeDialog = () => {
-    setIsCreateDialogOpen(false)
-    setEditingAddon(null)
-    setFormData(initialFormData)
-    setFormErrors({})
-  }
-
-  const getStats = () => {
-    const activeAddons = localAddons.filter(a => a.is_active)
-    const avgPrice = activeAddons.length > 0 
-      ? Math.round(activeAddons.reduce((acc, a) => acc + a.base_price, 0) / activeAddons.length)
-      : 0
-    const avgDuration = activeAddons.length > 0
-      ? Math.round(activeAddons.reduce((acc, a) => acc + a.duration, 0) / activeAddons.length)
-      : 0
-
-    return {
-      total: localAddons.length,
-      active: activeAddons.length,
-      inactive: localAddons.length - activeAddons.length,
-      avgPrice,
-      avgDuration,
-      consentRequired: activeAddons.filter(a => a.consent_required).length,
+  const handleSubmit = () => {
+    if (!formData.name.trim()) {
+      toast({
+        title: "Error",
+        description: "Addon name is required",
+        variant: "destructive",
+      })
+      return
     }
+
+    const addonData = {
+      name: formData.name.trim(),
+      description: formData.description.trim(),
+      base_price: parseFloat(formData.base_price) || 0,
+      duration: parseInt(formData.duration) || 0,
+      consent_required: formData.consent_required,
+      consent_text: formData.consent_required ? formData.consent_text.trim() : "",
+    }
+
+    if (editingAddon) {
+      // Update existing addon
+      const updatedAddons = addons.map((addon) =>
+        addon.id === editingAddon.id
+          ? {
+              ...addon,
+              ...addonData,
+              updated_at: new Date().toISOString(),
+            }
+          : addon
+      )
+      onAddonsChange(updatedAddons)
+      
+      toast({
+        title: "Success",
+        description: "Addon updated successfully",
+      })
+    } else {
+      // Create new addon
+      const newAddon: TreatmentAddon = {
+        id: Date.now().toString(),
+        ...addonData,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+      
+      onAddonsChange([...addons, newAddon])
+      
+      toast({
+        title: "Success",
+        description: "Addon created successfully",
+      })
+    }
+
+    setIsCreateDialogOpen(false)
+    resetForm()
+    setEditingAddon(null)
   }
 
-  const stats = getStats()
+  const handleToggleStatus = (addonId: string) => {
+    const updatedAddons = addons.map((addon) =>
+      addon.id === addonId
+        ? {
+            ...addon,
+            is_active: !addon.is_active,
+            updated_at: new Date().toISOString(),
+          }
+        : addon
+    )
+    onAddonsChange(updatedAddons)
+    
+    const addon = addons.find(a => a.id === addonId)
+    toast({
+      title: "Success",
+      description: `Addon ${addon?.is_active ? 'deactivated' : 'activated'} successfully`,
+    })
+  }
+
+  const handleDelete = (addonId: string) => {
+    const updatedAddons = addons.filter((addon) => addon.id !== addonId)
+    onAddonsChange(updatedAddons)
+    
+    toast({
+      title: "Success",
+      description: "Addon deleted successfully",
+    })
+  }
+
+  const activeAddons = addons.filter(a => a.is_active)
+  const avgPrice = activeAddons.length > 0 
+    ? Math.round(activeAddons.reduce((acc, a) => acc + a.base_price, 0) / activeAddons.length)
+    : 0
 
   return (
     <div className="space-y-6">
-      {/* Statistics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      {/* Header with Stats */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Add-ons</CardTitle>
-            <Package className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Active Add-ons</CardTitle>
+            <CheckCircle className="h-4 w-4 text-green-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.total}</div>
+            <div className="text-2xl font-bold text-green-600">{activeAddons.length}</div>
             <p className="text-xs text-muted-foreground">
-              {stats.active} active, {stats.inactive} inactive
+              {addons.filter(a => !a.is_active).length} inactive
             </p>
           </CardContent>
         </Card>
@@ -313,22 +200,11 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Avg Price</CardTitle>
-            <DollarSign className="h-4 w-4 text-muted-foreground" />
+            <DollarSign className="h-4 w-4 text-blue-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">${stats.avgPrice}</div>
-            <p className="text-xs text-muted-foreground">Active add-ons</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg Duration</CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.avgDuration} min</div>
-            <p className="text-xs text-muted-foreground">Active add-ons</p>
+            <div className="text-2xl font-bold text-blue-600">${avgPrice}</div>
+            <p className="text-xs text-muted-foreground">Average addon price</p>
           </CardContent>
         </Card>
 
@@ -338,33 +214,35 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
             <AlertCircle className="h-4 w-4 text-orange-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-orange-600">{stats.consentRequired}</div>
-            <p className="text-xs text-muted-foreground">Require consent</p>
+            <div className="text-2xl font-bold text-orange-600">
+              {activeAddons.filter(a => a.consent_required).length}
+            </div>
+            <p className="text-xs text-muted-foreground">Require consent forms</p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Filters and Actions */}
+      {/* Controls */}
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <Settings className="h-5 w-5" />
-                Treatment Add-ons ({filteredAddons.length})
+                <Plus className="h-5 w-5" />
+                Treatment Add-ons
               </CardTitle>
               <CardDescription>
                 Manage additional services that can be added to treatments
               </CardDescription>
             </div>
-            <Button onClick={() => setIsCreateDialogOpen(true)}>
+            <Button onClick={handleCreate}>
               <Plus className="h-4 w-4 mr-2" />
-              Add New Add-on
+              Add New Addon
             </Button>
           </div>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-col sm:flex-row gap-4 mb-6">
+          <div className="flex flex-col sm:flex-row gap-4 mb-4">
             <div className="flex-1">
               <div className="relative">
                 <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
@@ -376,300 +254,233 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
                 />
               </div>
             </div>
-            <div className="flex gap-2">
-              <Button
-                variant={statusFilter === "all" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setStatusFilter("all")}
-              >
-                All ({stats.total})
-              </Button>
-              <Button
-                variant={statusFilter === "active" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setStatusFilter("active")}
-              >
-                Active ({stats.active})
-              </Button>
-              <Button
-                variant={statusFilter === "inactive" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setStatusFilter("inactive")}
-              >
-                Inactive ({stats.inactive})
-              </Button>
+            <div className="flex items-center space-x-2">
+              <Switch
+                id="show-inactive"
+                checked={showInactive}
+                onCheckedChange={setShowInactive}
+              />
+              <Label htmlFor="show-inactive" className="text-sm">
+                Show inactive
+              </Label>
             </div>
           </div>
 
           {/* Add-ons Table */}
-          <div className="overflow-x-auto">
+          <div className="border rounded-lg">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Add-on</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Duration</TableHead>
-                  <TableHead>Consent</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Description</TableHead>
+                  <TableHead className="text-center">
+                    <div className="flex items-center justify-center gap-1">
+                      <DollarSign className="h-4 w-4" />
+                      Price
+                    </div>
+                  </TableHead>
+                  <TableHead className="text-center">
+                    <div className="flex items-center justify-center gap-1">
+                      <Clock className="h-4 w-4" />
+                      Duration
+                    </div>
+                  </TableHead>
+                  <TableHead className="text-center">Status</TableHead>
+                  <TableHead className="text-center">Consent</TableHead>
+                  <TableHead className="text-center">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredAddons.map((addon) => (
-                  <TableRow key={addon.id}>
-                    <TableCell>
-                      <div>
-                        <div className="font-medium">{addon.name}</div>
-                        <div className="text-sm text-muted-foreground">{addon.description}</div>
-                      </div>
+                {filteredAddons.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                      {searchTerm ? "No add-ons match your search" : "No add-ons found"}
                     </TableCell>
-                    <TableCell>
-                      <div className="flex items-center">
-                        <DollarSign className="h-4 w-4 mr-1 text-muted-foreground" />
-                        {addon.base_price}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center">
-                        <Clock className="h-4 w-4 mr-1 text-muted-foreground" />
-                        {addon.duration} min
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {addon.consent_required ? (
-                        <Badge variant="outline" className="text-orange-600 border-orange-200">
-                          <AlertCircle className="h-3 w-3 mr-1" />
-                          Required
-                        </Badge>
-                      ) : (
-                        <Badge variant="secondary">
-                          <CheckCircle className="h-3 w-3 mr-1" />
-                          Not Required
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <Switch
-                          checked={addon.is_active}
-                          onCheckedChange={() => handleToggleStatus(addon.id)}
-                          disabled={loading}
-                        />
+                  </TableRow>
+                ) : (
+                  filteredAddons.map((addon) => (
+                    <TableRow key={addon.id}>
+                      <TableCell className="font-medium">{addon.name}</TableCell>
+                      <TableCell className="max-w-xs">
+                        <div className="truncate" title={addon.description}>
+                          {addon.description}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-center font-mono">
+                        ${addon.base_price}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {addon.duration > 0 ? `${addon.duration} min` : "—"}
+                      </TableCell>
+                      <TableCell className="text-center">
                         <Badge variant={addon.is_active ? "default" : "secondary"}>
                           {addon.is_active ? "Active" : "Inactive"}
                         </Badge>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openEditDialog(addon)}
-                          disabled={loading}
-                        >
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleDeleteAddon(addon.id)}
-                          disabled={loading}
-                          className="text-destructive hover:text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {addon.consent_required ? (
+                          <Badge variant="outline" className="text-orange-600 border-orange-200">
+                            <AlertCircle className="h-3 w-3 mr-1" />
+                            Required
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleEdit(addon)}
+                          >
+                            <Edit className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleToggleStatus(addon.id)}
+                            className={addon.is_active ? "text-orange-600" : "text-green-600"}
+                          >
+                            {addon.is_active ? "Deactivate" : "Activate"}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDelete(addon.id)}
+                            className="text-red-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
               </TableBody>
             </Table>
           </div>
-
-          {filteredAddons.length === 0 && (
-            <div className="text-center py-8">
-              <Settings className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-              <h3 className="text-lg font-medium mb-2">No add-ons found</h3>
-              <p className="text-muted-foreground mb-4">
-                {searchTerm || statusFilter !== "all"
-                  ? "Try adjusting your filters"
-                  : "Get started by creating your first treatment add-on"}
-              </p>
-              <Button onClick={() => setIsCreateDialogOpen(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                Add New Add-on
-              </Button>
-            </div>
-          )}
         </CardContent>
       </Card>
 
       {/* Create/Edit Dialog */}
-      <Dialog open={isCreateDialogOpen || !!editingAddon} onOpenChange={closeDialog}>
-        <DialogContent className="sm:max-w-[600px]">
+      <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>
-              {editingAddon ? "Edit Treatment Add-on" : "Create New Treatment Add-on"}
+              {editingAddon ? "Edit Add-on" : "Create New Add-on"}
             </DialogTitle>
             <DialogDescription>
-              {editingAddon
-                ? "Update the add-on details below."
-                : "Add a new service that can be added to treatments."}
+              {editingAddon 
+                ? "Update the add-on details below"
+                : "Add a new service that can be added to treatments"
+              }
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="name" className="text-right">
-                Name *
-              </Label>
-              <div className="col-span-3">
-                <Input
-                  id="name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g., Aromatherapy Enhancement"
-                />
-                {formErrors.name && (
-                  <p className="text-sm text-destructive mt-1">{formErrors.name}</p>
-                )}
-              </div>
+          <div className="space-y-4">
+            <div>
+              <Label htmlFor="name">Name *</Label>
+              <Input
+                id="name"
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                placeholder="e.g., Aromatherapy Enhancement"
+              />
             </div>
 
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="description" className="text-right">
-                Description *
-              </Label>
-              <div className="col-span-3">
-                <Textarea
-                  id="description"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Describe what this add-on includes..."
-                  rows={3}
-                />
-                {formErrors.description && (
-                  <p className="text-sm text-destructive mt-1">{formErrors.description}</p>
-                )}
-              </div>
+            <div>
+              <Label htmlFor="description">Description</Label>
+              <Textarea
+                id="description"
+                value={formData.description}
+                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                placeholder="Describe what this add-on includes..."
+                rows={3}
+              />
             </div>
 
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="base_price" className="text-right">
-                Price ($) *
-              </Label>
-              <div className="col-span-3">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label htmlFor="price">Price ($)</Label>
                 <Input
-                  id="base_price"
+                  id="price"
                   type="number"
                   min="0"
                   step="0.01"
                   value={formData.base_price}
-                  onChange={(e) => setFormData({ ...formData, base_price: parseFloat(e.target.value) || 0 })}
+                  onChange={(e) => setFormData({ ...formData, base_price: e.target.value })}
                   placeholder="0.00"
                 />
-                {formErrors.base_price && (
-                  <p className="text-sm text-destructive mt-1">{formErrors.base_price}</p>
-                )}
               </div>
-            </div>
-
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="duration" className="text-right">
-                Duration (min)
-              </Label>
-              <div className="col-span-3">
+              <div>
+                <Label htmlFor="duration">Duration (minutes)</Label>
                 <Input
                   id="duration"
                   type="number"
                   min="0"
                   value={formData.duration}
-                  onChange={(e) => setFormData({ ...formData, duration: parseInt(e.target.value) || 0 })}
+                  onChange={(e) => setFormData({ ...formData, duration: e.target.value })}
                   placeholder="0"
                 />
                 <p className="text-xs text-muted-foreground mt-1">
-                  Additional time this add-on requires (0 if no extra time)
+                  Leave 0 if no additional time required
                 </p>
-                {formErrors.duration && (
-                  <p className="text-sm text-destructive mt-1">{formErrors.duration}</p>
-                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="is_active" className="text-right">
-                Active
-              </Label>
-              <div className="col-span-3">
-                <div className="flex items-center space-x-2">
-                  <Switch
-                    id="is_active"
-                    checked={formData.is_active}
-                    onCheckedChange={(checked) => setFormData({ ...formData, is_active: checked })}
-                  />
-                  <Label htmlFor="is_active" className="text-sm">
-                    {formData.is_active ? "Available for booking" : "Not available for booking"}
-                  </Label>
-                </div>
+            <div className="space-y-3">
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="consent"
+                  checked={formData.consent_required}
+                  onCheckedChange={(checked) => 
+                    setFormData({ ...formData, consent_required: checked })
+                  }
+                />
+                <Label htmlFor="consent">Requires consent form</Label>
               </div>
-            </div>
 
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="consent_required" className="text-right">
-                Consent Required
-              </Label>
-              <div className="col-span-3">
-                <div className="flex items-center space-x-2">
-                  <Switch
-                    id="consent_required"
-                    checked={formData.consent_required}
-                    onCheckedChange={(checked) => setFormData({ ...formData, consent_required: checked })}
-                  />
-                  <Label htmlFor="consent_required" className="text-sm">
-                    Requires client consent before booking
-                  </Label>
-                </div>
-              </div>
-            </div>
-
-            {formData.consent_required && (
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="consent_text" className="text-right">
-                  Consent Text *
-                </Label>
-                <div className="col-span-3">
+              {formData.consent_required && (
+                <div>
+                  <Label htmlFor="consent-text">Consent Text</Label>
                   <Textarea
-                    id="consent_text"
+                    id="consent-text"
                     value={formData.consent_text}
                     onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
                     placeholder="Enter the consent text that clients must agree to..."
                     rows={3}
                   />
-                  {formErrors.consent_text && (
-                    <p className="text-sm text-destructive mt-1">{formErrors.consent_text}</p>
-                  )}
+                  <p className="text-xs text-muted-foreground mt-1">
+                    This text will be shown to clients before booking
+                  </p>
                 </div>
-              </div>
+              )}
+            </div>
+
+            {formData.consent_required && !formData.consent_text.trim() && (
+              <Alert>
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription>
+                  Consent text is required when consent is enabled
+                </AlertDescription>
+              </Alert>
             )}
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={closeDialog} disabled={loading}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setIsCreateDialogOpen(false)
+                resetForm()
+                setEditingAddon(null)
+              }}
+            >
               Cancel
             </Button>
-            <Button
-              onClick={editingAddon ? handleEditAddon : handleCreateAddon}
-              disabled={loading}
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  {editingAddon ? "Updating..." : "Creating..."}
-                </>
-              ) : (
-                editingAddon ? "Update Add-on" : "Create Add-on"
-              )}
+            <Button onClick={handleSubmit}>
+              {editingAddon ? "Update Add-on" : "Create Add-on"}
             </Button>
           </DialogFooter>
         </DialogContent>
