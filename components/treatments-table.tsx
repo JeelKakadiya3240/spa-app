@@ -3,11 +3,11 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Edit, Trash2, Clock, DollarSign, MapPin, AlertCircle, CheckCircle, Eye, RefreshCw, Package, Plus } from 'lucide-react'
+import { Eye, Edit, Trash2, MapPin, Clock, DollarSign, AlertCircle, CheckCircle, RefreshCw, Package } from 'lucide-react'
 import { toast } from "@/hooks/use-toast"
 
 interface Treatment {
@@ -74,52 +74,35 @@ export function TreatmentsTable({
     }
   }
 
-  const getLocationAvailability = (treatment: Treatment) => {
-    const available = treatment.location_settings?.filter(ls => ls.is_available) || []
-    const total = treatment.location_settings?.length || 0
-    return { available: available.length, total }
-  }
+  const getPriceDisplay = (treatment: Treatment) => {
+    const locationPrices = treatment.location_settings
+      ?.filter(ls => ls.is_available && ls.custom_price)
+      ?.map(ls => ls.custom_price!) || []
 
-  const getPriceRange = (treatment: Treatment) => {
-    const prices = [treatment.base_price]
-    treatment.location_settings?.forEach(ls => {
-      if (ls.is_available && ls.custom_price) {
-        prices.push(ls.custom_price)
-      }
-    })
-    
-    const min = Math.min(...prices)
-    const max = Math.max(...prices)
-    
-    if (min === max) {
-      return `$${min}`
+    if (locationPrices.length === 0) {
+      return `$${treatment.base_price}`
     }
-    return `$${min} - $${max}`
+
+    const allPrices = [treatment.base_price, ...locationPrices]
+    const minPrice = Math.min(...allPrices)
+    const maxPrice = Math.max(...allPrices)
+
+    if (minPrice === maxPrice) {
+      return `$${minPrice}`
+    }
+
+    return `$${minPrice} - $${maxPrice}`
   }
 
-  if (treatments.length === 0) {
-    return (
-      <Card>
-        <CardContent className="flex flex-col items-center justify-center py-12">
-          <Package className="h-12 w-12 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-semibold mb-2">No treatments found</h3>
-          <p className="text-muted-foreground text-center mb-4">
-            Get started by creating your first treatment service
-          </p>
-          <Button onClick={onRefresh}>
-            <RefreshCw className="h-4 w-4 mr-2" />
-            Refresh
-          </Button>
-        </CardContent>
-      </Card>
-    )
+  const getAvailableLocations = (treatment: Treatment) => {
+    return treatment.location_settings?.filter(ls => ls.is_available) || []
   }
 
   return (
-    <>
+    <div className="space-y-4">
       <Card>
         <CardHeader>
-          <div className="flex justify-between items-center">
+          <div className="flex items-center justify-between">
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Package className="h-5 w-5" />
@@ -136,133 +119,151 @@ export function TreatmentsTable({
           </div>
         </CardHeader>
         <CardContent>
-          <div className="border rounded-lg">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Treatment</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead className="text-center">
-                    <div className="flex items-center justify-center gap-1">
-                      <Clock className="h-4 w-4" />
-                      Duration
-                    </div>
-                  </TableHead>
-                  <TableHead className="text-center">
-                    <div className="flex items-center justify-center gap-1">
-                      <DollarSign className="h-4 w-4" />
-                      Price
-                    </div>
-                  </TableHead>
-                  <TableHead className="text-center">
-                    <div className="flex items-center justify-center gap-1">
-                      <MapPin className="h-4 w-4" />
-                      Locations
-                    </div>
-                  </TableHead>
-                  <TableHead className="text-center">Status</TableHead>
-                  <TableHead className="text-center">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {treatments.map((treatment) => {
-                  const locationAvailability = getLocationAvailability(treatment)
-                  const priceRange = getPriceRange(treatment)
-                  
-                  return (
-                    <TableRow key={treatment.id}>
-                      <TableCell>
-                        <div>
-                          <div className="font-medium">{treatment.name}</div>
-                          <div className="text-sm text-muted-foreground max-w-xs truncate">
-                            {treatment.description}
+          {treatments.length === 0 ? (
+            <div className="text-center py-8">
+              <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+              <h3 className="text-lg font-medium text-muted-foreground mb-2">No treatments found</h3>
+              <p className="text-sm text-muted-foreground">
+                Create your first treatment to get started.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Treatment</TableHead>
+                    <TableHead>Category</TableHead>
+                    <TableHead>Duration</TableHead>
+                    <TableHead>Price</TableHead>
+                    <TableHead>Locations</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {treatments.map((treatment) => {
+                    const availableLocations = getAvailableLocations(treatment)
+                    
+                    return (
+                      <TableRow key={treatment.id}>
+                        <TableCell>
+                          <div className="space-y-1">
+                            <div className="font-medium">{treatment.name}</div>
+                            <div className="text-sm text-muted-foreground line-clamp-2">
+                              {treatment.description}
+                            </div>
+                            {treatment.consent_required && (
+                              <Badge variant="outline" className="text-orange-600 border-orange-600">
+                                <AlertCircle className="h-3 w-3 mr-1" />
+                                Consent Required
+                              </Badge>
+                            )}
                           </div>
-                          {treatment.consent_required && (
-                            <Badge variant="outline" className="mt-1 text-xs text-orange-600 border-orange-200">
-                              <AlertCircle className="h-3 w-3 mr-1" />
-                              Consent Required
+                        </TableCell>
+                        
+                        <TableCell>
+                          {treatment.category ? (
+                            <Badge 
+                              variant="outline"
+                              style={{ 
+                                borderColor: treatment.category.color,
+                                color: treatment.category.color 
+                              }}
+                            >
+                              {treatment.category.name}
                             </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {treatment.category ? (
-                          <Badge 
-                            variant="outline" 
-                            className="text-xs"
-                            style={{ 
-                              borderColor: treatment.category.color + '40',
-                              color: treatment.category.color 
-                            }}
-                          >
-                            <div 
-                              className="w-2 h-2 rounded-full mr-1" 
-                              style={{ backgroundColor: treatment.category.color }}
-                            />
-                            {treatment.category.name}
-                          </Badge>
-                        ) : (
-                          <span className="text-muted-foreground text-sm">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-center font-mono">
-                        {treatment.duration} min
-                      </TableCell>
-                      <TableCell className="text-center font-mono">
-                        {priceRange}
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <span className="text-sm">
-                            {locationAvailability.available}/{locationAvailability.total}
-                          </span>
-                          {locationAvailability.available > 0 ? (
-                            <CheckCircle className="h-4 w-4 text-green-500" />
                           ) : (
-                            <AlertCircle className="h-4 w-4 text-orange-500" />
+                            <Badge variant="secondary">Uncategorized</Badge>
                           )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Badge variant={treatment.is_active ? "default" : "secondary"}>
-                          {treatment.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setViewingTreatment(treatment)}
-                            title="View details"
+                        </TableCell>
+                        
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <Clock className="h-4 w-4 text-muted-foreground" />
+                            {treatment.duration} min
+                          </div>
+                        </TableCell>
+                        
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <DollarSign className="h-4 w-4 text-muted-foreground" />
+                            {getPriceDisplay(treatment)}
+                          </div>
+                        </TableCell>
+                        
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {availableLocations.length === 0 ? (
+                              <Badge variant="secondary" className="text-xs">
+                                No locations
+                              </Badge>
+                            ) : availableLocations.length <= 2 ? (
+                              availableLocations.map((location) => (
+                                <Badge key={location.location_id} variant="outline" className="text-xs">
+                                  <MapPin className="h-3 w-3 mr-1" />
+                                  {location.location_name}
+                                  {location.custom_price && (
+                                    <span className="ml-1">${location.custom_price}</span>
+                                  )}
+                                </Badge>
+                              ))
+                            ) : (
+                              <Badge variant="outline" className="text-xs">
+                                <MapPin className="h-3 w-3 mr-1" />
+                                {availableLocations.length} locations
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
+                        
+                        <TableCell>
+                          <Badge 
+                            variant={treatment.is_active ? "default" : "secondary"}
+                            className="flex items-center gap-1 w-fit"
                           >
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => onEdit(treatment)}
-                            title="Edit treatment"
-                          >
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleDelete(treatment)}
-                            className="text-red-600"
-                            title="Delete treatment"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
+                            {treatment.is_active ? (
+                              <CheckCircle className="h-3 w-3" />
+                            ) : (
+                              <AlertCircle className="h-3 w-3" />
+                            )}
+                            {treatment.is_active ? "Active" : "Inactive"}
+                          </Badge>
+                        </TableCell>
+                        
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setViewingTreatment(treatment)}
+                            >
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onEdit(treatment)}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDelete(treatment)}
+                              className="text-red-600 hover:text-red-700"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -278,92 +279,97 @@ export function TreatmentsTable({
               Treatment details and location availability
             </DialogDescription>
           </DialogHeader>
-
+          
           {viewingTreatment && (
             <div className="space-y-4">
-              <div>
-                <h4 className="text-sm font-medium mb-2">Description</h4>
-                <p className="text-sm text-muted-foreground">
-                  {viewingTreatment.description || "No description provided"}
-                </p>
-              </div>
-
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <h4 className="text-sm font-medium mb-2">Duration</h4>
-                  <div className="flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-muted-foreground" />
-                    <span>{viewingTreatment.duration} minutes</span>
+                  <h4 className="font-medium mb-2">Basic Information</h4>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Duration:</span>
+                      <span>{viewingTreatment.duration} minutes</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Base Price:</span>
+                      <span>${viewingTreatment.base_price}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Category:</span>
+                      <span>{viewingTreatment.category?.name || "Uncategorized"}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Status:</span>
+                      <Badge variant={viewingTreatment.is_active ? "default" : "secondary"}>
+                        {viewingTreatment.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    </div>
                   </div>
                 </div>
+                
                 <div>
-                  <h4 className="text-sm font-medium mb-2">Base Price</h4>
-                  <div className="flex items-center gap-2">
-                    <DollarSign className="h-4 w-4 text-muted-foreground" />
-                    <span>${viewingTreatment.base_price}</span>
+                  <h4 className="font-medium mb-2">Requirements</h4>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Consent Required:</span>
+                      <Badge variant={viewingTreatment.consent_required ? "outline" : "secondary"}>
+                        {viewingTreatment.consent_required ? "Yes" : "No"}
+                      </Badge>
+                    </div>
                   </div>
                 </div>
               </div>
-
-              {viewingTreatment.category && (
+              
+              <div>
+                <h4 className="font-medium mb-2">Description</h4>
+                <p className="text-sm text-muted-foreground">
+                  {viewingTreatment.description || "No description provided."}
+                </p>
+              </div>
+              
+              {viewingTreatment.consent_required && viewingTreatment.consent_text && (
                 <div>
-                  <h4 className="text-sm font-medium mb-2">Category</h4>
-                  <Badge 
-                    variant="outline"
-                    style={{ 
-                      borderColor: viewingTreatment.category.color + '40',
-                      color: viewingTreatment.category.color 
-                    }}
-                  >
-                    <div 
-                      className="w-2 h-2 rounded-full mr-1" 
-                      style={{ backgroundColor: viewingTreatment.category.color }}
-                    />
-                    {viewingTreatment.category.name}
-                  </Badge>
-                </div>
-              )}
-
-              {viewingTreatment.consent_required && (
-                <div>
-                  <h4 className="text-sm font-medium mb-2 flex items-center gap-2">
-                    <AlertCircle className="h-4 w-4 text-orange-500" />
-                    Consent Required
-                  </h4>
+                  <h4 className="font-medium mb-2">Consent Text</h4>
                   <Alert>
+                    <AlertCircle className="h-4 w-4" />
                     <AlertDescription>
-                      {viewingTreatment.consent_text || "Consent form required but no text provided"}
+                      {viewingTreatment.consent_text}
                     </AlertDescription>
                   </Alert>
                 </div>
               )}
-
+              
               <div>
-                <h4 className="text-sm font-medium mb-2">Location Availability</h4>
+                <h4 className="font-medium mb-2">Location Availability</h4>
                 <div className="space-y-2">
-                  {viewingTreatment.location_settings?.map((setting) => (
-                    <div key={setting.location_id} className="flex items-center justify-between p-2 border rounded">
-                      <div className="flex items-center gap-2">
-                        <MapPin className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm">{setting.location_name}</span>
+                  {getAvailableLocations(viewingTreatment).length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      Not available at any locations.
+                    </p>
+                  ) : (
+                    getAvailableLocations(viewingTreatment).map((location) => (
+                      <div key={location.location_id} className="flex items-center justify-between p-2 border rounded">
+                        <div className="flex items-center gap-2">
+                          <MapPin className="h-4 w-4 text-muted-foreground" />
+                          <span className="font-medium">{location.location_name}</span>
+                        </div>
+                        <div className="text-sm">
+                          {location.custom_price ? (
+                            <span className="font-medium">${location.custom_price}</span>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              ${viewingTreatment.base_price} (base)
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {setting.custom_price && (
-                          <span className="text-sm font-mono">${setting.custom_price}</span>
-                        )}
-                        <Badge variant={setting.is_available ? "default" : "secondary"}>
-                          {setting.is_available ? "Available" : "Unavailable"}
-                        </Badge>
-                      </div>
-                    </div>
-                  )) || (
-                    <p className="text-sm text-muted-foreground">No location settings configured</p>
+                    ))
                   )}
                 </div>
               </div>
             </div>
           )}
-
+          
           <DialogFooter>
             <Button variant="outline" onClick={() => setViewingTreatment(null)}>
               Close
@@ -373,7 +379,6 @@ export function TreatmentsTable({
                 onEdit(viewingTreatment)
                 setViewingTreatment(null)
               }}>
-                <Edit className="h-4 w-4 mr-2" />
                 Edit Treatment
               </Button>
             )}
@@ -385,33 +390,29 @@ export function TreatmentsTable({
       <Dialog open={!!deletingTreatment} onOpenChange={() => setDeletingTreatment(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertCircle className="h-5 w-5 text-red-500" />
-              Delete Treatment
-            </DialogTitle>
+            <DialogTitle>Delete Treatment</DialogTitle>
             <DialogDescription>
               Are you sure you want to delete "{deletingTreatment?.name}"? This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
-
+          
           <Alert>
             <AlertCircle className="h-4 w-4" />
             <AlertDescription>
-              This will remove the treatment from all locations and cancel any future appointments.
+              This will deactivate the treatment and make it unavailable for booking.
             </AlertDescription>
           </Alert>
-
+          
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeletingTreatment(null)}>
               Cancel
             </Button>
             <Button variant="destructive" onClick={confirmDelete}>
-              <Trash2 className="h-4 w-4 mr-2" />
               Delete Treatment
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   )
 }

@@ -52,8 +52,6 @@ export function LocationSwitcher({
     onLocationChange?.(locationId)
   }
 
-  const selectedLocationData = locationOptions.find((loc) => loc.id === currentLocation)
-
   if (loading) {
     return (
       <div className="flex items-center gap-2">
