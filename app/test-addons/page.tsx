@@ -1,13 +1,20 @@
 "use client"
 
-import { useState } from "react"
-import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { RefreshCw, Database, TestTube, CheckCircle, AlertCircle } from "lucide-react"
+import { Separator } from "@/components/ui/separator"
+import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
+import { CheckCircle, XCircle, Loader2, TestTube, Database, Zap, Search, Filter, Plus, Edit, Trash2 } from 'lucide-react'
+
+interface TestResult {
+  name: string
+  status: "pending" | "success" | "error"
+  message: string
+  duration?: number
+}
 
 interface TreatmentAddon {
   id: string
@@ -15,7 +22,6 @@ interface TreatmentAddon {
   description: string
   base_price: number
   duration: number
-  treatment_id?: string
   is_active: boolean
   consent_required?: boolean
   consent_text?: string
@@ -24,369 +30,396 @@ interface TreatmentAddon {
 }
 
 export default function TestAddonsPage() {
+  const [testResults, setTestResults] = useState<TestResult[]>([])
+  const [isRunning, setIsRunning] = useState(false)
   const [addons, setAddons] = useState<TreatmentAddon[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [testResults, setTestResults] = useState<Array<{ test: string; status: "success" | "error"; message: string }>>(
-    [],
-  )
+  const [createdAddonId, setCreatedAddonId] = useState<string | null>(null)
 
-  const handleAddonsChange = (newAddons: TreatmentAddon[]) => {
-    setAddons(newAddons)
+  const updateTestResult = (name: string, status: TestResult["status"], message: string, duration?: number) => {
+    setTestResults(prev => prev.map(test => 
+      test.name === name ? { ...test, status, message, duration } : test
+    ))
   }
 
-  const runDatabaseTest = async () => {
-    setLoading(true)
-    setError(null)
-    const results: Array<{ test: string; status: "success" | "error"; message: string }> = []
+  const runTests = async () => {
+    setIsRunning(true)
+    setCreatedAddonId(null)
+    
+    const tests: TestResult[] = [
+      { name: "Fetch All Add-ons", status: "pending", message: "Starting..." },
+      { name: "Create Add-on", status: "pending", message: "Starting..." },
+      { name: "Update Add-on", status: "pending", message: "Starting..." },
+      { name: "Toggle Status", status: "pending", message: "Starting..." },
+      { name: "Soft Delete", status: "pending", message: "Starting..." },
+      { name: "Search Functionality", status: "pending", message: "Starting..." },
+      { name: "Filter by Status", status: "pending", message: "Starting..." },
+    ]
+    
+    setTestResults(tests)
 
     try {
-      // Test 1: Fetch all addons
-      try {
-        const response = await fetch("/api/treatment-addons")
-        if (response.ok) {
-          const data = await response.json()
-          results.push({
-            test: "Fetch All Add-ons",
-            status: "success",
-            message: `Retrieved ${data.addons?.length || 0} add-ons`,
-          })
-          setAddons(data.addons || [])
-        } else {
-          throw new Error(`HTTP ${response.status}`)
-        }
-      } catch (err) {
-        results.push({
-          test: "Fetch All Add-ons",
-          status: "error",
-          message: `Failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-        })
+      // Test 1: Fetch All Add-ons
+      const startTime1 = Date.now()
+      const response1 = await fetch("/api/treatment-addons")
+      const duration1 = Date.now() - startTime1
+      
+      if (response1.ok) {
+        const data = await response1.json()
+        setAddons(data)
+        updateTestResult("Fetch All Add-ons", "success", `Fetched ${data.length} add-ons`, duration1)
+      } else {
+        updateTestResult("Fetch All Add-ons", "error", `HTTP ${response1.status}: ${response1.statusText}`, duration1)
+        return
       }
 
-      // Test 2: Create new addon
-      try {
-        const testAddon = {
-          name: `Test Add-on ${Date.now()}`,
-          description: "This is a test add-on created by the system test",
-          base_price: 25.99,
+      // Test 2: Create Add-on
+      const startTime2 = Date.now()
+      const newAddon = {
+        name: "Test Enhancement",
+        description: "A test add-on for automated testing",
+        base_price: 35.00,
+        duration: 10,
+        consent_required: true,
+        consent_text: "This is a test add-on. Please confirm you understand this is for testing purposes.",
+        is_active: true
+      }
+
+      const response2 = await fetch("/api/treatment-addons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newAddon)
+      })
+      const duration2 = Date.now() - startTime2
+
+      if (response2.ok) {
+        const created = await response2.json()
+        setCreatedAddonId(created.id)
+        updateTestResult("Create Add-on", "success", `Created add-on: ${created.name}`, duration2)
+      } else {
+        const error = await response2.json()
+        updateTestResult("Create Add-on", "error", error.error || "Failed to create", duration2)
+        return
+      }
+
+      // Test 3: Update Add-on
+      if (createdAddonId || addons.length > 0) {
+        const startTime3 = Date.now()
+        const targetId = createdAddonId || addons[0].id
+        const updateData = {
+          name: "Updated Test Enhancement",
+          description: "Updated description for testing",
+          base_price: 40.00,
           duration: 15,
-          is_active: true,
           consent_required: false,
+          consent_text: "",
+          is_active: true
         }
 
-        const response = await fetch("/api/treatment-addons", {
-          method: "POST",
+        const response3 = await fetch(`/api/treatment-addons/${targetId}`, {
+          method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(testAddon),
+          body: JSON.stringify(updateData)
         })
+        const duration3 = Date.now() - startTime3
 
-        if (response.ok) {
-          const data = await response.json()
-          results.push({
-            test: "Create Add-on",
-            status: "success",
-            message: `Created add-on: ${data.addon.name}`,
-          })
-
-          // Test 3: Update the created addon
-          try {
-            const updateResponse = await fetch(`/api/treatment-addons/${data.addon.id}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ...testAddon,
-                name: `${testAddon.name} (Updated)`,
-                base_price: 30.99,
-              }),
-            })
-
-            if (updateResponse.ok) {
-              results.push({
-                test: "Update Add-on",
-                status: "success",
-                message: "Successfully updated add-on",
-              })
-            } else {
-              throw new Error(`HTTP ${updateResponse.status}`)
-            }
-          } catch (err) {
-            results.push({
-              test: "Update Add-on",
-              status: "error",
-              message: `Failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-            })
-          }
-
-          // Test 4: Toggle status
-          try {
-            const toggleResponse = await fetch(`/api/treatment-addons/${data.addon.id}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "toggle_status" }),
-            })
-
-            if (toggleResponse.ok) {
-              results.push({
-                test: "Toggle Status",
-                status: "success",
-                message: "Successfully toggled add-on status",
-              })
-            } else {
-              throw new Error(`HTTP ${toggleResponse.status}`)
-            }
-          } catch (err) {
-            results.push({
-              test: "Toggle Status",
-              status: "error",
-              message: `Failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-            })
-          }
-
-          // Test 5: Soft delete
-          try {
-            const deleteResponse = await fetch(`/api/treatment-addons/${data.addon.id}`, {
-              method: "DELETE",
-            })
-
-            if (deleteResponse.ok) {
-              results.push({
-                test: "Soft Delete",
-                status: "success",
-                message: "Successfully soft deleted add-on",
-              })
-            } else {
-              throw new Error(`HTTP ${deleteResponse.status}`)
-            }
-          } catch (err) {
-            results.push({
-              test: "Soft Delete",
-              status: "error",
-              message: `Failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-            })
-          }
+        if (response3.ok) {
+          updateTestResult("Update Add-on", "success", "Successfully updated add-on", duration3)
         } else {
-          throw new Error(`HTTP ${response.status}`)
+          const error = await response3.json()
+          updateTestResult("Update Add-on", "error", error.error || "Failed to update", duration3)
         }
-      } catch (err) {
-        results.push({
-          test: "Create Add-on",
-          status: "error",
-          message: `Failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-        })
       }
 
-      // Test 6: Search functionality
-      try {
-        const searchResponse = await fetch("/api/treatment-addons?search=aromatherapy")
-        if (searchResponse.ok) {
-          const data = await searchResponse.json()
-          results.push({
-            test: "Search Add-ons",
-            status: "success",
-            message: `Found ${data.addons?.length || 0} add-ons matching 'aromatherapy'`,
-          })
-        } else {
-          throw new Error(`HTTP ${searchResponse.status}`)
-        }
-      } catch (err) {
-        results.push({
-          test: "Search Add-ons",
-          status: "error",
-          message: `Failed: ${err instanceof Error ? err.message : "Unknown error"}`,
+      // Test 4: Toggle Status
+      if (createdAddonId || addons.length > 0) {
+        const startTime4 = Date.now()
+        const targetId = createdAddonId || addons[0].id
+
+        const response4 = await fetch(`/api/treatment-addons/${targetId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "toggle_status" })
         })
+        const duration4 = Date.now() - startTime4
+
+        if (response4.ok) {
+          updateTestResult("Toggle Status", "success", "Successfully toggled status", duration4)
+        } else {
+          const error = await response4.json()
+          updateTestResult("Toggle Status", "error", error.error || "Failed to toggle", duration4)
+        }
       }
 
-      // Test 7: Filter by active status
-      try {
-        const activeResponse = await fetch("/api/treatment-addons?active=true")
-        if (activeResponse.ok) {
-          const data = await activeResponse.json()
-          results.push({
-            test: "Filter Active Add-ons",
-            status: "success",
-            message: `Found ${data.addons?.length || 0} active add-ons`,
-          })
-        } else {
-          throw new Error(`HTTP ${activeResponse.status}`)
-        }
-      } catch (err) {
-        results.push({
-          test: "Filter Active Add-ons",
-          status: "error",
-          message: `Failed: ${err instanceof Error ? err.message : "Unknown error"}`,
+      // Test 5: Soft Delete
+      if (createdAddonId) {
+        const startTime5 = Date.now()
+        const response5 = await fetch(`/api/treatment-addons/${createdAddonId}`, {
+          method: "DELETE"
         })
+        const duration5 = Date.now() - startTime5
+
+        if (response5.ok) {
+          updateTestResult("Soft Delete", "success", "Successfully soft deleted add-on", duration5)
+        } else {
+          const error = await response5.json()
+          updateTestResult("Soft Delete", "error", error.error || "Failed to delete", duration5)
+        }
       }
 
-      setTestResults(results)
+      // Test 6: Search Functionality
+      const startTime6 = Date.now()
+      const response6 = await fetch("/api/treatment-addons?search=aromatherapy")
+      const duration6 = Date.now() - startTime6
+
+      if (response6.ok) {
+        const searchResults = await response6.json()
+        updateTestResult("Search Functionality", "success", `Found ${searchResults.length} results for 'aromatherapy'`, duration6)
+      } else {
+        updateTestResult("Search Functionality", "error", "Search failed", duration6)
+      }
+
+      // Test 7: Filter by Status
+      const startTime7 = Date.now()
+      const response7 = await fetch("/api/treatment-addons?status=active")
+      const duration7 = Date.now() - startTime7
+
+      if (response7.ok) {
+        const activeResults = await response7.json()
+        updateTestResult("Filter by Status", "success", `Found ${activeResults.length} active add-ons`, duration7)
+      } else {
+        updateTestResult("Filter by Status", "error", "Filter failed", duration7)
+      }
+
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Unknown error occurred")
+      console.error("Test suite error:", error)
+      setTestResults(prev => prev.map(test => 
+        test.status === "pending" ? { ...test, status: "error", message: "Test suite failed" } : test
+      ))
     } finally {
-      setLoading(false)
+      setIsRunning(false)
     }
   }
 
-  const successfulTests = testResults.filter((r) => r.status === "success").length
-  const totalTests = testResults.length
+  const getStatusIcon = (status: TestResult["status"]) => {
+    switch (status) {
+      case "success":
+        return <CheckCircle className="h-4 w-4 text-green-600" />
+      case "error":
+        return <XCircle className="h-4 w-4 text-red-600" />
+      case "pending":
+        return <Loader2 className="h-4 w-4 text-blue-600 animate-spin" />
+    }
+  }
+
+  const getStatusColor = (status: TestResult["status"]) => {
+    switch (status) {
+      case "success":
+        return "border-green-200 bg-green-50"
+      case "error":
+        return "border-red-200 bg-red-50"
+      case "pending":
+        return "border-blue-200 bg-blue-50"
+    }
+  }
+
+  const successCount = testResults.filter(t => t.status === "success").length
+  const errorCount = testResults.filter(t => t.status === "error").length
+  const pendingCount = testResults.filter(t => t.status === "pending").length
 
   return (
     <div className="container mx-auto p-6 space-y-6">
+      {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-3xl font-bold">Treatment Add-ons Test Page</h1>
-          <p className="text-muted-foreground">Test and manage treatment add-ons functionality</p>
+          <h1 className="text-3xl font-bold">Treatment Add-ons Test Suite</h1>
+          <p className="text-muted-foreground">
+            Comprehensive testing of the treatment add-ons CRUD system
+          </p>
         </div>
-        <Button onClick={runDatabaseTest} disabled={loading}>
-          {loading ? (
+        <Button onClick={runTests} disabled={isRunning}>
+          {isRunning ? (
             <>
-              <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-              Testing...
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              Running Tests...
             </>
           ) : (
             <>
               <TestTube className="h-4 w-4 mr-2" />
-              Run Tests
+              Run Test Suite
             </>
           )}
         </Button>
       </div>
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
+      {/* Test Results Summary */}
+      {testResults.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">Total Tests</p>
+                  <p className="text-2xl font-bold">{testResults.length}</p>
+                </div>
+                <TestTube className="h-8 w-8 text-blue-600" />
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">Passed</p>
+                  <p className="text-2xl font-bold text-green-600">{successCount}</p>
+                </div>
+                <CheckCircle className="h-8 w-8 text-green-600" />
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">Failed</p>
+                  <p className="text-2xl font-bold text-red-600">{errorCount}</p>
+                </div>
+                <XCircle className="h-8 w-8 text-red-600" />
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">Running</p>
+                  <p className="text-2xl font-bold text-blue-600">{pendingCount}</p>
+                </div>
+                <Loader2 className="h-8 w-8 text-blue-600" />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
-      <Tabs defaultValue="manager" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="manager">Add-on Manager</TabsTrigger>
-          <TabsTrigger value="tests">Test Results</TabsTrigger>
-          <TabsTrigger value="api">API Documentation</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="manager">
-          <TreatmentAddonManager addons={addons} onAddonsChange={handleAddonsChange} />
-        </TabsContent>
-
-        <TabsContent value="tests">
-          <Card>
-            <CardHeader>
-              <div className="flex justify-between items-center">
-                <div>
-                  <CardTitle>System Tests</CardTitle>
-                  <CardDescription>Automated tests for treatment add-ons functionality</CardDescription>
-                </div>
-                {totalTests > 0 && (
-                  <Badge variant={successfulTests === totalTests ? "default" : "destructive"}>
-                    {successfulTests}/{totalTests} Passed
-                  </Badge>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent>
-              {testResults.length === 0 ? (
-                <div className="text-center py-8">
-                  <Database className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                  <h3 className="text-lg font-medium mb-2">No tests run yet</h3>
-                  <p className="text-muted-foreground mb-4">Click "Run Tests" to test the add-ons system</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {testResults.map((result, index) => (
-                    <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
-                      <div className="flex items-center gap-3">
-                        {result.status === "success" ? (
-                          <CheckCircle className="h-5 w-5 text-green-600" />
-                        ) : (
-                          <AlertCircle className="h-5 w-5 text-red-600" />
-                        )}
-                        <div>
-                          <div className="font-medium">{result.test}</div>
-                          <div className="text-sm text-muted-foreground">{result.message}</div>
-                        </div>
+      {/* Test Results */}
+      {testResults.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Database className="h-5 w-5" />
+              API Test Results
+            </CardTitle>
+            <CardDescription>
+              Automated testing of all CRUD operations and functionality
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {testResults.map((test, index) => (
+                <div
+                  key={index}
+                  className={`p-4 rounded-lg border ${getStatusColor(test.status)}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      {getStatusIcon(test.status)}
+                      <div>
+                        <h4 className="font-medium">{test.name}</h4>
+                        <p className="text-sm text-muted-foreground">{test.message}</p>
                       </div>
-                      <Badge variant={result.status === "success" ? "default" : "destructive"}>
-                        {result.status === "success" ? "PASS" : "FAIL"}
-                      </Badge>
                     </div>
-                  ))}
+                    {test.duration && (
+                      <Badge variant="outline" className="text-xs">
+                        {test.duration}ms
+                      </Badge>
+                    )}
+                  </div>
                 </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
-        <TabsContent value="api">
-          <Card>
-            <CardHeader>
-              <CardTitle>API Endpoints</CardTitle>
-              <CardDescription>Available endpoints for treatment add-ons management</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div className="border rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Badge variant="outline">GET</Badge>
-                    <code className="text-sm">/api/treatment-addons</code>
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-2">Fetch all treatment add-ons</p>
-                  <div className="text-xs text-muted-foreground">
-                    Query params: <code>active</code>, <code>search</code>, <code>treatment_id</code>
-                  </div>
-                </div>
-
-                <div className="border rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Badge variant="outline">POST</Badge>
-                    <code className="text-sm">/api/treatment-addons</code>
-                  </div>
-                  <p className="text-sm text-muted-foreground">Create a new treatment add-on</p>
-                </div>
-
-                <div className="border rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Badge variant="outline">GET</Badge>
-                    <code className="text-sm">/api/treatment-addons/[id]</code>
-                  </div>
-                  <p className="text-sm text-muted-foreground">Fetch a specific treatment add-on</p>
-                </div>
-
-                <div className="border rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Badge variant="outline">PUT</Badge>
-                    <code className="text-sm">/api/treatment-addons/[id]</code>
-                  </div>
-                  <p className="text-sm text-muted-foreground">Update a treatment add-on</p>
-                </div>
-
-                <div className="border rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Badge variant="outline">PATCH</Badge>
-                    <code className="text-sm">/api/treatment-addons/[id]</code>
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-2">Partial update or action on add-on</p>
-                  <div className="text-xs text-muted-foreground">
-                    Actions: <code>toggle_status</code>, <code>activate</code>, <code>deactivate</code>
-                  </div>
-                </div>
-
-                <div className="border rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Badge variant="outline">DELETE</Badge>
-                    <code className="text-sm">/api/treatment-addons/[id]</code>
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-2">
-                    Delete a treatment add-on (soft delete by default)
-                  </p>
-                  <div className="text-xs text-muted-foreground">
-                    Query param: <code>hard=true</code> for permanent deletion
-                  </div>
-                </div>
+      {/* API Documentation */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Zap className="h-5 w-5" />
+            API Endpoints
+          </CardTitle>
+          <CardDescription>
+            Available endpoints for treatment add-ons management
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
+                  GET /api/treatment-addons
+                </Badge>
+                <p className="text-sm text-muted-foreground">
+                  Fetch all add-ons with optional search and status filtering
+                </p>
               </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+              <div className="space-y-2">
+                <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+                  POST /api/treatment-addons
+                </Badge>
+                <p className="text-sm text-muted-foreground">
+                  Create a new treatment add-on
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200">
+                  PUT /api/treatment-addons/[id]
+                </Badge>
+                <p className="text-sm text-muted-foreground">
+                  Update an existing add-on completely
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200">
+                  PATCH /api/treatment-addons/[id]
+                </Badge>
+                <p className="text-sm text-muted-foreground">
+                  Partial updates and status actions
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
+                  DELETE /api/treatment-addons/[id]
+                </Badge>
+                <p className="text-sm text-muted-foreground">
+                  Soft delete (default) or hard delete with ?hard=true
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
+                  GET /api/treatment-addons/[id]
+                </Badge>
+                <p className="text-sm text-muted-foreground">
+                  Fetch a specific add-on by ID
+                </p>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Separator />
+
+      {/* Interactive Add-on Manager */}
+      <div>
+        <div className="mb-4">
+          <h2 className="text-2xl font-bold">Interactive Add-on Manager</h2>
+          <p className="text-muted-foreground">
+            Test the full add-on management interface with real data
+          </p>
+        </div>
+        <TreatmentAddonManager addons={addons} onAddonsChange={setAddons} />
+      </div>
     </div>
   )
 }
