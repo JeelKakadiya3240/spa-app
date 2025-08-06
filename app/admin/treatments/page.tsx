@@ -304,12 +304,93 @@ export default function AdminTreatmentsPage() {
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           },
+          {
+            id: "4",
+            name: "Hot Stone Enhancement",
+            description: "Add heated stones to any massage for deeper muscle relaxation",
+            base_price: 45,
+            duration: 0,
+            is_active: true,
+            consent_required: true,
+            consent_text: "Hot stone therapy may cause burns if stones are too hot. Please inform your therapist of any sensitivity to heat.",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "5",
+            name: "CBD Oil Enhancement",
+            description: "Premium CBD-infused oils for enhanced relaxation and pain relief",
+            base_price: 50,
+            duration: 0,
+            is_active: false,
+            consent_required: true,
+            consent_text: "CBD products may interact with certain medications. Please consult with your healthcare provider if you have concerns.",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "6",
+            name: "Paraffin Hand Treatment",
+            description: "Moisturizing paraffin treatment for soft, smooth hands",
+            base_price: 20,
+            duration: 10,
+            is_active: true,
+            consent_required: false,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "7",
+            name: "Reflexology Add-on",
+            description: "Therapeutic foot massage targeting pressure points",
+            base_price: 35,
+            duration: 20,
+            is_active: true,
+            consent_required: false,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "8",
+            name: "Cupping Therapy",
+            description: "Traditional cupping therapy for muscle tension relief",
+            base_price: 40,
+            duration: 15,
+            is_active: true,
+            consent_required: true,
+            consent_text: "Cupping may leave temporary marks on the skin. Please inform us if you have any skin conditions or are taking blood thinners.",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "9",
+            name: "Himalayan Salt Scrub",
+            description: "Exfoliating body scrub with mineral-rich Himalayan salt",
+            base_price: 30,
+            duration: 10,
+            is_active: true,
+            consent_required: false,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "10",
+            name: "Collagen Eye Treatment",
+            description: "Anti-aging eye treatment with collagen patches",
+            base_price: 25,
+            duration: 0,
+            is_active: false,
+            consent_required: false,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
         ]
 
         setLocations(mockLocations)
         setCategories(mockCategories)
         setTreatments(mockTreatments)
         setAddons(mockAddons)
+        console.log("Setting addons data:", mockAddons)
         setError(null)
       } catch (err) {
         console.error("Error loading data:", err)
@@ -695,7 +776,10 @@ export default function AdminTreatmentsPage() {
         <TabsContent value="addons" className="space-y-4">
           <TreatmentAddonManager 
             addons={addons} 
-            onAddonsChange={setAddons} 
+            onAddonsChange={(newAddons) => {
+              console.log("Addons changed:", newAddons)
+              setAddons(newAddons)
+            }} 
           />
         </TabsContent>
       </Tabs>

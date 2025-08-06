@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Plus, Edit, Trash2, Clock, DollarSign, Package, CheckCircle, AlertCircle, Search, Filter } from "lucide-react"
+import { Plus, Edit, Trash2, Clock, DollarSign, Package, CheckCircle, AlertCircle, Search, Filter } from 'lucide-react'
 import { toast } from "@/hooks/use-toast"
 
 interface TreatmentAddon {
@@ -67,91 +67,95 @@ export function TreatmentAddonManager({ addons = [], onAddonsChange }: Treatment
     const loadAddons = async () => {
       setLoading(true)
       try {
-        if (addons.length > 0) {
+        // Always use provided addons if they exist, regardless of length
+        if (addons && addons.length >= 0) {
           setLocalAddons(addons)
-        } else {
-          // Mock data for v0 viewer
-          await new Promise((resolve) => setTimeout(resolve, 500))
-
-          const mockAddons: TreatmentAddon[] = [
-            {
-              id: "1",
-              name: "Aromatherapy Enhancement",
-              description: "Add essential oils to enhance relaxation and therapeutic benefits",
-              base_price: 25,
-              duration: 0,
-              is_active: true,
-              consent_required: false,
-              consent_text: "",
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            {
-              id: "2",
-              name: "Hot Towel Service",
-              description: "Warm towel treatment for ultimate relaxation and muscle relief",
-              base_price: 15,
-              duration: 5,
-              is_active: true,
-              consent_required: false,
-              consent_text: "",
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            {
-              id: "3",
-              name: "Scalp Massage Add-on",
-              description: "Relaxing scalp massage to reduce tension and promote circulation",
-              base_price: 30,
-              duration: 15,
-              is_active: true,
-              consent_required: false,
-              consent_text: "",
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            {
-              id: "4",
-              name: "Hot Stone Enhancement",
-              description: "Add heated stones to any massage for deeper muscle relaxation",
-              base_price: 45,
-              duration: 0,
-              is_active: true,
-              consent_required: true,
-              consent_text:
-                "Hot stone therapy may cause burns if stones are too hot. Please inform your therapist of any sensitivity to heat.",
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            {
-              id: "5",
-              name: "CBD Oil Enhancement",
-              description: "Premium CBD-infused oils for enhanced relaxation and pain relief",
-              base_price: 50,
-              duration: 0,
-              is_active: false,
-              consent_required: true,
-              consent_text:
-                "CBD products may interact with certain medications. Please consult with your healthcare provider if you have concerns.",
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            {
-              id: "6",
-              name: "Paraffin Hand Treatment",
-              description: "Moisturizing paraffin treatment for soft, smooth hands",
-              base_price: 20,
-              duration: 10,
-              is_active: true,
-              consent_required: false,
-              consent_text: "",
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-          ]
-
-          setLocalAddons(mockAddons)
+          setError(null)
+          setLoading(false)
+          return
         }
+
+        // Only load mock data if no addons are provided at all
+        await new Promise((resolve) => setTimeout(resolve, 500))
+
+        const mockAddons: TreatmentAddon[] = [
+          {
+            id: "1",
+            name: "Aromatherapy Enhancement",
+            description: "Add essential oils to enhance relaxation and therapeutic benefits",
+            base_price: 25,
+            duration: 0,
+            is_active: true,
+            consent_required: false,
+            consent_text: "",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "2",
+            name: "Hot Towel Service",
+            description: "Warm towel treatment for ultimate relaxation and muscle relief",
+            base_price: 15,
+            duration: 5,
+            is_active: true,
+            consent_required: false,
+            consent_text: "",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "3",
+            name: "Scalp Massage Add-on",
+            description: "Relaxing scalp massage to reduce tension and promote circulation",
+            base_price: 30,
+            duration: 15,
+            is_active: true,
+            consent_required: false,
+            consent_text: "",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "4",
+            name: "Hot Stone Enhancement",
+            description: "Add heated stones to any massage for deeper muscle relaxation",
+            base_price: 45,
+            duration: 0,
+            is_active: true,
+            consent_required: true,
+            consent_text:
+              "Hot stone therapy may cause burns if stones are too hot. Please inform your therapist of any sensitivity to heat.",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "5",
+            name: "CBD Oil Enhancement",
+            description: "Premium CBD-infused oils for enhanced relaxation and pain relief",
+            base_price: 50,
+            duration: 0,
+            is_active: false,
+            consent_required: true,
+            consent_text:
+              "CBD products may interact with certain medications. Please consult with your healthcare provider if you have concerns.",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "6",
+            name: "Paraffin Hand Treatment",
+            description: "Moisturizing paraffin treatment for soft, smooth hands",
+            base_price: 20,
+            duration: 10,
+            is_active: true,
+            consent_required: false,
+            consent_text: "",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+        ]
+
+        setLocalAddons(mockAddons)
         setError(null)
       } catch (err) {
         console.error("Error loading addons:", err)
@@ -162,6 +166,13 @@ export function TreatmentAddonManager({ addons = [], onAddonsChange }: Treatment
     }
 
     loadAddons()
+  }, [addons])
+
+  // Sync with parent addons changes
+  useEffect(() => {
+    if (addons && addons.length >= 0) {
+      setLocalAddons(addons)
+    }
   }, [addons])
 
   // Filter addons based on search and status
@@ -232,7 +243,11 @@ export function TreatmentAddonManager({ addons = [], onAddonsChange }: Treatment
 
       const updatedAddons = [...localAddons, newAddon]
       setLocalAddons(updatedAddons)
-      onAddonsChange?.(updatedAddons)
+      
+      // Always notify parent of changes
+      if (onAddonsChange) {
+        onAddonsChange(updatedAddons)
+      }
 
       setIsCreateDialogOpen(false)
       resetForm()
@@ -263,7 +278,11 @@ export function TreatmentAddonManager({ addons = [], onAddonsChange }: Treatment
       )
 
       setLocalAddons(updatedAddons)
-      onAddonsChange?.(updatedAddons)
+      
+      // Always notify parent of changes
+      if (onAddonsChange) {
+        onAddonsChange(updatedAddons)
+      }
 
       setEditingAddon(null)
       resetForm()
@@ -296,7 +315,11 @@ export function TreatmentAddonManager({ addons = [], onAddonsChange }: Treatment
       )
 
       setLocalAddons(updatedAddons)
-      onAddonsChange?.(updatedAddons)
+      
+      // Always notify parent of changes
+      if (onAddonsChange) {
+        onAddonsChange(updatedAddons)
+      }
 
       toast({
         title: "Success",
@@ -319,7 +342,11 @@ export function TreatmentAddonManager({ addons = [], onAddonsChange }: Treatment
       )
 
       setLocalAddons(updatedAddons)
-      onAddonsChange?.(updatedAddons)
+      
+      // Always notify parent of changes
+      if (onAddonsChange) {
+        onAddonsChange(updatedAddons)
+      }
 
       toast({
         title: "Success",
