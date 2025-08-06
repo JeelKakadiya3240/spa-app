@@ -15,6 +15,7 @@ import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { TreatmentsTable } from "@/components/treatments-table"
 import { LocationSwitcher } from "@/components/location-switcher"
 import { toast } from "@/hooks/use-toast"
+import { getAllActiveLocations } from "@/lib/locations"
 
 interface Treatment {
   id: string
@@ -77,6 +78,7 @@ export default function AdminTreatmentsPage() {
   const [locations, setLocations] = useState<Location[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
+  const [locationsLoading, setLocationsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selectedLocation, setSelectedLocation] = useState<string>("all")
   const [searchTerm, setSearchTerm] = useState("")
@@ -85,21 +87,51 @@ export default function AdminTreatmentsPage() {
   const [editingTreatment, setEditingTreatment] = useState<Treatment | null>(null)
   const [activeTab, setActiveTab] = useState("treatments")
 
-  // Load data
+  // Load locations from database
   useEffect(() => {
-    const loadData = async () => {
-      setLoading(true)
+    const loadLocations = async () => {
+      setLocationsLoading(true)
       try {
-        // Simulate API delay for v0 viewer
-        await new Promise((resolve) => setTimeout(resolve, 1000))
-
-        // Mock locations
+        const result = await getAllActiveLocations()
+        if (result.success && result.locations) {
+          console.log("Loaded real locations:", result.locations)
+          setLocations(result.locations)
+        } else {
+          console.error("Failed to load locations:", result.error)
+          // Fallback to mock data if API fails
+          const mockLocations: Location[] = [
+            { id: "1", name: "Downtown Spa", slug: "downtown", city: "Downtown", state: "CA" },
+            { id: "2", name: "Wellness Center", slug: "wellness", city: "Midtown", state: "CA" },
+            { id: "3", name: "Resort Spa", slug: "resort", city: "Resort", state: "CA" },
+            { id: "4", name: "Beach Club Spa", slug: "beach", city: "Coastal", state: "CA" },
+          ]
+          setLocations(mockLocations)
+        }
+      } catch (error) {
+        console.error("Error loading locations:", error)
+        // Fallback to mock data
         const mockLocations: Location[] = [
           { id: "1", name: "Downtown Spa", slug: "downtown", city: "Downtown", state: "CA" },
           { id: "2", name: "Wellness Center", slug: "wellness", city: "Midtown", state: "CA" },
           { id: "3", name: "Resort Spa", slug: "resort", city: "Resort", state: "CA" },
           { id: "4", name: "Beach Club Spa", slug: "beach", city: "Coastal", state: "CA" },
         ]
+        setLocations(mockLocations)
+      } finally {
+        setLocationsLoading(false)
+      }
+    }
+
+    loadLocations()
+  }, [])
+
+  // Load other data
+  useEffect(() => {
+    const loadData = async () => {
+      setLoading(true)
+      try {
+        // Simulate API delay for v0 viewer
+        await new Promise((resolve) => setTimeout(resolve, 1000))
 
         // Mock categories
         const mockCategories: Category[] = [
@@ -386,7 +418,6 @@ export default function AdminTreatmentsPage() {
           },
         ]
 
-        setLocations(mockLocations)
         setCategories(mockCategories)
         setTreatments(mockTreatments)
         setAddons(mockAddons)
@@ -559,7 +590,7 @@ export default function AdminTreatmentsPage() {
       ? "All Locations"
       : locations.find((l) => l.id === selectedLocation)?.name || "Unknown Location"
 
-  if (loading) {
+  if (loading || locationsLoading) {
     return (
       <div className="container mx-auto p-6 space-y-6">
         <div className="flex justify-between items-center">
@@ -637,6 +668,7 @@ export default function AdminTreatmentsPage() {
             selectedLocation={selectedLocation}
             onLocationChange={setSelectedLocation}
             showAllOption={true}
+            loading={locationsLoading}
           />
           <Button onClick={() => setIsCreateDialogOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />

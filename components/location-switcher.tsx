@@ -1,9 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
-import { MapPin, Globe } from "lucide-react"
+import { MapPin, Globe, Loader2 } from 'lucide-react'
 
 interface Location {
   id: string
@@ -20,23 +20,31 @@ interface LocationSwitcherProps {
   onLocationChange?: (locationId: string) => void
   variant?: "default" | "compact"
   showAllOption?: boolean
+  loading?: boolean
 }
 
 export function LocationSwitcher({
-  locations = [
-    { id: "1", name: "Downtown Spa", slug: "downtown", city: "Downtown", state: "CA", is_active: true },
-    { id: "2", name: "Wellness Center", slug: "wellness", city: "Midtown", state: "CA", is_active: true },
-    { id: "3", name: "Resort Spa", slug: "resort", city: "Resort", state: "CA", is_active: true },
-  ],
+  locations = [],
   selectedLocation = "all",
   onLocationChange,
   variant = "default",
   showAllOption = true,
+  loading = false,
 }: LocationSwitcherProps) {
   const [currentLocation, setCurrentLocation] = useState(selectedLocation)
 
+  // Update current location when prop changes
+  useEffect(() => {
+    setCurrentLocation(selectedLocation)
+  }, [selectedLocation])
+
   // Add "All Locations" option if showAllOption is true
-  const allLocationsOption = { id: "all", name: "All Locations", slug: "all" }
+  const allLocationsOption = { 
+    id: "all", 
+    name: "All Locations", 
+    slug: "all",
+    is_active: true 
+  }
   const locationOptions = showAllOption ? [allLocationsOption, ...locations] : locations
 
   const handleLocationChange = (locationId: string) => {
@@ -45,6 +53,15 @@ export function LocationSwitcher({
   }
 
   const selectedLocationData = locationOptions.find((loc) => loc.id === currentLocation)
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span className="text-sm text-muted-foreground">Loading locations...</span>
+      </div>
+    )
+  }
 
   if (variant === "compact") {
     return (
