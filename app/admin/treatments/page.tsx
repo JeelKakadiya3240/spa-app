@@ -9,13 +9,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Plus, Search, MapPin, Clock, DollarSign, Package, AlertCircle, CheckCircle, Globe, Settings, TrendingUp, Users, Calendar } from 'lucide-react'
+import { Plus, Search, MapPin, Clock, DollarSign, Package, AlertCircle, CheckCircle, Globe, Settings, TrendingUp } from 'lucide-react'
 import { TreatmentFormDialog } from "@/components/treatment-form-dialog"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { TreatmentsTable } from "@/components/treatments-table"
 import { LocationSwitcher } from "@/components/location-switcher"
 import { toast } from "@/hooks/use-toast"
-import { getAllActiveLocations } from "@/lib/locations"
 
 interface Treatment {
   id: string
@@ -92,23 +91,17 @@ export default function AdminTreatmentsPage() {
     const loadLocations = async () => {
       setLocationsLoading(true)
       try {
-        const result = await getAllActiveLocations()
-        if (result.success && result.locations) {
-          console.log("Loaded real locations:", result.locations)
-          setLocations(result.locations)
+        // Try to load from API first
+        const response = await fetch('/api/locations')
+        if (response.ok) {
+          const data = await response.json()
+          console.log("Loaded real locations:", data)
+          setLocations(data.locations || [])
         } else {
-          console.error("Failed to load locations:", result.error)
-          // Fallback to mock data if API fails
-          const mockLocations: Location[] = [
-            { id: "1", name: "Downtown Spa", slug: "downtown", city: "Downtown", state: "CA" },
-            { id: "2", name: "Wellness Center", slug: "wellness", city: "Midtown", state: "CA" },
-            { id: "3", name: "Resort Spa", slug: "resort", city: "Resort", state: "CA" },
-            { id: "4", name: "Beach Club Spa", slug: "beach", city: "Coastal", state: "CA" },
-          ]
-          setLocations(mockLocations)
+          throw new Error('API not available')
         }
       } catch (error) {
-        console.error("Error loading locations:", error)
+        console.error("Error loading locations, using mock data:", error)
         // Fallback to mock data
         const mockLocations: Location[] = [
           { id: "1", name: "Downtown Spa", slug: "downtown", city: "Downtown", state: "CA" },
@@ -130,7 +123,7 @@ export default function AdminTreatmentsPage() {
     const loadData = async () => {
       setLoading(true)
       try {
-        // Simulate API delay for v0 viewer
+        // Simulate API delay
         await new Promise((resolve) => setTimeout(resolve, 1000))
 
         // Mock categories
@@ -240,68 +233,9 @@ export default function AdminTreatmentsPage() {
               { location_id: "4", location_name: "Beach Club Spa", custom_price: 360, is_available: true },
             ],
           },
-          {
-            id: "6",
-            name: "Aromatherapy Massage",
-            description: "Relaxing massage with essential oils tailored to your mood and wellness needs",
-            duration: 60,
-            base_price: 160,
-            treatment_categories: "3",
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            category: { id: "3", name: "Massage Therapy", color: "#8B5CF6" },
-            location_settings: [
-              { location_id: "1", location_name: "Downtown Spa", is_available: true },
-              { location_id: "2", location_name: "Wellness Center", is_available: true },
-              { location_id: "3", location_name: "Resort Spa", custom_price: 175, is_available: true },
-              { location_id: "4", location_name: "Beach Club Spa", is_available: false },
-            ],
-          },
-          {
-            id: "7",
-            name: "Anti-Aging Facial",
-            description: "Advanced facial treatment targeting fine lines, wrinkles, and age spots with peptide therapy",
-            duration: 90,
-            base_price: 220,
-            treatment_categories: "5",
-            is_active: true,
-            consent_required: true,
-            consent_text: "This treatment uses active ingredients that may cause sensitivity. Please inform us of any allergies or skin conditions.",
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            category: { id: "5", name: "Skincare", color: "#EF4444" },
-            location_settings: [
-              { location_id: "1", location_name: "Downtown Spa", custom_price: 240, is_available: true },
-              { location_id: "2", location_name: "Wellness Center", is_available: false },
-              { location_id: "3", location_name: "Resort Spa", custom_price: 260, is_available: true },
-              { location_id: "4", location_name: "Beach Club Spa", custom_price: 250, is_available: true },
-            ],
-          },
-          {
-            id: "8",
-            name: "Prenatal Massage",
-            description: "Gentle massage designed specifically for expecting mothers to relieve pregnancy discomfort",
-            duration: 60,
-            base_price: 140,
-            treatment_categories: "3",
-            is_active: true,
-            consent_required: true,
-            consent_text: "This service is designed for pregnant clients after the first trimester. Please confirm your pregnancy stage and any complications with your healthcare provider.",
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            category: { id: "3", name: "Massage Therapy", color: "#8B5CF6" },
-            location_settings: [
-              { location_id: "1", location_name: "Downtown Spa", is_available: true },
-              { location_id: "2", location_name: "Wellness Center", custom_price: 130, is_available: true },
-              { location_id: "3", location_name: "Resort Spa", is_available: false },
-              { location_id: "4", location_name: "Beach Club Spa", is_available: true },
-            ],
-          },
         ]
 
-        // Mock addons - load from API in real implementation
+        // Mock addons
         const mockAddons: TreatmentAddon[] = [
           {
             id: "1",
@@ -360,68 +294,11 @@ export default function AdminTreatmentsPage() {
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           },
-          {
-            id: "6",
-            name: "Paraffin Hand Treatment",
-            description: "Moisturizing paraffin treatment for soft, smooth hands",
-            base_price: 20,
-            duration: 10,
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          {
-            id: "7",
-            name: "Reflexology Add-on",
-            description: "Therapeutic foot massage targeting pressure points",
-            base_price: 35,
-            duration: 20,
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          {
-            id: "8",
-            name: "Cupping Therapy",
-            description: "Traditional cupping therapy for muscle tension relief",
-            base_price: 40,
-            duration: 15,
-            is_active: true,
-            consent_required: true,
-            consent_text: "Cupping may leave temporary marks on the skin. Please inform us if you have any skin conditions or are taking blood thinners.",
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          {
-            id: "9",
-            name: "Himalayan Salt Scrub",
-            description: "Exfoliating body scrub with mineral-rich Himalayan salt",
-            base_price: 30,
-            duration: 10,
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          {
-            id: "10",
-            name: "Collagen Eye Treatment",
-            description: "Anti-aging eye treatment with collagen patches",
-            base_price: 25,
-            duration: 0,
-            is_active: false,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
         ]
 
         setCategories(mockCategories)
         setTreatments(mockTreatments)
         setAddons(mockAddons)
-        console.log("Setting addons data:", mockAddons)
         setError(null)
       } catch (err) {
         console.error("Error loading data:", err)
@@ -538,7 +415,6 @@ export default function AdminTreatmentsPage() {
   }
 
   const refreshData = async () => {
-    // In real implementation, this would refetch data from API
     toast({
       title: "Data Refreshed",
       description: "Treatment data has been refreshed",
@@ -808,10 +684,7 @@ export default function AdminTreatmentsPage() {
         <TabsContent value="addons" className="space-y-4">
           <TreatmentAddonManager 
             addons={addons} 
-            onAddonsChange={(newAddons) => {
-              console.log("Addons changed:", newAddons)
-              setAddons(newAddons)
-            }} 
+            onAddonsChange={setAddons} 
           />
         </TabsContent>
       </Tabs>
