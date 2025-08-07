@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { AlertCircle, MapPin, DollarSign, Clock } from 'lucide-react'
+import { AlertCircle, MapPin, DollarSign, Clock, Loader2 } from 'lucide-react'
 import { toast } from "@/hooks/use-toast"
 
 interface Treatment {
@@ -57,7 +57,7 @@ interface Category {
 interface TreatmentFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSubmit: (data: any) => void
+  onSubmit: (data: any) => Promise<void> | void
   treatment?: Treatment | null
   locations: Location[]
   categories: Category[]
@@ -82,17 +82,19 @@ export function TreatmentFormDialog({
   })
 
   const [locationSettings, setLocationSettings] = useState<Record<string, { custom_price: string; is_available: boolean }>>({})
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Initialize form data when treatment changes
   useEffect(() => {
     if (treatment) {
+      console.log('🔄 Initializing form with treatment:', treatment)
       setFormData({
-        name: treatment.name,
-        description: treatment.description,
-        duration: treatment.duration.toString(),
-        base_price: treatment.base_price.toString(),
-        treatment_categories: treatment.treatment_categories,
-        consent_required: treatment.consent_required,
+        name: treatment.name || "",
+        description: treatment.description || "",
+        duration: treatment.duration?.toString() || "",
+        base_price: treatment.base_price?.toString() || "",
+        treatment_categories: treatment.treatment_categories || "",
+        consent_required: treatment.consent_required || false,
         consent_text: treatment.consent_text || "",
       })
 
@@ -108,6 +110,7 @@ export function TreatmentFormDialog({
       setLocationSettings(settings)
     } else {
       // Reset form for new treatment
+      console.log('🔄 Resetting form for new treatment')
       setFormData({
         name: "",
         description: "",
@@ -130,7 +133,16 @@ export function TreatmentFormDialog({
     }
   }, [treatment, locations])
 
-  const handleSubmit = () => {
+  // Reset submitting state when dialog opens/closes
+  useEffect(() => {
+    if (!open) {
+      setIsSubmitting(false)
+    }
+  }, [open])
+
+  const handleSubmit = async () => {
+    if (isSubmitting) return
+
     // Validation
     if (!formData.name.trim()) {
       toast({
@@ -177,25 +189,42 @@ export function TreatmentFormDialog({
       return
     }
 
-    // Prepare location settings
-    const location_settings = locations.map(location => ({
-      location_id: location.id,
-      location_name: location.name,
-      custom_price: locationSettings[location.id]?.custom_price 
-        ? parseFloat(locationSettings[location.id].custom_price) 
-        : undefined,
-      is_available: locationSettings[location.id]?.is_available || false,
-    }))
+    setIsSubmitting(true)
 
-    // Submit data
-    const submitData = {
-      ...formData,
-      duration: parseInt(formData.duration),
-      base_price: parseFloat(formData.base_price),
-      location_settings,
+    try {
+      // Prepare location settings
+      const location_settings = locations.map(location => ({
+        location_id: location.id,
+        location_name: location.name,
+        custom_price: locationSettings[location.id]?.custom_price 
+          ? parseFloat(locationSettings[location.id].custom_price) 
+          : undefined,
+        is_available: locationSettings[location.id]?.is_available || false,
+      }))
+
+      // Submit data
+      const submitData = {
+        ...formData,
+        duration: parseInt(formData.duration),
+        base_price: parseFloat(formData.base_price),
+        location_settings,
+      }
+
+      console.log('🔄 Submitting treatment data:', submitData)
+      await onSubmit(submitData)
+      
+      // Only close dialog if submission was successful
+      // The parent component should handle success/error feedback
+    } catch (error) {
+      console.error('❌ Error submitting treatment:', error)
+      toast({
+        title: "Error",
+        description: "Failed to save treatment. Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSubmitting(false)
     }
-
-    onSubmit(submitData)
   }
 
   const updateLocationSetting = (locationId: string, field: 'custom_price' | 'is_available', value: string | boolean) => {
@@ -209,6 +238,18 @@ export function TreatmentFormDialog({
   }
 
   const selectedCategory = categories.find(c => c.id === formData.treatment_categories)
+
+  const isFormValid = () => {
+    return (
+      formData.name.trim() &&
+      formData.base_price &&
+      parseFloat(formData.base_price) > 0 &&
+      formData.duration &&
+      parseInt(formData.duration) > 0 &&
+      formData.treatment_categories &&
+      (!formData.consent_required || formData.consent_text.trim())
+    )
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -240,6 +281,7 @@ export function TreatmentFormDialog({
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="e.g., Deep Cleansing Facial"
+                  disabled={isSubmitting}
                 />
               </div>
 
@@ -251,6 +293,7 @@ export function TreatmentFormDialog({
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   placeholder="Describe the treatment..."
                   rows={3}
+                  disabled={isSubmitting}
                 />
               </div>
 
@@ -264,6 +307,7 @@ export function TreatmentFormDialog({
                     value={formData.duration}
                     onChange={(e) => setFormData({ ...formData, duration: e.target.value })}
                     placeholder="60"
+                    disabled={isSubmitting}
                   />
                 </div>
 
@@ -277,6 +321,7 @@ export function TreatmentFormDialog({
                     value={formData.base_price}
                     onChange={(e) => setFormData({ ...formData, base_price: e.target.value })}
                     placeholder="120.00"
+                    disabled={isSubmitting}
                   />
                 </div>
               </div>
@@ -286,6 +331,7 @@ export function TreatmentFormDialog({
                 <Select 
                   value={formData.treatment_categories} 
                   onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
+                  disabled={isSubmitting}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Select a category" />
@@ -329,6 +375,7 @@ export function TreatmentFormDialog({
                   onCheckedChange={(checked) => 
                     setFormData({ ...formData, consent_required: checked })
                   }
+                  disabled={isSubmitting}
                 />
                 <Label htmlFor="consent">Requires client consent</Label>
               </div>
@@ -342,6 +389,7 @@ export function TreatmentFormDialog({
                     onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
                     placeholder="Enter the consent text that clients must agree to..."
                     rows={4}
+                    disabled={isSubmitting}
                   />
                   <Alert>
                     <AlertCircle className="h-4 w-4" />
@@ -390,6 +438,7 @@ export function TreatmentFormDialog({
                             onCheckedChange={(checked) => 
                               updateLocationSetting(location.id, 'is_available', checked)
                             }
+                            disabled={isSubmitting}
                           />
                         </div>
                       </CardHeader>
@@ -422,6 +471,7 @@ export function TreatmentFormDialog({
                                   updateLocationSetting(location.id, 'custom_price', e.target.value)
                                 }
                                 placeholder={`Default: $${formData.base_price || "0.00"}`}
+                                disabled={isSubmitting}
                               />
                               <p className="text-xs text-muted-foreground">
                                 Leave empty to use base price. Set a custom price for this location.
@@ -439,10 +489,18 @@ export function TreatmentFormDialog({
         </Tabs>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button 
+            variant="outline" 
+            onClick={() => onOpenChange(false)}
+            disabled={isSubmitting}
+          >
             Cancel
           </Button>
-          <Button onClick={handleSubmit}>
+          <Button 
+            onClick={handleSubmit}
+            disabled={!isFormValid() || isSubmitting}
+          >
+            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {treatment ? "Update Treatment" : "Create Treatment"}
           </Button>
         </DialogFooter>

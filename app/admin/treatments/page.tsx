@@ -222,11 +222,7 @@ export default function AdminTreatmentsPage() {
       
       if (result.success) {
         // Refresh treatments list
-        const treatmentsResponse = await fetch('/api/treatments')
-        const treatmentsData = await treatmentsResponse.json()
-        if (treatmentsData.success) {
-          setTreatments(treatmentsData.treatments || [])
-        }
+        await refreshData()
         
         setIsCreateDialogOpen(false)
         
@@ -246,6 +242,7 @@ export default function AdminTreatmentsPage() {
         description: "Failed to create treatment",
         variant: "destructive",
       })
+      throw error // Re-throw to prevent dialog from closing
     }
   }
 
@@ -290,6 +287,7 @@ export default function AdminTreatmentsPage() {
         description: "Failed to update treatment",
         variant: "destructive",
       })
+      throw error // Re-throw to prevent dialog from closing
     }
   }
 
@@ -354,19 +352,10 @@ export default function AdminTreatmentsPage() {
         setAddons(addonsData.addons || [])
       }
       
-      toast({
-        title: "Data Refreshed",
-        description: "Treatment data has been refreshed",
-      })
-      
       console.log("✅ Data refreshed")
     } catch (error) {
       console.error("❌ Error refreshing data:", error)
-      toast({
-        title: "Error",
-        description: "Failed to refresh data",
-        variant: "destructive",
-      })
+      throw error
     }
   }
 
