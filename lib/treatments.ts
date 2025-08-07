@@ -252,6 +252,52 @@ const mockClients: ClientProfile[] = [
   }
 ]
 
+// Helper function to manually join treatments with categories
+async function enrichTreatmentsWithCategories(treatments: any[]): Promise<Treatment[]> {
+  if (!treatments || treatments.length === 0) {
+    return []
+  }
+  
+  try {
+    const supabase = createServiceRoleClient()
+    
+    // Get unique category IDs
+    const categoryIds = [...new Set(treatments.map(t => t.category_id).filter(Boolean))]
+    
+    let categoriesMap: Record<string, any> = {}
+    
+    if (categoryIds.length > 0) {
+      const { data: categories } = await supabase
+        .from('treatment_categories')
+        .select('id, name, color, description')
+        .in('id', categoryIds)
+      
+      categoriesMap = (categories || []).reduce((acc, cat) => {
+        acc[cat.id] = cat
+        return acc
+      }, {} as Record<string, any>)
+    }
+    
+    // Enrich treatments with category data
+    return treatments.map(treatment => ({
+      ...treatment,
+      treatment_categories: treatment.category_id || '',
+      consent_required: treatment.requires_consent || false,
+      category: treatment.category_id ? categoriesMap[treatment.category_id] : null
+    }))
+    
+  } catch (error) {
+    console.error('❌ [LIB] Error enriching treatments with categories:', error)
+    // Return treatments without category enrichment
+    return treatments.map(treatment => ({
+      ...treatment,
+      treatment_categories: treatment.category_id || '',
+      consent_required: treatment.requires_consent || false,
+      category: null
+    }))
+  }
+}
+
 // Get all treatments - REQUIRED EXPORT
 export async function getTreatments(): Promise<{
   success: boolean
@@ -276,25 +322,21 @@ export async function getTreatments(): Promise<{
     
     const supabase = createServiceRoleClient()
     
+    // Query treatments without embedded relationships to avoid conflicts
     const { data, error } = await supabase
       .from('treatments')
       .select(`
-        *,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        ),
-        location_settings:location_treatments(
-          location_id,
-          is_available:is_active,
-          custom_price:price,
-          price_adjustment,
-          location:locations(
-            id,
-            name
-          )
-        )
+        id,
+        name,
+        description,
+        base_price,
+        duration,
+        category_id,
+        is_active,
+        requires_consent,
+        consent_text,
+        created_at,
+        updated_at
       `)
       .eq('is_active', true)
       .order('name')
@@ -309,26 +351,14 @@ export async function getTreatments(): Promise<{
       }
     }
     
-    // Map the data to ensure proper structure
-    const mappedTreatments = (data || []).map(treatment => ({
-      ...treatment,
-      treatment_categories: treatment.category_id || '',
-      consent_required: treatment.requires_consent || false,
-      location_settings: (treatment.location_settings || []).map(ls => ({
-        location_id: ls.location_id,
-        location_name: ls.location?.name,
-        is_available: ls.is_available,
-        custom_price: ls.custom_price,
-        price_adjustment: ls.price_adjustment || 0,
-        location: ls.location
-      }))
-    }))
+    // Manually enrich with category data
+    const enrichedTreatments = await enrichTreatmentsWithCategories(data || [])
     
-    console.log(`✅ [LIB] Found ${mappedTreatments.length} treatments from database`)
+    console.log(`✅ [LIB] Found ${enrichedTreatments.length} treatments from database`)
     
     return {
       success: true,
-      treatments: mappedTreatments,
+      treatments: enrichedTreatments,
       source: 'database'
     }
     
@@ -495,22 +525,17 @@ export async function getTreatmentById(id: string): Promise<{
     const { data, error } = await supabase
       .from('treatments')
       .select(`
-        *,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        ),
-        location_settings:location_treatments(
-          location_id,
-          is_available:is_active,
-          custom_price:price,
-          price_adjustment,
-          location:locations(
-            id,
-            name
-          )
-        )
+        id,
+        name,
+        description,
+        base_price,
+        duration,
+        category_id,
+        is_active,
+        requires_consent,
+        consent_text,
+        created_at,
+        updated_at
       `)
       .eq('id', id)
       .single()
@@ -524,26 +549,15 @@ export async function getTreatmentById(id: string): Promise<{
       }
     }
     
-    // Map the response data
-    const mappedTreatment = {
-      ...data,
-      treatment_categories: data.category_id || '',
-      consent_required: data.requires_consent || false,
-      location_settings: (data.location_settings || []).map(ls => ({
-        location_id: ls.location_id,
-        location_name: ls.location?.name,
-        is_available: ls.is_available,
-        custom_price: ls.custom_price,
-        price_adjustment: ls.price_adjustment || 0,
-        location: ls.location
-      }))
-    }
+    // Enrich with category data
+    const enrichedTreatments = await enrichTreatmentsWithCategories([data])
+    const enrichedTreatment = enrichedTreatments[0]
     
-    console.log('✅ [LIB] Treatment found:', mappedTreatment.name)
+    console.log('✅ [LIB] Treatment found:', enrichedTreatment.name)
     
     return {
       success: true,
-      treatment: mappedTreatment,
+      treatment: enrichedTreatment,
       source: 'database'
     }
     
@@ -595,12 +609,17 @@ export async function createTreatment(treatmentData: Partial<Treatment>): Promis
         updated_at: new Date().toISOString(),
       })
       .select(`
-        *,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        )
+        id,
+        name,
+        description,
+        base_price,
+        duration,
+        category_id,
+        is_active,
+        requires_consent,
+        consent_text,
+        created_at,
+        updated_at
       `)
       .single()
     
@@ -613,18 +632,15 @@ export async function createTreatment(treatmentData: Partial<Treatment>): Promis
       }
     }
     
-    // Map the response data
-    const mappedTreatment = {
-      ...data,
-      treatment_categories: data.category_id || '',
-      consent_required: data.requires_consent || false,
-    }
+    // Enrich with category data
+    const enrichedTreatments = await enrichTreatmentsWithCategories([data])
+    const enrichedTreatment = enrichedTreatments[0]
     
-    console.log('✅ [LIB] Treatment created successfully:', mappedTreatment.name)
+    console.log('✅ [LIB] Treatment created successfully:', enrichedTreatment.name)
     
     return {
       success: true,
-      treatment: mappedTreatment,
+      treatment: enrichedTreatment,
       source: 'database'
     }
     
@@ -682,22 +698,17 @@ export async function updateTreatment(id: string, updateData: Partial<Treatment>
       .update(dbUpdateData)
       .eq('id', id)
       .select(`
-        *,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        ),
-        location_settings:location_treatments(
-          location_id,
-          is_available:is_active,
-          custom_price:price,
-          price_adjustment,
-          location:locations(
-            id,
-            name
-          )
-        )
+        id,
+        name,
+        description,
+        base_price,
+        duration,
+        category_id,
+        is_active,
+        requires_consent,
+        consent_text,
+        created_at,
+        updated_at
       `)
       .single()
     
@@ -719,26 +730,15 @@ export async function updateTreatment(id: string, updateData: Partial<Treatment>
       }
     }
     
-    // Map the response data
-    const mappedTreatment = {
-      ...data,
-      treatment_categories: data.category_id || '',
-      consent_required: data.requires_consent || false,
-      location_settings: (data.location_settings || []).map(ls => ({
-        location_id: ls.location_id,
-        location_name: ls.location?.name,
-        is_available: ls.is_available,
-        custom_price: ls.custom_price,
-        price_adjustment: ls.price_adjustment || 0,
-        location: ls.location
-      }))
-    }
+    // Enrich with category data
+    const enrichedTreatments = await enrichTreatmentsWithCategories([data])
+    const enrichedTreatment = enrichedTreatments[0]
     
-    console.log('✅ [LIB] Treatment updated successfully:', mappedTreatment.name)
+    console.log('✅ [LIB] Treatment updated successfully:', enrichedTreatment.name)
     
     return {
       success: true,
-      treatment: mappedTreatment,
+      treatment: enrichedTreatment,
       source: 'database'
     }
     
@@ -1094,12 +1094,17 @@ export async function searchTreatments(query: string): Promise<{
     const { data, error } = await supabase
       .from('treatments')
       .select(`
-        *,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        )
+        id,
+        name,
+        description,
+        base_price,
+        duration,
+        category_id,
+        is_active,
+        requires_consent,
+        consent_text,
+        created_at,
+        updated_at
       `)
       .or(`name.ilike.%${query}%,description.ilike.%${query}%`)
       .order('name')
@@ -1118,10 +1123,13 @@ export async function searchTreatments(query: string): Promise<{
       }
     }
     
-    console.log('✅ [LIB] Treatments searched in database:', data?.length)
+    // Enrich with category data
+    const enrichedTreatments = await enrichTreatmentsWithCategories(data || [])
+    
+    console.log('✅ [LIB] Treatments searched in database:', enrichedTreatments.length)
     return {
       success: true,
-      treatments: data || [],
+      treatments: enrichedTreatments,
       source: 'database'
     }
     

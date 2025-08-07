@@ -3,191 +3,258 @@ import { createServiceRoleClient, testDatabaseConnection } from '@/lib/supabase'
 
 export async function GET(request: NextRequest) {
   try {
-    console.log('🔍 [DEBUG] Starting database debug test...')
+    console.log('🔍 [DEBUG] Starting comprehensive database test...')
     
     const results: any = {
-      success: false,
-      message: '',
+      timestamp: new Date().toISOString(),
       tests: {},
-      errors: []
+      summary: {
+        passed: 0,
+        failed: 0,
+        total: 0
+      }
     }
     
     // Test 1: Basic connection
-    console.log('🔍 [DEBUG] Test 1: Database connection...')
+    console.log('1️⃣ Testing basic connection...')
     const connectionTest = await testDatabaseConnection()
-    results.tests.connection = connectionTest
-    
-    if (!connectionTest.success) {
-      results.errors.push('Database connection failed')
-      results.message = 'Database connection unavailable'
-      return NextResponse.json(results)
+    results.tests.connection = {
+      name: 'Database Connection',
+      success: connectionTest.success,
+      error: connectionTest.error,
+      details: connectionTest.details
     }
     
+    if (connectionTest.success) {
+      results.summary.passed++
+    } else {
+      results.summary.failed++
+    }
+    results.summary.total++
+    
+    // Test 2: Table existence
+    console.log('2️⃣ Testing table existence...')
     const supabase = createServiceRoleClient()
     
-    // Test 2: Check treatments table structure
-    console.log('🔍 [DEBUG] Test 2: Checking treatments table structure...')
     try {
-      const { data: tableInfo, error: tableError } = await supabase
-        .rpc('get_table_columns', { table_name: 'treatments' })
-        .single()
+      const { data: tables, error: tablesError } = await supabase
+        .from('information_schema.tables')
+        .select('table_name')
+        .eq('table_schema', 'public')
+        .in('table_name', ['treatments', 'treatment_categories'])
       
-      if (tableError) {
-        // Fallback: try to query the table directly to see what columns exist
-        const { data: sampleData, error: sampleError } = await supabase
-          .from('treatments')
-          .select('*')
-          .limit(1)
-        
-        if (sampleError) {
-          results.tests.tableStructure = {
-            success: false,
-            error: sampleError.message,
-            details: 'Could not access treatments table'
-          }
-        } else {
-          results.tests.tableStructure = {
-            success: true,
-            columns: sampleData && sampleData.length > 0 ? Object.keys(sampleData[0]) : [],
-            sampleData: sampleData
-          }
+      results.tests.tables = {
+        name: 'Table Existence',
+        success: !tablesError && tables && tables.length >= 2,
+        error: tablesError?.message,
+        details: {
+          found: tables?.map(t => t.table_name) || [],
+          expected: ['treatments', 'treatment_categories']
         }
+      }
+      
+      if (results.tests.tables.success) {
+        results.summary.passed++
       } else {
-        results.tests.tableStructure = {
-          success: true,
-          tableInfo: tableInfo
-        }
+        results.summary.failed++
       }
     } catch (error) {
-      results.tests.tableStructure = {
+      results.tests.tables = {
+        name: 'Table Existence',
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error checking table structure'
+        error: error instanceof Error ? error.message : 'Unknown error'
       }
+      results.summary.failed++
     }
+    results.summary.total++
     
-    // Test 3: Check treatment_categories table
-    console.log('🔍 [DEBUG] Test 3: Checking treatment_categories table...')
+    // Test 3: Column structure
+    console.log('3️⃣ Testing column structure...')
+    try {
+      const { data: columns, error: columnsError } = await supabase
+        .from('information_schema.columns')
+        .select('table_name, column_name, data_type')
+        .eq('table_schema', 'public')
+        .eq('table_name', 'treatments')
+      
+      const expectedColumns = ['id', 'name', 'description', 'base_price', 'duration', 'category_id', 'is_active', 'requires_consent', 'consent_text', 'created_at', 'updated_at']
+      const foundColumns = columns?.map(c => c.column_name) || []
+      const missingColumns = expectedColumns.filter(col => !foundColumns.includes(col))
+      
+      results.tests.columns = {
+        name: 'Column Structure',
+        success: !columnsError && missingColumns.length === 0,
+        error: columnsError?.message,
+        details: {
+          expected: expectedColumns,
+          found: foundColumns,
+          missing: missingColumns
+        }
+      }
+      
+      if (results.tests.columns.success) {
+        results.summary.passed++
+      } else {
+        results.summary.failed++
+      }
+    } catch (error) {
+      results.tests.columns = {
+        name: 'Column Structure',
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error'
+      }
+      results.summary.failed++
+    }
+    results.summary.total++
+    
+    // Test 4: Simple data query (without joins)
+    console.log('4️⃣ Testing simple data query...')
+    try {
+      const { data: treatments, error: treatmentsError } = await supabase
+        .from('treatments')
+        .select('id, name, base_price, duration, category_id, is_active')
+        .limit(5)
+      
+      results.tests.simpleQuery = {
+        name: 'Simple Data Query',
+        success: !treatmentsError,
+        error: treatmentsError?.message,
+        details: {
+          recordCount: treatments?.length || 0,
+          sampleData: treatments?.slice(0, 2) || []
+        }
+      }
+      
+      if (results.tests.simpleQuery.success) {
+        results.summary.passed++
+      } else {
+        results.summary.failed++
+      }
+    } catch (error) {
+      results.tests.simpleQuery = {
+        name: 'Simple Data Query',
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error'
+      }
+      results.summary.failed++
+    }
+    results.summary.total++
+    
+    // Test 5: Categories query
+    console.log('5️⃣ Testing categories query...')
     try {
       const { data: categories, error: categoriesError } = await supabase
         .from('treatment_categories')
-        .select('*')
+        .select('id, name, color, is_active')
         .limit(5)
       
       results.tests.categories = {
+        name: 'Categories Query',
         success: !categoriesError,
         error: categoriesError?.message,
-        count: categories?.length || 0,
-        sampleData: categories
+        details: {
+          recordCount: categories?.length || 0,
+          sampleData: categories?.slice(0, 2) || []
+        }
+      }
+      
+      if (results.tests.categories.success) {
+        results.summary.passed++
+      } else {
+        results.summary.failed++
       }
     } catch (error) {
       results.tests.categories = {
+        name: 'Categories Query',
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error checking categories'
+        error: error instanceof Error ? error.message : 'Unknown error'
       }
+      results.summary.failed++
     }
+    results.summary.total++
     
-    // Test 4: Try to create a test treatment
-    console.log('🔍 [DEBUG] Test 4: Testing treatment creation...')
+    // Test 6: Manual join query (avoiding automatic embedding)
+    console.log('6️⃣ Testing manual join query...')
     try {
-      const testTreatment = {
-        name: `Debug Test Treatment ${Date.now()}`,
-        description: 'This is a test treatment for debugging',
-        base_price: 99.99,
-        duration: 60,
-        is_active: true,
-        requires_consent: false,
-        consent_text: '',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
+      const { data: joinData, error: joinError } = await supabase
+        .from('treatments')
+        .select(`
+          id,
+          name,
+          base_price,
+          duration,
+          category_id,
+          is_active,
+          requires_consent,
+          consent_text,
+          created_at,
+          updated_at
+        `)
+        .limit(3)
+      
+      // Get categories separately to avoid relationship conflicts
+      let categoriesMap: Record<string, any> = {}
+      if (joinData && joinData.length > 0) {
+        const categoryIds = [...new Set(joinData.map(t => t.category_id).filter(Boolean))]
+        if (categoryIds.length > 0) {
+          const { data: cats } = await supabase
+            .from('treatment_categories')
+            .select('id, name, color')
+            .in('id', categoryIds)
+          
+          categoriesMap = (cats || []).reduce((acc, cat) => {
+            acc[cat.id] = cat
+            return acc
+          }, {} as Record<string, any>)
+        }
       }
       
-      const { data: createdTreatment, error: createError } = await supabase
-        .from('treatments')
-        .insert(testTreatment)
-        .select('*')
-        .single()
+      // Manually join the data
+      const enrichedData = joinData?.map(treatment => ({
+        ...treatment,
+        category: treatment.category_id ? categoriesMap[treatment.category_id] : null
+      }))
       
-      if (createError) {
-        results.tests.create = {
-          success: false,
-          error: createError.message,
-          details: createError
+      results.tests.manualJoin = {
+        name: 'Manual Join Query',
+        success: !joinError,
+        error: joinError?.message,
+        details: {
+          recordCount: enrichedData?.length || 0,
+          sampleData: enrichedData?.slice(0, 1) || [],
+          categoriesFound: Object.keys(categoriesMap).length
         }
-        results.errors.push(`CREATE failed: ${createError.message}`)
+      }
+      
+      if (results.tests.manualJoin.success) {
+        results.summary.passed++
       } else {
-        results.tests.create = {
-          success: true,
-          treatmentId: createdTreatment.id,
-          treatment: createdTreatment
-        }
-        
-        // Test 5: Try to update the test treatment
-        console.log('🔍 [DEBUG] Test 5: Testing treatment update...')
-        const { data: updatedTreatment, error: updateError } = await supabase
-          .from('treatments')
-          .update({
-            name: `Updated Debug Test Treatment ${Date.now()}`,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', createdTreatment.id)
-          .select('*')
-          .single()
-        
-        results.tests.update = {
-          success: !updateError,
-          error: updateError?.message,
-          treatment: updatedTreatment
-        }
-        
-        // Test 6: Clean up - delete the test treatment
-        console.log('🔍 [DEBUG] Test 6: Cleaning up test data...')
-        const { error: deleteError } = await supabase
-          .from('treatments')
-          .delete()
-          .eq('id', createdTreatment.id)
-        
-        results.tests.cleanup = {
-          success: !deleteError,
-          error: deleteError?.message
-        }
+        results.summary.failed++
       }
     } catch (error) {
-      results.tests.create = {
+      results.tests.manualJoin = {
+        name: 'Manual Join Query',
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error creating treatment'
+        error: error instanceof Error ? error.message : 'Unknown error'
       }
-      results.errors.push(`CREATE exception: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      results.summary.failed++
     }
+    results.summary.total++
     
-    // Test 7: Environment check
-    results.tests.environment = {
-      supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ? 'Present' : 'Missing',
-      supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? 'Present' : 'Missing',
-      supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY ? 'Present' : 'Missing',
-      nodeEnv: process.env.NODE_ENV
-    }
+    // Overall success
+    results.success = results.summary.failed === 0
+    results.message = `${results.summary.passed}/${results.summary.total} tests passed`
     
-    // Determine overall success
-    const hasErrors = results.errors.length > 0
-    const criticalTestsFailed = !results.tests.connection?.success || !results.tests.create?.success
-    
-    results.success = !hasErrors && !criticalTestsFailed
-    results.message = results.success 
-      ? 'All database tests passed successfully' 
-      : `Database tests failed: ${results.errors.join(', ')}`
-    
-    console.log('✅ [DEBUG] Database debug test completed')
-    console.log('📊 [DEBUG] Results:', results)
+    console.log(`✅ [DEBUG] Test completed: ${results.message}`)
     
     return NextResponse.json(results)
     
   } catch (error) {
-    console.error('❌ [DEBUG] Error in debug test:', error)
+    console.error('❌ [DEBUG] Test suite error:', error)
     return NextResponse.json({
       success: false,
-      message: 'Debug test failed with exception',
       error: error instanceof Error ? error.message : 'Unknown error',
-      stack: error instanceof Error ? error.stack : undefined
+      timestamp: new Date().toISOString()
     }, { status: 500 })
   }
 }
