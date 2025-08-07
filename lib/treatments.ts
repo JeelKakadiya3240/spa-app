@@ -1,4 +1,4 @@
-import { createClient } from './supabase'
+import { createClient, createServiceRoleClient } from './supabase'
 
 export interface Treatment {
   id: string
@@ -6,38 +6,22 @@ export interface Treatment {
   description?: string
   duration: number
   base_price: number
-  category_id: string
-  requires_consent: boolean
-  consent_text?: string
+  category_id?: string
   is_active: boolean
   created_at: string
   updated_at: string
-  // Computed fields
-  treatment_categories?: string
-  consent_required?: boolean
   category?: {
     id: string
     name: string
-    color: string
+    description?: string
   }
-  location_settings?: {
-    location_id: string
-    location_name?: string
-    is_available: boolean
-    custom_price?: number
-    price_adjustment: number
-    location?: {
-      id: string
-      name: string
-    }
-  }[]
+  location_settings?: TreatmentLocationSetting[]
 }
 
 export interface TreatmentCategory {
   id: string
   name: string
   description?: string
-  color: string
   is_active: boolean
   created_at: string
   updated_at: string
@@ -50,6 +34,16 @@ export interface TreatmentAddon {
   price: number
   duration: number
   is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface TreatmentLocationSetting {
+  id: string
+  treatment_id: string
+  location_id: string
+  custom_price?: number
+  is_available: boolean
   created_at: string
   updated_at: string
 }
@@ -83,11 +77,27 @@ export interface FirstVisitForm {
   updated_at: string
 }
 
-// Get all treatments
+export interface CreateTreatmentData {
+  name: string
+  description?: string
+  duration: number
+  base_price: number
+  category_id?: string
+}
+
+export interface UpdateTreatmentData {
+  name?: string
+  description?: string
+  duration?: number
+  base_price?: number
+  category_id?: string
+  is_active?: boolean
+}
+
+// Get all treatments with categories and location settings
 export async function getTreatments(): Promise<{
   success: boolean
-  treatments: Treatment[]
-  source: 'database' | 'mock' | 'error'
+  data?: Treatment[]
   error?: string
 }> {
   try {
@@ -97,84 +107,51 @@ export async function getTreatments(): Promise<{
       .from('treatments')
       .select(`
         *,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        ),
+        category:treatment_categories(id, name, description),
         location_settings:treatment_location_settings(
+          id,
           location_id,
-          is_available,
           custom_price,
-          price_adjustment,
-          location:locations(
-            id,
-            name
-          )
+          is_available
         )
       `)
       .eq('is_active', true)
       .order('name')
     
     if (error) {
-      console.error('❌ Database error fetching treatments:', error)
+      console.error('Error fetching treatments:', error)
       return {
         success: false,
-        treatments: [],
-        source: 'error',
         error: error.message
       }
     }
     
-    // Map the data to ensure proper structure
-    const mappedTreatments = (data || []).map(treatment => ({
-      ...treatment,
-      treatment_categories: treatment.category_id || '',
-      consent_required: treatment.requires_consent || false,
-      location_settings: (treatment.location_settings || []).map((ls: any) => ({
-        location_id: ls.location_id,
-        location_name: ls.location?.name || `Location ${ls.location_id}`,
-        is_available: ls.is_available || false,
-        custom_price: ls.custom_price,
-        price_adjustment: ls.price_adjustment || 0,
-        location: ls.location
-      }))
-    }))
-    
-    console.log(`✅ Loaded ${mappedTreatments.length} treatments from database`)
-    
     return {
       success: true,
-      treatments: mappedTreatments,
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getTreatments:', error)
-    
+    console.error('Unexpected error fetching treatments:', error)
     return {
       success: false,
-      treatments: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
-// Get all treatments (alias for getTreatments)
+// Alias for getTreatments
 export async function getAllTreatments(): Promise<{
   success: boolean
-  treatments: Treatment[]
-  source: 'database' | 'mock' | 'error'
+  data?: Treatment[]
   error?: string
 }> {
   return getTreatments()
 }
 
-// Create new treatment
-export async function createTreatment(treatmentData: Partial<Treatment>): Promise<{
+// Get treatments by category
+export async function getTreatmentsByCategory(categoryId: string): Promise<{
   success: boolean
-  treatment?: Treatment
-  source: 'database' | 'mock' | 'error'
+  data?: Treatment[]
   error?: string
 }> {
   try {
@@ -182,122 +159,277 @@ export async function createTreatment(treatmentData: Partial<Treatment>): Promis
     
     const { data, error } = await supabase
       .from('treatments')
-      .insert([{
-        ...treatmentData,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      }])
       .select(`
         *,
-        category:treatment_categories(
+        category:treatment_categories(id, name, description),
+        location_settings:treatment_location_settings(
           id,
-          name,
-          color
+          location_id,
+          custom_price,
+          is_available
         )
       `)
-      .single()
+      .eq('category_id', categoryId)
+      .eq('is_active', true)
+      .order('name')
     
     if (error) {
-      console.error('❌ Database error creating treatment:', error)
       return {
         success: false,
-        source: 'error',
         error: error.message
       }
     }
     
-    // Map the response data
-    const mappedTreatment = {
-      ...data,
-      treatment_categories: data.category_id || '',
-      consent_required: data.requires_consent || false,
+    return {
+      success: true,
+      data: data || []
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Get treatments by location
+export async function getTreatmentsByLocation(locationId: string): Promise<{
+  success: boolean
+  data?: Treatment[]
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('treatments')
+      .select(`
+        *,
+        category:treatment_categories(id, name, description),
+        location_settings:treatment_location_settings!inner(
+          id,
+          location_id,
+          custom_price,
+          is_available
+        )
+      `)
+      .eq('is_active', true)
+      .eq('location_settings.location_id', locationId)
+      .eq('location_settings.is_available', true)
+      .order('name')
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
     }
     
     return {
       success: true,
-      treatment: mappedTreatment,
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in createTreatment:', error)
-    
     return {
       success: false,
-      source: 'error',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Get single treatment by ID
+export async function getTreatmentById(id: string): Promise<{
+  success: boolean
+  data?: Treatment
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('treatments')
+      .select(`
+        *,
+        category:treatment_categories(id, name, description),
+        location_settings:treatment_location_settings(
+          id,
+          location_id,
+          custom_price,
+          is_available
+        )
+      `)
+      .eq('id', id)
+      .single()
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      data
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Create new treatment
+export async function createTreatment(treatmentData: CreateTreatmentData): Promise<{
+  success: boolean
+  data?: Treatment
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    // Validate required fields
+    if (!treatmentData.name || !treatmentData.duration || !treatmentData.base_price) {
+      return {
+        success: false,
+        error: 'Name, duration, and base price are required'
+      }
+    }
+    
+    if (treatmentData.duration <= 0) {
+      return {
+        success: false,
+        error: 'Duration must be greater than 0'
+      }
+    }
+    
+    if (treatmentData.base_price < 0) {
+      return {
+        success: false,
+        error: 'Base price cannot be negative'
+      }
+    }
+    
+    const { data, error } = await supabase
+      .from('treatments')
+      .insert([{
+        name: treatmentData.name.trim(),
+        description: treatmentData.description?.trim(),
+        duration: treatmentData.duration,
+        base_price: treatmentData.base_price,
+        category_id: treatmentData.category_id,
+        is_active: true
+      }])
+      .select(`
+        *,
+        category:treatment_categories(id, name, description)
+      `)
+      .single()
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      data
+    }
+  } catch (error) {
+    return {
+      success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
 // Update treatment
-export async function updateTreatment(id: string, updates: Partial<Treatment>): Promise<{
+export async function updateTreatment(id: string, treatmentData: UpdateTreatmentData): Promise<{
   success: boolean
-  treatment?: Treatment
-  source: 'database' | 'mock' | 'error'
+  data?: Treatment
   error?: string
 }> {
   try {
     const supabase = createClient()
     
+    // Validate data if provided
+    if (treatmentData.duration !== undefined && treatmentData.duration <= 0) {
+      return {
+        success: false,
+        error: 'Duration must be greater than 0'
+      }
+    }
+    
+    if (treatmentData.base_price !== undefined && treatmentData.base_price < 0) {
+      return {
+        success: false,
+        error: 'Base price cannot be negative'
+      }
+    }
+    
+    const updateData: any = {
+      updated_at: new Date().toISOString()
+    }
+    
+    if (treatmentData.name !== undefined) {
+      updateData.name = treatmentData.name.trim()
+    }
+    if (treatmentData.description !== undefined) {
+      updateData.description = treatmentData.description?.trim()
+    }
+    if (treatmentData.duration !== undefined) {
+      updateData.duration = treatmentData.duration
+    }
+    if (treatmentData.base_price !== undefined) {
+      updateData.base_price = treatmentData.base_price
+    }
+    if (treatmentData.category_id !== undefined) {
+      updateData.category_id = treatmentData.category_id
+    }
+    if (treatmentData.is_active !== undefined) {
+      updateData.is_active = treatmentData.is_active
+    }
+    
     const { data, error } = await supabase
       .from('treatments')
-      .update({ 
-        ...updates, 
-        updated_at: new Date().toISOString() 
-      })
+      .update(updateData)
       .eq('id', id)
       .select(`
         *,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        )
+        category:treatment_categories(id, name, description)
       `)
       .single()
     
     if (error) {
-      console.error('❌ Database error updating treatment:', error)
       return {
         success: false,
-        source: 'error',
         error: error.message
       }
     }
     
-    // Map the response data
-    const mappedTreatment = {
-      ...data,
-      treatment_categories: data.category_id || '',
-      consent_required: data.requires_consent || false,
-    }
-    
     return {
       success: true,
-      treatment: mappedTreatment,
-      source: 'database'
+      data
     }
   } catch (error) {
-    console.error('❌ Error in updateTreatment:', error)
-    
     return {
       success: false,
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
-// Delete treatment (soft delete)
+// Soft delete treatment (set is_active to false)
 export async function deleteTreatment(id: string): Promise<{
   success: boolean
-  source: 'database' | 'mock' | 'error'
   error?: string
 }> {
   try {
     const supabase = createClient()
     
-    // Soft delete by setting is_active = false
     const { error } = await supabase
       .from('treatments')
       .update({ 
@@ -307,34 +439,27 @@ export async function deleteTreatment(id: string): Promise<{
       .eq('id', id)
     
     if (error) {
-      console.error('❌ Database error deleting treatment:', error)
       return {
         success: false,
-        source: 'error',
         error: error.message
       }
     }
     
     return {
-      success: true,
-      source: 'database'
+      success: true
     }
   } catch (error) {
-    console.error('❌ Error in deleteTreatment:', error)
-    
     return {
       success: false,
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
-// Get treatment categories
+// Get all treatment categories
 export async function getTreatmentCategories(): Promise<{
   success: boolean
-  categories: TreatmentCategory[]
-  source: 'database' | 'mock' | 'error'
+  data?: TreatmentCategory[]
   error?: string
 }> {
   try {
@@ -347,39 +472,28 @@ export async function getTreatmentCategories(): Promise<{
       .order('name')
     
     if (error) {
-      console.error('❌ Database error fetching treatment categories:', error)
       return {
         success: false,
-        categories: [],
-        source: 'error',
         error: error.message
       }
     }
     
-    console.log(`✅ Loaded ${data?.length || 0} treatment categories from database`)
-    
     return {
       success: true,
-      categories: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getTreatmentCategories:', error)
-    
     return {
       success: false,
-      categories: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
-// Get treatment addons
+// Get all treatment addons
 export async function getTreatmentAddons(): Promise<{
   success: boolean
-  addons: TreatmentAddon[]
-  source: 'database' | 'mock' | 'error'
+  data?: TreatmentAddon[]
   error?: string
 }> {
   try {
@@ -392,46 +506,178 @@ export async function getTreatmentAddons(): Promise<{
       .order('name')
     
     if (error) {
-      console.error('❌ Database error fetching treatment addons:', error)
       return {
         success: false,
-        addons: [],
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      addons: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getTreatmentAddons:', error)
-    
     return {
       success: false,
-      addons: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
-// Get all treatment addons (alias)
+// Alias for getTreatmentAddons
 export async function getAllTreatmentAddons(): Promise<{
   success: boolean
-  addons: TreatmentAddon[]
-  source: 'database' | 'mock' | 'error'
+  data?: TreatmentAddon[]
   error?: string
 }> {
   return getTreatmentAddons()
 }
 
+// Create treatment category
+export async function createTreatmentCategory(categoryData: {
+  name: string
+  description?: string
+}): Promise<{
+  success: boolean
+  data?: TreatmentCategory
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    if (!categoryData.name) {
+      return {
+        success: false,
+        error: 'Category name is required'
+      }
+    }
+    
+    const { data, error } = await supabase
+      .from('treatment_categories')
+      .insert([{
+        name: categoryData.name.trim(),
+        description: categoryData.description?.trim(),
+        is_active: true
+      }])
+      .select()
+      .single()
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      data
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Update treatment location settings
+export async function updateTreatmentLocationSettings(
+  treatmentId: string,
+  locationId: string,
+  settings: {
+    custom_price?: number
+    is_available?: boolean
+  }
+): Promise<{
+  success: boolean
+  data?: TreatmentLocationSetting
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('treatment_location_settings')
+      .upsert({
+        treatment_id: treatmentId,
+        location_id: locationId,
+        custom_price: settings.custom_price,
+        is_available: settings.is_available ?? true,
+        updated_at: new Date().toISOString()
+      })
+      .select()
+      .single()
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      data
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Get treatment price for specific location
+export async function getTreatmentPrice(treatmentId: string, locationId: string): Promise<{
+  success: boolean
+  price?: number
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    // First get the treatment base price
+    const { data: treatment, error: treatmentError } = await supabase
+      .from('treatments')
+      .select('base_price')
+      .eq('id', treatmentId)
+      .single()
+    
+    if (treatmentError || !treatment) {
+      return {
+        success: false,
+        error: 'Treatment not found'
+      }
+    }
+    
+    // Check for location-specific pricing
+    const { data: locationSetting, error: settingError } = await supabase
+      .from('treatment_location_settings')
+      .select('custom_price')
+      .eq('treatment_id', treatmentId)
+      .eq('location_id', locationId)
+      .single()
+    
+    // If there's a custom price for this location, use it
+    const finalPrice = locationSetting?.custom_price ?? treatment.base_price
+    
+    return {
+      success: true,
+      price: finalPrice
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
 // Find client by email
 export async function findClient(email: string): Promise<{
   success: boolean
-  client?: Client
+  data?: Client
   error?: string
 }> {
   try {
@@ -452,7 +698,7 @@ export async function findClient(email: string): Promise<{
     
     return {
       success: true,
-      client: data || undefined
+      data: data || undefined
     }
   } catch (error) {
     return {
@@ -465,7 +711,7 @@ export async function findClient(email: string): Promise<{
 // Create new client
 export async function createClient(clientData: Partial<Client>): Promise<{
   success: boolean
-  client?: Client
+  data?: Client
   error?: string
 }> {
   try {
@@ -491,7 +737,7 @@ export async function createClient(clientData: Partial<Client>): Promise<{
     
     return {
       success: true,
-      client: data
+      data: data
     }
   } catch (error) {
     return {
@@ -504,7 +750,7 @@ export async function createClient(clientData: Partial<Client>): Promise<{
 // Create first visit form
 export async function createFirstVisitForm(formData: Partial<FirstVisitForm>): Promise<{
   success: boolean
-  form?: FirstVisitForm
+  data?: FirstVisitForm
   error?: string
 }> {
   try {
@@ -530,7 +776,7 @@ export async function createFirstVisitForm(formData: Partial<FirstVisitForm>): P
     
     return {
       success: true,
-      form: data
+      data: data
     }
   } catch (error) {
     return {
@@ -546,7 +792,7 @@ export async function createLocationFirstVisitForm(
   formData: Partial<FirstVisitForm>
 ): Promise<{
   success: boolean
-  form?: FirstVisitForm
+  data?: FirstVisitForm
   error?: string
 }> {
   try {
@@ -573,7 +819,7 @@ export async function createLocationFirstVisitForm(
     
     return {
       success: true,
-      form: data
+      data: data
     }
   } catch (error) {
     return {

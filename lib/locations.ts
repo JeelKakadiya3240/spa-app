@@ -1,13 +1,28 @@
-import { createClient } from './supabase'
+import { createClient, createServiceRoleClient } from './supabase'
 
 export interface Location {
   id: string
   name: string
   slug: string
-  address: string
-  phone: string
-  email: string
+  address?: string
+  city?: string
+  state?: string
+  zip_code?: string
+  phone?: string
+  email?: string
+  description?: string
   is_active: boolean
+  created_at: string
+  updated_at: string
+  settings?: LocationSettings
+}
+
+export interface LocationSettings {
+  id: string
+  location_id: string
+  business_hours?: Record<string, any>
+  booking_settings?: Record<string, any>
+  notification_settings?: Record<string, any>
   created_at: string
   updated_at: string
 }
@@ -43,67 +58,120 @@ export interface LocationStaff {
   updated_at: string
 }
 
+export interface CreateLocationData {
+  name: string
+  slug?: string
+  address?: string
+  city?: string
+  state?: string
+  zip_code?: string
+  phone?: string
+  email?: string
+  description?: string
+}
+
+export interface UpdateLocationData {
+  name?: string
+  slug?: string
+  address?: string
+  city?: string
+  state?: string
+  zip_code?: string
+  phone?: string
+  email?: string
+  description?: string
+  is_active?: boolean
+}
+
+// Generate slug from name
+function generateSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .trim()
+}
+
 // Get all locations
 export async function getLocations(): Promise<{
   success: boolean
-  locations: Location[]
-  source: 'database' | 'mock' | 'error'
+  data?: Location[]
   error?: string
 }> {
-  console.log('🔍 [DEBUG] getLocations called')
-
   try {
     const supabase = createClient()
     
     const { data, error } = await supabase
       .from('locations')
-      .select('*')
+      .select(`
+        *,
+        settings:location_settings(*)
+      `)
+      .eq('is_active', true)
       .order('name')
     
     if (error) {
-      console.error('❌ Database error fetching locations:', error)
+      console.error('Error fetching locations:', error)
       return {
         success: false,
-        locations: [],
-        source: 'error',
         error: error.message
       }
     }
     
-    console.log(`✅ Loaded ${data?.length || 0} locations from database`)
-    
     return {
       success: true,
-      locations: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getLocations:', error)
-    
+    console.error('Unexpected error fetching locations:', error)
     return {
       success: false,
-      locations: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
-// Get all locations (alias)
+// Get all locations (including inactive ones) - admin only
 export async function getAllLocations(): Promise<{
   success: boolean
-  locations: Location[]
-  source: 'database' | 'mock' | 'error'
+  data?: Location[]
   error?: string
 }> {
-  return getLocations()
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('locations')
+      .select(`
+        *,
+        settings:location_settings(*)
+      `)
+      .order('name')
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      data: data || []
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
 }
 
 // Get all active locations
 export async function getAllActiveLocations(): Promise<{
   success: boolean
-  locations: Location[]
-  source: 'database' | 'mock' | 'error'
+  data?: Location[]
   error?: string
 }> {
   try {
@@ -113,19 +181,55 @@ export async function getAllActiveLocations(): Promise<{
       return result
     }
     
-    const activeLocations = result.locations.filter(location => location.is_active)
+    const activeLocations = result.data?.filter(location => location.is_active) || []
     
     return {
       ...result,
-      locations: activeLocations
+      data: activeLocations
     }
   } catch (error) {
-    console.error('❌ Error in getAllActiveLocations:', error)
+    console.error('Error in getAllActiveLocations:', error)
     
     return {
       success: false,
-      locations: [],
-      source: 'error',
+      data: [],
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Get location by ID
+export async function getLocationById(id: string): Promise<{
+  success: boolean
+  data?: Location
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('locations')
+      .select(`
+        *,
+        settings:location_settings(*)
+      `)
+      .eq('id', id)
+      .single()
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      data
+    }
+  } catch (error) {
+    return {
+      success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -134,8 +238,7 @@ export async function getAllActiveLocations(): Promise<{
 // Get location by slug
 export async function getLocationBySlug(slug: string): Promise<{
   success: boolean
-  location: Location | null
-  source: 'database' | 'mock' | 'error'
+  data?: Location
   error?: string
 }> {
   try {
@@ -143,137 +246,207 @@ export async function getLocationBySlug(slug: string): Promise<{
     
     const { data, error } = await supabase
       .from('locations')
-      .select('*')
+      .select(`
+        *,
+        settings:location_settings(*)
+      `)
       .eq('slug', slug)
+      .eq('is_active', true)
       .single()
     
-    if (error && error.code !== 'PGRST116') { // PGRST116 is "not found"
-      console.error('❌ Database error fetching location by slug:', error)
+    if (error) {
       return {
         success: false,
-        location: null,
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      location: data || null,
-      source: 'database'
+      data
     }
   } catch (error) {
-    console.error('❌ Error in getLocationBySlug:', error)
-    
     return {
       success: false,
-      location: null,
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
 // Create new location
-export async function createLocation(locationData: Partial<Location>): Promise<{
+export async function createLocation(locationData: CreateLocationData): Promise<{
   success: boolean
-  location?: Location
-  source: 'database' | 'mock' | 'error'
+  data?: Location
   error?: string
 }> {
   try {
     const supabase = createClient()
     
+    // Validate required fields
+    if (!locationData.name) {
+      return {
+        success: false,
+        error: 'Location name is required'
+      }
+    }
+    
+    // Generate slug if not provided
+    const slug = locationData.slug || generateSlug(locationData.name)
+    
+    // Check if slug already exists
+    const { data: existingLocation } = await supabase
+      .from('locations')
+      .select('id')
+      .eq('slug', slug)
+      .single()
+    
+    if (existingLocation) {
+      return {
+        success: false,
+        error: 'A location with this name already exists'
+      }
+    }
+    
     const { data, error } = await supabase
       .from('locations')
       .insert([{
-        ...locationData,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
+        name: locationData.name.trim(),
+        slug,
+        address: locationData.address?.trim(),
+        city: locationData.city?.trim(),
+        state: locationData.state?.trim(),
+        zip_code: locationData.zip_code?.trim(),
+        phone: locationData.phone?.trim(),
+        email: locationData.email?.trim(),
+        description: locationData.description?.trim(),
+        is_active: true
       }])
       .select()
       .single()
     
     if (error) {
-      console.error('❌ Database error creating location:', error)
       return {
         success: false,
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      location: data,
-      source: 'database'
+      data
     }
   } catch (error) {
-    console.error('❌ Error in createLocation:', error)
-    
     return {
       success: false,
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
 // Update location
-export async function updateLocation(id: string, updates: Partial<Location>): Promise<{
+export async function updateLocation(id: string, locationData: UpdateLocationData): Promise<{
   success: boolean
-  location?: Location
-  source: 'database' | 'mock' | 'error'
+  data?: Location
   error?: string
 }> {
   try {
     const supabase = createClient()
     
+    const updateData: any = {
+      updated_at: new Date().toISOString()
+    }
+    
+    if (locationData.name !== undefined) {
+      updateData.name = locationData.name.trim()
+      // Update slug if name changed and no custom slug provided
+      if (!locationData.slug) {
+        updateData.slug = generateSlug(locationData.name)
+      }
+    }
+    
+    if (locationData.slug !== undefined) {
+      const newSlug = generateSlug(locationData.slug)
+      
+      // Check if slug already exists (excluding current location)
+      const { data: existingLocation } = await supabase
+        .from('locations')
+        .select('id')
+        .eq('slug', newSlug)
+        .neq('id', id)
+        .single()
+      
+      if (existingLocation) {
+        return {
+          success: false,
+          error: 'A location with this slug already exists'
+        }
+      }
+      
+      updateData.slug = newSlug
+    }
+    
+    if (locationData.address !== undefined) {
+      updateData.address = locationData.address?.trim()
+    }
+    if (locationData.city !== undefined) {
+      updateData.city = locationData.city?.trim()
+    }
+    if (locationData.state !== undefined) {
+      updateData.state = locationData.state?.trim()
+    }
+    if (locationData.zip_code !== undefined) {
+      updateData.zip_code = locationData.zip_code?.trim()
+    }
+    if (locationData.phone !== undefined) {
+      updateData.phone = locationData.phone?.trim()
+    }
+    if (locationData.email !== undefined) {
+      updateData.email = locationData.email?.trim()
+    }
+    if (locationData.description !== undefined) {
+      updateData.description = locationData.description?.trim()
+    }
+    if (locationData.is_active !== undefined) {
+      updateData.is_active = locationData.is_active
+    }
+    
     const { data, error } = await supabase
       .from('locations')
-      .update({ 
-        ...updates, 
-        updated_at: new Date().toISOString() 
-      })
+      .update(updateData)
       .eq('id', id)
-      .select()
+      .select(`
+        *,
+        settings:location_settings(*)
+      `)
       .single()
     
     if (error) {
-      console.error('❌ Database error updating location:', error)
       return {
         success: false,
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      location: data,
-      source: 'database'
+      data
     }
   } catch (error) {
-    console.error('❌ Error in updateLocation:', error)
-    
     return {
       success: false,
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
-// Delete location (soft delete)
+// Soft delete location (set is_active to false)
 export async function deleteLocation(id: string): Promise<{
   success: boolean
-  source: 'database' | 'mock' | 'error'
   error?: string
 }> {
   try {
     const supabase = createClient()
     
-    // Soft delete by setting is_active = false
     const { error } = await supabase
       .from('locations')
       .update({ 
@@ -283,24 +456,18 @@ export async function deleteLocation(id: string): Promise<{
       .eq('id', id)
     
     if (error) {
-      console.error('❌ Database error deleting location:', error)
       return {
         success: false,
-        source: 'error',
         error: error.message
       }
     }
     
     return {
-      success: true,
-      source: 'database'
+      success: true
     }
   } catch (error) {
-    console.error('❌ Error in deleteLocation:', error)
-    
     return {
       success: false,
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -309,8 +476,7 @@ export async function deleteLocation(id: string): Promise<{
 // Get available treatments for a location
 export async function getAvailableLocationTreatments(locationId: string): Promise<{
   success: boolean
-  treatments: any[]
-  source: 'database' | 'mock' | 'error'
+  data?: any[]
   error?: string
 }> {
   try {
@@ -334,27 +500,19 @@ export async function getAvailableLocationTreatments(locationId: string): Promis
       .eq('is_available', true)
     
     if (error) {
-      console.error('❌ Database error fetching location treatments:', error)
       return {
         success: false,
-        treatments: [],
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      treatments: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getAvailableLocationTreatments:', error)
-    
     return {
       success: false,
-      treatments: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -363,41 +521,42 @@ export async function getAvailableLocationTreatments(locationId: string): Promis
 // Get available addons for a location
 export async function getAvailableLocationAddons(locationId: string): Promise<{
   success: boolean
-  addons: any[]
-  source: 'database' | 'mock' | 'error'
+  data?: any[]
   error?: string
 }> {
   try {
     const supabase = createClient()
     
     const { data, error } = await supabase
-      .from('treatment_addons')
-      .select('*')
-      .eq('is_active', true)
-      .order('name')
+      .from('location_addon_settings')
+      .select(`
+        *,
+        treatment_addons (
+          id,
+          name,
+          description,
+          price,
+          duration,
+          is_active
+        )
+      `)
+      .eq('location_id', locationId)
+      .eq('is_available', true)
     
     if (error) {
-      console.error('❌ Database error fetching location addons:', error)
       return {
         success: false,
-        addons: [],
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      addons: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getAvailableLocationAddons:', error)
-    
     return {
       success: false,
-      addons: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -406,8 +565,7 @@ export async function getAvailableLocationAddons(locationId: string): Promise<{
 // Get location treatments
 export async function getLocationTreatments(locationId: string): Promise<{
   success: boolean
-  treatments: LocationTreatment[]
-  source: 'database' | 'mock' | 'error'
+  data?: LocationTreatment[]
   error?: string
 }> {
   try {
@@ -428,27 +586,19 @@ export async function getLocationTreatments(locationId: string): Promise<{
       .order('created_at')
     
     if (error) {
-      console.error('❌ Database error fetching location treatments:', error)
       return {
         success: false,
-        treatments: [],
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      treatments: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getLocationTreatments:', error)
-    
     return {
       success: false,
-      treatments: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -457,8 +607,7 @@ export async function getLocationTreatments(locationId: string): Promise<{
 // Get available treatments (all treatments that can be added to locations)
 export async function getAvailableTreatments(locationId?: string): Promise<{
   success: boolean
-  treatments: any[]
-  source: 'database' | 'mock' | 'error'
+  data?: any[]
   error?: string
 }> {
   try {
@@ -490,27 +639,19 @@ export async function getAvailableTreatments(locationId?: string): Promise<{
     const { data, error } = await query
     
     if (error) {
-      console.error('❌ Database error fetching available treatments:', error)
       return {
         success: false,
-        treatments: [],
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      treatments: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getAvailableTreatments:', error)
-    
     return {
       success: false,
-      treatments: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -659,108 +800,92 @@ export async function removeTreatmentFromLocation(
 // Get location staff
 export async function getLocationStaff(locationId: string): Promise<{
   success: boolean
-  staff: any[]
-  source: 'database' | 'mock' | 'error'
+  data?: any[]
   error?: string
 }> {
   try {
     const supabase = createClient()
     
     const { data, error } = await supabase
-      .from('user_profiles')
+      .from('user_location_assignments')
       .select(`
-        id,
-        full_name,
-        email,
-        role,
-        is_active,
-        created_at
+        *,
+        user_profiles (
+          id,
+          email,
+          full_name,
+          role,
+          is_active
+        )
       `)
       .eq('location_id', locationId)
       .eq('is_active', true)
-      .order('full_name')
     
     if (error) {
-      console.error('❌ Database error fetching location staff:', error)
       return {
         success: false,
-        staff: [],
-        source: 'error',
         error: error.message
       }
     }
     
-    // Map to LocationStaff format
-    const mappedStaff = (data || []).map(user => ({
-      id: `staff-${user.id}`,
-      location_id: locationId,
-      user_id: user.id,
-      role: user.role,
-      is_active: user.is_active,
-      created_at: user.created_at,
-      user: {
-        id: user.id,
-        full_name: user.full_name,
-        email: user.email
-      }
-    }))
-    
     return {
       success: true,
-      staff: mappedStaff,
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getLocationStaff:', error)
-    
     return {
       success: false,
-      staff: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
 }
 
 // Get unassigned users
-export async function getUnassignedUsers(): Promise<{
+export async function getUnassignedUsers(locationId: string): Promise<{
   success: boolean
-  users: any[]
-  source: 'database' | 'mock' | 'error'
+  data?: any[]
   error?: string
 }> {
   try {
     const supabase = createClient()
     
-    const { data, error } = await supabase
+    // Get all active users
+    const { data: allUsers, error: usersError } = await supabase
       .from('user_profiles')
       .select('*')
-      .is('location_id', null)
       .eq('is_active', true)
-      .order('full_name')
     
-    if (error) {
-      console.error('❌ Database error fetching unassigned users:', error)
+    if (usersError) {
       return {
         success: false,
-        users: [],
-        source: 'error',
-        error: error.message
+        error: usersError.message
       }
     }
     
-    return {
-      success: true,
-      users: data || [],
-      source: 'database'
+    // Get users already assigned to this location
+    const { data: assignedUsers, error: assignedError } = await supabase
+      .from('user_location_assignments')
+      .select('user_id')
+      .eq('location_id', locationId)
+      .eq('is_active', true)
+    
+    if (assignedError) {
+      return {
+        success: false,
+        error: assignedError.message
+      }
     }
-  } catch (error) {
-    console.error('❌ Error in getUnassignedUsers:', error)
+    
+    const assignedUserIds = assignedUsers?.map(a => a.user_id) || []
+    const unassignedUsers = allUsers?.filter(user => !assignedUserIds.includes(user.id)) || []
     
     return {
+      success: true,
+      data: unassignedUsers
+    }
+  } catch (error) {
+    return {
       success: false,
-      users: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -778,25 +903,28 @@ export async function assignUserToLocation(
     const supabase = createClient()
     
     const { error } = await supabase
-      .from('user_profiles')
-      .update({ 
+      .from('user_location_assignments')
+      .upsert([{
+        user_id: userId,
         location_id: locationId,
+        is_active: true,
+        created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
+      }], {
+        onConflict: 'user_id,location_id'
       })
-      .eq('id', userId)
     
     if (error) {
-      console.error('❌ Error assigning user to location:', error)
       return {
         success: false,
         error: error.message
       }
     }
     
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
-    console.error('❌ Error in assignUserToLocation:', error)
-    
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
@@ -805,7 +933,10 @@ export async function assignUserToLocation(
 }
 
 // Remove user from location
-export async function removeUserFromLocation(userId: string): Promise<{
+export async function removeUserFromLocation(
+  userId: string, 
+  locationId: string
+): Promise<{
   success: boolean
   error?: string
 }> {
@@ -813,25 +944,22 @@ export async function removeUserFromLocation(userId: string): Promise<{
     const supabase = createClient()
     
     const { error } = await supabase
-      .from('user_profiles')
-      .update({ 
-        location_id: null,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', userId)
+      .from('user_location_assignments')
+      .update({ is_active: false })
+      .eq('user_id', userId)
+      .eq('location_id', locationId)
     
     if (error) {
-      console.error('❌ Error removing user from location:', error)
       return {
         success: false,
         error: error.message
       }
     }
     
-    return { success: true }
+    return {
+      success: true
+    }
   } catch (error) {
-    console.error('❌ Error in removeUserFromLocation:', error)
-    
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
@@ -845,8 +973,7 @@ export async function getLocationTreatmentPriceHistory(
   treatmentId: string
 ): Promise<{
   success: boolean
-  history: any[]
-  source: 'database' | 'mock' | 'error'
+  data?: any[]
   error?: string
 }> {
   try {
@@ -860,27 +987,19 @@ export async function getLocationTreatmentPriceHistory(
       .order('created_at', { ascending: false })
     
     if (error) {
-      console.error('❌ Database error fetching price history:', error)
       return {
         success: false,
-        history: [],
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      history: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getLocationTreatmentPriceHistory:', error)
-    
     return {
       success: false,
-      history: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -953,32 +1072,131 @@ export async function copyTreatmentsBetweenLocations(
 }
 
 // Calculate final price for a treatment at a location
-export function calculateFinalPrice(basePrice: number, customPrice?: number, priceAdjustment?: number): number {
-  if (customPrice !== undefined && customPrice !== null) {
-    return customPrice
+export async function calculateFinalPrice(
+  locationId: string, 
+  treatmentId: string
+): Promise<{
+  success: boolean
+  price?: number
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    // Get location-specific pricing
+    const { data: locationSetting, error: locationError } = await supabase
+      .from('treatment_location_settings')
+      .select('custom_price')
+      .eq('location_id', locationId)
+      .eq('treatment_id', treatmentId)
+      .single()
+    
+    if (locationError && locationError.code !== 'PGRST116') {
+      return {
+        success: false,
+        error: locationError.message
+      }
+    }
+    
+    // If custom price exists, use it
+    if (locationSetting?.custom_price) {
+      return {
+        success: true,
+        price: locationSetting.custom_price
+      }
+    }
+    
+    // Otherwise, get base price from treatment
+    const { data: treatment, error: treatmentError } = await supabase
+      .from('treatments')
+      .select('base_price')
+      .eq('id', treatmentId)
+      .single()
+    
+    if (treatmentError) {
+      return {
+        success: false,
+        error: treatmentError.message
+      }
+    }
+    
+    return {
+      success: true,
+      price: treatment.base_price
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
-
-  if (priceAdjustment !== undefined && priceAdjustment !== null) {
-    return basePrice + priceAdjustment
-  }
-
-  return basePrice
 }
 
 // Calculate final duration for a treatment at a location
-export function calculateFinalDuration(baseDuration: number, durationAdjustment?: number): number {
-  if (durationAdjustment !== undefined && durationAdjustment !== null) {
-    return baseDuration + durationAdjustment
+export async function calculateFinalDuration(
+  locationId: string, 
+  treatmentId: string
+): Promise<{
+  success: boolean
+  duration?: number
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    // Get location-specific duration
+    const { data: locationSetting, error: locationError } = await supabase
+      .from('treatment_location_settings')
+      .select('custom_duration')
+      .eq('location_id', locationId)
+      .eq('treatment_id', treatmentId)
+      .single()
+    
+    if (locationError && locationError.code !== 'PGRST116') {
+      return {
+        success: false,
+        error: locationError.message
+      }
+    }
+    
+    // If custom duration exists, use it
+    if (locationSetting?.custom_duration) {
+      return {
+        success: true,
+        duration: locationSetting.custom_duration
+      }
+    }
+    
+    // Otherwise, get base duration from treatment
+    const { data: treatment, error: treatmentError } = await supabase
+      .from('treatments')
+      .select('duration')
+      .eq('id', treatmentId)
+      .single()
+    
+    if (treatmentError) {
+      return {
+        success: false,
+        error: treatmentError.message
+      }
+    }
+    
+    return {
+      success: true,
+      duration: treatment.duration
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
-
-  return baseDuration
 }
 
 // Get location addons
 export async function getLocationAddons(locationId: string): Promise<{
   success: boolean
-  addons: LocationAddon[]
-  source: 'database' | 'mock' | 'error'
+  data?: LocationAddon[]
   error?: string
 }> {
   try {
@@ -990,27 +1208,19 @@ export async function getLocationAddons(locationId: string): Promise<{
       .eq('location_id', locationId)
     
     if (error) {
-      console.error('❌ Database error fetching location addons:', error)
       return {
         success: false,
-        addons: [],
-        source: 'error',
         error: error.message
       }
     }
     
     return {
       success: true,
-      addons: data || [],
-      source: 'database'
+      data: data || []
     }
   } catch (error) {
-    console.error('❌ Error in getLocationAddons:', error)
-    
     return {
       success: false,
-      addons: [],
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
@@ -1018,20 +1228,52 @@ export async function getLocationAddons(locationId: string): Promise<{
 
 // Copy treatments to location
 export async function copyTreatmentsToLocation(
-  fromLocationId: string, 
-  toLocationId: string
+  treatmentIds: string[], 
+  locationId: string
 ): Promise<{
   success: boolean
   error?: string
 }> {
-  return copyTreatmentsBetweenLocations(fromLocationId, toLocationId)
+  try {
+    const supabase = createClient()
+    
+    const treatmentSettings = treatmentIds.map(treatmentId => ({
+      location_id: locationId,
+      treatment_id: treatmentId,
+      is_available: true,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    }))
+    
+    const { error } = await supabase
+      .from('treatment_location_settings')
+      .upsert(treatmentSettings, {
+        onConflict: 'location_id,treatment_id'
+      })
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
 }
 
 // Update location treatment
 export async function updateLocationTreatment(
   locationId: string, 
   treatmentId: string, 
-  updates: { custom_price?: number; custom_duration?: number; is_available?: boolean; price_adjustment?: number }
+  updates: { custom_price?: number; custom_duration?: number; is_available?: boolean }
 ): Promise<{
   success: boolean
   error?: string
@@ -1049,7 +1291,6 @@ export async function updateLocationTreatment(
       .eq('treatment_id', treatmentId)
     
     if (error) {
-      console.error('❌ Error updating location treatment:', error)
       return {
         success: false,
         error: error.message
@@ -1060,8 +1301,6 @@ export async function updateLocationTreatment(
       success: true
     }
   } catch (error) {
-    console.error('❌ Error in updateLocationTreatment:', error)
-    
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
@@ -1091,7 +1330,6 @@ export async function updateLocationAddon(
       .eq('addon_id', addonId)
     
     if (error) {
-      console.error('❌ Error updating location addon:', error)
       return {
         success: false,
         error: error.message
@@ -1102,8 +1340,182 @@ export async function updateLocationAddon(
       success: true
     }
   } catch (error) {
-    console.error('❌ Error in updateLocationAddon:', error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Get location settings
+export async function getLocationSettings(locationId: string): Promise<{
+  success: boolean
+  data?: LocationSettings
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
     
+    const { data, error } = await supabase
+      .from('location_settings')
+      .select('*')
+      .eq('location_id', locationId)
+      .single()
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      data
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Update location settings
+export async function updateLocationSettings(
+  locationId: string,
+  settings: {
+    business_hours?: Record<string, any>
+    booking_settings?: Record<string, any>
+    notification_settings?: Record<string, any>
+  }
+): Promise<{
+  success: boolean
+  data?: LocationSettings
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('location_settings')
+      .upsert({
+        location_id: locationId,
+        business_hours: settings.business_hours,
+        booking_settings: settings.booking_settings,
+        notification_settings: settings.notification_settings,
+        updated_at: new Date().toISOString()
+      })
+      .select()
+      .single()
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      data
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Check if location slug is available
+export async function isSlugAvailable(slug: string, excludeId?: string): Promise<{
+  success: boolean
+  available?: boolean
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    let query = supabase
+      .from('locations')
+      .select('id')
+      .eq('slug', slug)
+    
+    if (excludeId) {
+      query = query.neq('id', excludeId)
+    }
+    
+    const { data, error } = await query.single()
+    
+    if (error && error.code !== 'PGRST116') { // PGRST116 is "not found" error
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      available: !data
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Get locations with treatment counts
+export async function getLocationsWithStats(): Promise<{
+  success: boolean
+  data?: (Location & { treatment_count: number; active_treatments: number })[]
+  error?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('locations')
+      .select(`
+        *,
+        treatment_location_settings(
+          treatment_id,
+          is_available,
+          treatments(is_active)
+        )
+      `)
+      .eq('is_active', true)
+      .order('name')
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    // Process the data to add treatment counts
+    const processedData = data?.map(location => {
+      const treatmentSettings = location.treatment_location_settings || []
+      const treatment_count = treatmentSettings.length
+      const active_treatments = treatmentSettings.filter(
+        (setting: any) => setting.is_available && setting.treatments?.is_active
+      ).length
+      
+      return {
+        ...location,
+        treatment_count,
+        active_treatments
+      }
+    }) || []
+    
+    return {
+      success: true,
+      data: processedData
+    }
+  } catch (error) {
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
