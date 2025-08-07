@@ -11,23 +11,7 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import {
-  ArrowLeft,
-  Plus,
-  Minus,
-  Save,
-  Copy,
-  Trash2,
-  DollarSign,
-  Clock,
-  Activity,
-  AlertCircle,
-  History,
-  MapPin,
-  Settings,
-  TrendingUp,
-  Loader2,
-} from "lucide-react"
+import { ArrowLeft, Plus, Minus, Save, Copy, Trash2, DollarSign, Clock, Activity, AlertCircle, History, MapPin, Settings, TrendingUp, Loader2, RefreshCw } from 'lucide-react'
 import { toast } from "@/hooks/use-toast"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import {
@@ -61,6 +45,7 @@ function LocationTreatmentPageContent() {
   const [priceHistory, setPriceHistory] = useState<LocationTreatmentPriceHistory[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [copyFromLocationId, setCopyFromLocationId] = useState<string>("")
   const [error, setError] = useState<string | null>(null)
 
@@ -95,14 +80,15 @@ function LocationTreatmentPageContent() {
     }
   }, [locationSlug])
 
-  const loadLocationData = async () => {
+  const loadLocationData = async (forceRefresh = false) => {
     if (!locationSlug) {
       console.log("❌ [DEBUG] No locationSlug provided")
       return
     }
 
-    console.log("🚀 [DEBUG] Starting loadLocationData for slug:", locationSlug)
-    setLoading(true)
+    console.log("🚀 [DEBUG] Starting loadLocationData for slug:", locationSlug, forceRefresh ? "(forced refresh)" : "")
+    setLoading(!forceRefresh) // Don't show loading spinner on refresh
+    setRefreshing(forceRefresh)
     setError(null)
 
     try {
@@ -167,6 +153,7 @@ function LocationTreatmentPageContent() {
         historyCount: history.length,
         treatments: treatments.slice(0, 3), // First 3 for debugging
         available: available.slice(0, 3), // First 3 for debugging
+        lastRefresh: new Date().toISOString(),
       })
 
       setLocationTreatments(treatments)
@@ -228,8 +215,17 @@ function LocationTreatmentPageContent() {
       })
     } finally {
       setLoading(false)
+      setRefreshing(false)
       console.log("✅ [DEBUG] loadLocationData completed")
     }
+  }
+
+  const handleRefresh = async () => {
+    await loadLocationData(true)
+    toast({
+      title: "Data Refreshed",
+      description: "Location treatment data has been refreshed",
+    })
   }
 
   const handleTreatmentToggle = (treatmentId: string, field: "is_active", value: boolean) => {
@@ -301,7 +297,7 @@ function LocationTreatmentPageContent() {
       })
 
       if (result.success) {
-        await loadLocationData()
+        await loadLocationData(true) // Force refresh after adding
         toast({
           title: "Success",
           description: "Treatment added to location",
@@ -329,7 +325,7 @@ function LocationTreatmentPageContent() {
     try {
       const result = await removeTreatmentFromLocation(location.id, treatmentId)
       if (result.success) {
-        await loadLocationData()
+        await loadLocationData(true) // Force refresh after removing
         toast({
           title: "Success",
           description: "Treatment removed from location",
@@ -365,7 +361,7 @@ function LocationTreatmentPageContent() {
 
       const result = await updateLocationTreatments(location.id, updates)
       if (result.success) {
-        await loadLocationData()
+        await loadLocationData(true) // Force refresh after saving
         toast({
           title: "Success",
           description: "Treatments updated successfully",
@@ -403,7 +399,7 @@ function LocationTreatmentPageContent() {
       })
 
       if (result.success) {
-        await loadLocationData()
+        await loadLocationData(true) // Force refresh after copying
         toast({
           title: "Success",
           description: `Copied ${result.copied_count || 0} treatments successfully`,
@@ -502,6 +498,10 @@ function LocationTreatmentPageContent() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={handleRefresh} disabled={refreshing}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Refreshing...' : 'Refresh'}
+          </Button>
           <Select value={copyFromLocationId} onValueChange={setCopyFromLocationId}>
             <SelectTrigger className="w-48">
               <SelectValue placeholder="Copy from location..." />

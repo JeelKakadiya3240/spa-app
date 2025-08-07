@@ -91,6 +91,8 @@ export interface LocationTreatment {
   price_adjustment: number
   price?: number | null
   duration_minutes?: number | null
+  created_at?: string
+  updated_at?: string
   treatment?: Treatment
   treatments?: Treatment
 }
@@ -445,10 +447,12 @@ export async function getLocationById(id: string): Promise<{
 // Get location by slug
 export async function getLocationBySlug(slug: string) {
   try {
+    console.log('🔍 [DEBUG] getLocationBySlug called with:', slug)
+
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
     if (!connectionTest.success) {
-      const mockLocation = mockLocations.find(l => l.id === slug || l.name.toLowerCase().includes(slug.toLowerCase()))
+      const mockLocation = mockLocations.find(l => l.slug === slug || l.id === slug)
       return { 
         success: !!mockLocation, 
         location: mockLocation, 
@@ -476,17 +480,20 @@ export async function getLocationBySlug(slug: string) {
         .single()
 
       if (idError) {
+        console.error('❌ Location not found by slug or ID:', slug)
         return { success: false, error: "Location not found", location: null }
       }
 
       location = locationById
     } else if (error) {
+      console.error('❌ Database error fetching location by slug:', error)
       return { success: false, error: error.message, location: null }
     }
 
+    console.log('✅ [DEBUG] Location found by slug:', location?.name)
     return { success: true, location, error: null }
   } catch (error) {
-    console.error("Error fetching location:", error)
+    console.error("❌ Error fetching location by slug:", error)
     return { success: false, error: "Failed to fetch location", location: null }
   }
 }
@@ -723,8 +730,8 @@ export async function getLocationsByState(state: string): Promise<{
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
     if (!connectionTest.success) {
-      // Mock locations don't have state field, so return empty
-      return { success: true, locations: [] }
+      const filteredLocations = mockLocations.filter(l => l.state === state)
+      return { success: true, locations: filteredLocations }
     }
 
     const supabase = createServiceRoleClient()
@@ -767,7 +774,11 @@ export async function getLocationStats(): Promise<{
       const total = mockLocations.length
       const active = mockLocations.filter(l => l.is_active).length
       const inactive = total - active
-      return { total, active, inactive, byState: {} }
+      const byState: Record<string, number> = {}
+      mockLocations.forEach(l => {
+        byState[l.state] = (byState[l.state] || 0) + 1
+      })
+      return { total, active, inactive, byState }
     }
 
     const supabase = createServiceRoleClient()
@@ -819,7 +830,7 @@ export async function isSlugAvailable(
     const connectionTest = await testDatabaseConnection()
     if (!connectionTest.success) {
       // For mock data, just check if slug exists
-      const exists = mockLocations.some(l => l.id === slug && l.id !== excludeId)
+      const exists = mockLocations.some(l => l.slug === slug && l.id !== excludeId)
       return { success: true, available: !exists }
     }
 
@@ -849,7 +860,7 @@ export async function isSlugAvailable(
   }
 }
 
-// Get location treatments
+// Get location treatments with proper refresh
 export async function getLocationTreatments(locationId: string): Promise<LocationTreatment[]> {
   try {
     console.log("🔍 [DEBUG] getLocationTreatments called with:", locationId)
@@ -881,7 +892,7 @@ export async function getLocationTreatments(locationId: string): Promise<Locatio
         )
       `)
       .eq("location_id", locationId)
-      .eq("is_active", true)
+      .order('created_at', { ascending: false })
 
     if (error) {
       console.error("❌ [DEBUG] Error fetching location treatments:", error)
@@ -1005,13 +1016,13 @@ export async function getAvailableLocationAddons(locationId: string): Promise<Lo
   return getLocationAddons(locationId)
 }
 
-// Update location treatments
+// Update location treatments with proper database persistence
 export async function updateLocationTreatments(
   locationId: string,
   updates: LocationTreatmentUpdate[],
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    console.log("🔍 [DEBUG] updateLocationTreatments called with:", { locationId, updates })
+    console.log("🔍 [DEBUG] updateLocationTreatments called with:", { locationId, updatesCount: updates.length })
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -1020,24 +1031,64 @@ export async function updateLocationTreatments(
     }
 
     const supabase = createServiceRoleClient()
+    
+    // Process each update individually to ensure proper persistence
     for (const update of updates) {
-      const { error } = await supabase.from("location_treatments").upsert({
-        location_id: locationId,
-        treatment_id: update.treatment_id,
-        is_active: update.is_active,
-        price_adjustment: update.price_adjustment,
-        price: update.price,
-        duration_minutes: update.duration_minutes,
-        updated_at: new Date().toISOString(),
-      })
+      console.log("🔄 [DEBUG] Processing update for treatment:", update.treatment_id)
+      
+      // First check if the location treatment exists
+      const { data: existing } = await supabase
+        .from("location_treatments")
+        .select("id")
+        .eq("location_id", locationId)
+        .eq("treatment_id", update.treatment_id)
+        .single()
 
-      if (error) {
-        console.error("❌ [DEBUG] Error updating location treatment:", error)
-        return { success: false, error: error.message }
+      if (existing) {
+        // Update existing record
+        const { error: updateError } = await supabase
+          .from("location_treatments")
+          .update({
+            is_active: update.is_active,
+            price_adjustment: update.price_adjustment,
+            price: update.price,
+            duration_minutes: update.duration_minutes,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("location_id", locationId)
+          .eq("treatment_id", update.treatment_id)
+
+        if (updateError) {
+          console.error("❌ [DEBUG] Error updating location treatment:", updateError)
+          return { success: false, error: updateError.message }
+        }
+        
+        console.log("✅ [DEBUG] Updated existing location treatment:", update.treatment_id)
+      } else {
+        // Insert new record
+        const { error: insertError } = await supabase
+          .from("location_treatments")
+          .insert({
+            location_id: locationId,
+            treatment_id: update.treatment_id,
+            is_active: update.is_active,
+            price_adjustment: update.price_adjustment,
+            price: update.price,
+            duration_minutes: update.duration_minutes,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+
+        if (insertError) {
+          console.error("❌ [DEBUG] Error inserting location treatment:", insertError)
+          return { success: false, error: insertError.message }
+        }
+        
+        console.log("✅ [DEBUG] Inserted new location treatment:", update.treatment_id)
       }
     }
 
-    console.log("✅ [DEBUG] Location treatments updated successfully")
+    console.log("✅ [DEBUG] All location treatments updated successfully")
     return { success: true }
   } catch (error) {
     console.error("❌ [DEBUG] Error in updateLocationTreatments:", error)
@@ -1064,16 +1115,50 @@ export async function updateLocationTreatment(
     }
 
     const supabase = createServiceRoleClient()
-    const { error } = await supabase.from("location_treatments").upsert({
-      location_id: locationId,
-      treatment_id: treatmentId,
-      ...updates,
-      updated_at: new Date().toISOString(),
-    })
+    
+    // Check if record exists first
+    const { data: existing } = await supabase
+      .from("location_treatments")
+      .select("id")
+      .eq("location_id", locationId)
+      .eq("treatment_id", treatmentId)
+      .single()
 
-    if (error) {
-      console.error("❌ [DEBUG] Error updating location treatment:", error)
-      return { success: false, error: error.message }
+    if (existing) {
+      // Update existing record
+      const { error } = await supabase
+        .from("location_treatments")
+        .update({
+          ...updates,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("location_id", locationId)
+        .eq("treatment_id", treatmentId)
+
+      if (error) {
+        console.error("❌ [DEBUG] Error updating location treatment:", error)
+        return { success: false, error: error.message }
+      }
+    } else {
+      // Insert new record
+      const { error } = await supabase
+        .from("location_treatments")
+        .insert({
+          location_id: locationId,
+          treatment_id: treatmentId,
+          is_active: false,
+          price_adjustment: 0,
+          price: null,
+          duration_minutes: null,
+          ...updates,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+
+      if (error) {
+        console.error("❌ [DEBUG] Error inserting location treatment:", error)
+        return { success: false, error: error.message }
+      }
     }
 
     console.log("✅ [DEBUG] Location treatment updated successfully")
