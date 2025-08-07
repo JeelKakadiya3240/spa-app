@@ -1,98 +1,204 @@
-import { createBrowserClient, createServerClient } from "@supabase/ssr"
-import type { NextRequest, NextResponse } from "next/server"
+import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+// Environment variables
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY
+const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
-// Validate environment variables
-if (!supabaseUrl) {
-  throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable")
+// Mock client for fallback
+const mockClient = {
+  from: (table: string) => ({
+    select: (columns?: string) => ({
+      eq: (column: string, value: any) => ({
+        single: () => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } }),
+        order: (column: string, options?: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+        limit: (count: number) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+        range: (from: number, to: number) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+        then: (callback: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } })
+      }),
+      neq: (column: string, value: any) => ({
+        order: (column: string, options?: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+        then: (callback: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } })
+      }),
+      is: (column: string, value: any) => ({
+        eq: (column: string, value: any) => ({
+          order: (column: string, options?: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+          then: (callback: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } })
+        }),
+        order: (column: string, options?: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+        then: (callback: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } })
+      }),
+      not: (column: string, operator: string, value: any) => ({
+        order: (column: string, options?: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+        then: (callback: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } })
+      }),
+      or: (conditions: string) => ({
+        order: (column: string, options?: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+        then: (callback: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } })
+      }),
+      gt: (column: string, value: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+      order: (column: string, options?: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+      limit: (count: number) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+      range: (from: number, to: number) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } }),
+      then: (callback: any) => Promise.resolve({ data: [], error: { message: 'Mock client - database unavailable' } })
+    }),
+    insert: (data: any) => ({
+      select: (columns?: string) => ({
+        single: () => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } }),
+        then: (callback: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+      }),
+      then: (callback: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+    }),
+    update: (data: any) => ({
+      eq: (column: string, value: any) => ({
+        select: (columns?: string) => ({
+          single: () => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } }),
+          then: (callback: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+        }),
+        then: (callback: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+      }),
+      then: (callback: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+    }),
+    upsert: (data: any, options?: any) => ({
+      select: (columns?: string) => ({
+        single: () => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } }),
+        then: (callback: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+      }),
+      then: (callback: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+    }),
+    delete: () => ({
+      eq: (column: string, value: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } }),
+      then: (callback: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+    })
+  }),
+  auth: {
+    getUser: () => Promise.resolve({ data: { user: null }, error: { message: 'Mock client - database unavailable' } }),
+    signInWithPassword: (credentials: any) => Promise.resolve({ data: { user: null }, error: { message: 'Mock client - database unavailable' } }),
+    signOut: () => Promise.resolve({ error: { message: 'Mock client - database unavailable' } }),
+    onAuthStateChange: (callback: any) => ({ data: { subscription: { unsubscribe: () => {} } } })
+  },
+  storage: {
+    from: (bucket: string) => ({
+      upload: (path: string, file: any) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } }),
+      download: (path: string) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } }),
+      remove: (paths: string[]) => Promise.resolve({ data: null, error: { message: 'Mock client - database unavailable' } })
+    })
+  }
 }
 
-if (!supabaseAnonKey) {
-  throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable")
-}
-
-console.log("🔍 [DEBUG] Supabase URL:", supabaseUrl)
-console.log("🔍 [DEBUG] Anon Key:", supabaseAnonKey ? "✅ Set" : "❌ Missing")
-
-// Client-side Supabase client
-export function createClient() {
-  return createBrowserClient(supabaseUrl, supabaseAnonKey)
-}
-
-// Server-side client for API routes (uses service role key)
-export function createServiceRoleClient() {
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error("SUPABASE_SERVICE_ROLE_KEY environment variable is required")
+// Create browser client (for client-side operations)
+export function createBrowserClient() {
+  if (!supabaseUrl || !supabaseAnonKey) {
+    console.warn('⚠️ Supabase credentials missing, using mock client')
+    return mockClient as any
   }
 
-  return createServerClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-    cookies: {
-      get() {
-        return undefined
+  try {
+    return createSupabaseClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
       },
-      set() {},
-      remove() {},
-    },
-  })
+    })
+  } catch (error) {
+    console.error('❌ Failed to create Supabase browser client:', error)
+    return mockClient as any
+  }
 }
 
-// Server-side client for server components
-export async function createServerComponentClient() {
-  // Dynamic import to avoid issues with next/headers in client components
-  const { cookies } = await import("next/headers")
-  const cookieStore = await cookies()
+// Create service role client (for server-side operations)
+export function createServiceRoleClient() {
+  if (!supabaseUrl || !supabaseServiceRoleKey) {
+    console.warn('⚠️ Supabase service role credentials missing, using mock client')
+    return mockClient as any
+  }
 
-  return createServerClient(supabaseUrl, supabaseAnonKey, {
-    cookies: {
-      get(name: string) {
-        return cookieStore.get(name)?.value
+  try {
+    return createSupabaseClient(supabaseUrl, supabaseServiceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
       },
-      set(name: string, value: string, options: any) {
-        try {
-          cookieStore.set({ name, value, ...options })
-        } catch (error) {
-          // Handle cookie setting errors gracefully
-        }
-      },
-      remove(name: string, options: any) {
-        try {
-          cookieStore.set({ name, value: "", ...options })
-        } catch (error) {
-          // Handle cookie removal errors gracefully
-        }
-      },
-    },
-  })
+    })
+  } catch (error) {
+    console.error('❌ Failed to create Supabase service role client:', error)
+    return mockClient as any
+  }
 }
 
-// Middleware client
-export function createMiddlewareClient(request: NextRequest, response: NextResponse) {
-  return createServerClient(supabaseUrl, supabaseAnonKey, {
-    cookies: {
-      get(name: string) {
-        return request.cookies.get(name)?.value
-      },
-      set(name: string, value: string, options: any) {
-        response.cookies.set({
-          name,
-          value,
-          ...options,
-        })
-      },
-      remove(name: string, options: any) {
-        response.cookies.set({
-          name,
-          value: "",
-          ...options,
-        })
-      },
-    },
-  })
+// Legacy exports for backward compatibility
+export const createClient = createBrowserClient
+export const supabase = createBrowserClient()
+
+// Test database connection
+export async function testDatabaseConnection(): Promise<{
+  success: boolean
+  error?: string
+  connectionStatus: 'connected' | 'disconnected' | 'error'
+}> {
+  try {
+    if (!supabaseUrl || !supabaseServiceRoleKey) {
+      return {
+        success: false,
+        error: 'Missing Supabase credentials',
+        connectionStatus: 'disconnected'
+      }
+    }
+
+    const client = createServiceRoleClient()
+    const { data, error } = await client
+      .from('locations')
+      .select('id')
+      .limit(1)
+
+    if (error) {
+      console.warn('⚠️ Database connection test failed:', error.message)
+      return {
+        success: false,
+        error: error.message,
+        connectionStatus: 'error'
+      }
+    }
+
+    return {
+      success: true,
+      connectionStatus: 'connected'
+    }
+  } catch (error) {
+    console.warn('⚠️ Database connection test error:', error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown connection error',
+      connectionStatus: 'error'
+    }
+  }
 }
 
-// Legacy export for compatibility
-export const supabase = createClient()
+// Get connection status
+export async function getConnectionStatus(): Promise<'connected' | 'disconnected' | 'error'> {
+  const result = await testDatabaseConnection()
+  return result.connectionStatus
+}
 
-export default supabase
+// Check if database is available
+export async function isDatabaseAvailable(): Promise<boolean> {
+  const result = await testDatabaseConnection()
+  return result.success
+}
+
+// Get database info
+export async function getDatabaseInfo(): Promise<{
+  url?: string
+  hasServiceRole: boolean
+  hasAnonKey: boolean
+  connectionStatus: 'connected' | 'disconnected' | 'error'
+}> {
+  const connectionTest = await testDatabaseConnection()
+  
+  return {
+    url: supabaseUrl ? `${supabaseUrl.substring(0, 20)}...` : undefined,
+    hasServiceRole: !!supabaseServiceRoleKey,
+    hasAnonKey: !!supabaseAnonKey,
+    connectionStatus: connectionTest.connectionStatus
+  }
+}

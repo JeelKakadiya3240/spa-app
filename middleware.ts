@@ -1,49 +1,71 @@
-import { NextResponse, type NextRequest } from "next/server"
+import { NextResponse } from 'next/server'
+import type { NextRequest } from 'next/server'
 
-export async function middleware(request: NextRequest) {
-  const response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
-  })
-
-  const pathname = request.nextUrl.pathname
-
-  // Skip middleware for static files and API routes
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/api") ||
-    pathname.includes(".") ||
-    pathname === "/favicon.ico"
-  ) {
-    return response
-  }
-
+export function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl
+  
   console.log(`🔍 [MIDDLEWARE] Processing: ${pathname}`)
-
-  // Public routes that don't require authentication
-  const publicRoutes = ["/", "/login", "/client-login", "/auth/callback"]
-  const isPublicRoute = publicRoutes.includes(pathname) || pathname.startsWith("/first-visit")
-  const isAuthRoute = pathname === "/login"
-
-  // For v0 viewer, we'll use a simple approach without session checking
-  // In production, this would check actual Supabase session
-
-  // If trying to access login page, allow it
-  if (isAuthRoute) {
-    return response
+  
+  // Get auth token from cookies
+  const authToken = request.cookies.get('auth-token')?.value
+  console.log(`🔍 [MIDDLEWARE] Auth token: ${authToken || 'none'}`)
+  
+  const isAuthenticated = authToken === 'authenticated'
+  console.log(`🔍 [MIDDLEWARE] Is authenticated: ${isAuthenticated}`)
+  
+  // Define route types
+  const publicRoutes = ['/login', '/api', '/_next', '/favicon.ico']
+  const protectedRoutes = ['/dashboard', '/admin', '/users', '/clients', '/treatments', '/packages', '/appointments', '/reports', '/settings', '/booking', '/locations', '/staff-scheduling', '/test-', '/enhanced-booking', '/integrated-booking', '/my-account']
+  
+  const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route))
+  const isProtectedRoute = protectedRoutes.some(route => pathname.startsWith(route))
+  
+  // Handle root route
+  if (pathname === '/') {
+    if (isAuthenticated) {
+      console.log(`✅ [MIDDLEWARE] Authenticated user at root, redirecting to dashboard`)
+      return NextResponse.redirect(new URL('/dashboard', request.url))
+    } else {
+      console.log(`✅ [MIDDLEWARE] Unauthenticated user at root, allowing access to landing page`)
+      return NextResponse.next()
+    }
   }
-
-  // If accessing public route, allow it
-  if (isPublicRoute) {
-    return response
+  
+  // Handle login route
+  if (pathname === '/login') {
+    if (isAuthenticated) {
+      console.log(`✅ [MIDDLEWARE] Authenticated user accessing login, redirecting to dashboard`)
+      return NextResponse.redirect(new URL('/dashboard', request.url))
+    } else {
+      console.log(`✅ [MIDDLEWARE] Unauthenticated user accessing login, allowing`)
+      return NextResponse.next()
+    }
   }
-
-  // For protected routes, allow access (in v0 viewer)
-  // In production, this would redirect to login if no session
-  return response
+  
+  // Handle protected routes
+  if (isProtectedRoute) {
+    if (!isAuthenticated) {
+      console.log(`❌ [MIDDLEWARE] Unauthenticated user accessing protected route, redirecting to login`)
+      return NextResponse.redirect(new URL('/login', request.url))
+    } else {
+      console.log(`✅ [MIDDLEWARE] Authenticated user accessing protected route, allowing`)
+      return NextResponse.next()
+    }
+  }
+  
+  // Handle public routes and everything else
+  console.log(`✅ [MIDDLEWARE] Request allowed to continue`)
+  return NextResponse.next()
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  matcher: [
+    /*
+     * Match all request paths except for the ones starting with:
+     * - _next/static (static files)
+     * - _next/image (image optimization files)
+     * - favicon.ico (favicon file)
+     */
+    '/((?!_next/static|_next/image|favicon.ico).*)',
+  ],
 }

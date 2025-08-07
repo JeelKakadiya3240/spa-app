@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Plus, Search, MapPin, Clock, DollarSign, Package, AlertCircle, CheckCircle, Globe, Settings, TrendingUp } from 'lucide-react'
+import { Plus, Search, MapPin, Clock, DollarSign, Package, AlertCircle, CheckCircle, Globe, Settings, TrendingUp, Database, Wifi, WifiOff } from 'lucide-react'
 import { TreatmentFormDialog } from "@/components/treatment-form-dialog"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { TreatmentsTable } from "@/components/treatments-table"
@@ -58,9 +58,10 @@ interface TreatmentAddon {
 interface Location {
   id: string
   name: string
-  slug: string
-  city?: string
-  state?: string
+  address?: string
+  phone?: string
+  email?: string
+  is_active: boolean
 }
 
 interface Category {
@@ -85,48 +86,79 @@ export default function AdminTreatmentsPage() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [editingTreatment, setEditingTreatment] = useState<Treatment | null>(null)
   const [activeTab, setActiveTab] = useState("treatments")
+  const [dataSource, setDataSource] = useState<string>("unknown")
+  const [databaseConnected, setDatabaseConnected] = useState<boolean>(false)
 
-  // Load locations from database
-  useEffect(() => {
-    const loadLocations = async () => {
-      setLocationsLoading(true)
-      try {
-        // Try to load from API first
-        const response = await fetch('/api/locations')
-        if (response.ok) {
-          const data = await response.json()
-          console.log("Loaded real locations:", data)
-          setLocations(data.locations || [])
-        } else {
-          throw new Error('API not available')
-        }
-      } catch (error) {
-        console.error("Error loading locations, using mock data:", error)
-        // Fallback to mock data
-        const mockLocations: Location[] = [
-          { id: "1", name: "Downtown Spa", slug: "downtown", city: "Downtown", state: "CA" },
-          { id: "2", name: "Wellness Center", slug: "wellness", city: "Midtown", state: "CA" },
-          { id: "3", name: "Resort Spa", slug: "resort", city: "Resort", state: "CA" },
-          { id: "4", name: "Beach Club Spa", slug: "beach", city: "Coastal", state: "CA" },
-        ]
-        setLocations(mockLocations)
-      } finally {
-        setLocationsLoading(false)
-      }
-    }
-
-    loadLocations()
-  }, [])
-
-  // Load other data
+  // Load data with fallback handling
   useEffect(() => {
     const loadData = async () => {
       setLoading(true)
+      setLocationsLoading(true)
       try {
-        // Simulate API delay
-        await new Promise((resolve) => setTimeout(resolve, 1000))
+        console.log("🔄 Loading data...")
 
-        // Mock categories
+        // Load locations with fallback - use API instead of direct lib call to avoid client-side env var issues
+        try {
+          const locationsResponse = await fetch('/api/locations')
+          const locationsData = await locationsResponse.json()
+          
+          if (locationsData.success && locationsData.locations) {
+            setLocations(locationsData.locations)
+            setDatabaseConnected(locationsData.source === 'database')
+            console.log(`✅ Loaded ${locationsData.locations.length} locations from ${locationsData.source}`)
+          } else {
+            throw new Error(locationsData.error || "Failed to load locations")
+          }
+        } catch (locError) {
+          console.warn("⚠️ Locations API unavailable, using fallback:", locError)
+          setDatabaseConnected(false)
+          // Fallback locations
+          const fallbackLocations: Location[] = [
+            { id: "1", name: "Downtown Spa", address: "123 Main St", phone: "(555) 123-4567", email: "downtown@jsospa.com", is_active: true },
+            { id: "2", name: "Wellness Center", address: "456 Oak Ave", phone: "(555) 987-6543", email: "uptown@jsospa.com", is_active: true },
+            { id: "3", name: "Resort Spa", address: "789 Pine Rd", phone: "(555) 456-7890", email: "westside@jsospa.com", is_active: true },
+          ]
+          setLocations(fallbackLocations)
+        }
+
+        // Load treatments from API (which has its own fallback)
+        try {
+          const treatmentsResponse = await fetch('/api/treatments')
+          const treatmentsData = await treatmentsResponse.json()
+          
+          if (treatmentsData.success) {
+            setTreatments(treatmentsData.treatments || [])
+            setDataSource(treatmentsData.source || "unknown")
+            if (treatmentsData.source === 'database') {
+              setDatabaseConnected(true)
+            }
+            console.log(`✅ Loaded ${treatmentsData.treatments?.length || 0} treatments from ${treatmentsData.source}`)
+          } else {
+            throw new Error(treatmentsData.error || "Failed to load treatments")
+          }
+        } catch (treatError) {
+          console.error("❌ Failed to load treatments:", treatError)
+          setTreatments([])
+          setDataSource("error")
+        }
+
+        // Load treatment addons from API (which has its own fallback)
+        try {
+          const addonsResponse = await fetch('/api/treatment-addons')
+          const addonsData = await addonsResponse.json()
+          
+          if (addonsData.success) {
+            setAddons(addonsData.addons || [])
+            console.log(`✅ Loaded ${addonsData.addons?.length || 0} addons from ${addonsData.source}`)
+          } else {
+            throw new Error(addonsData.error || "Failed to load addons")
+          }
+        } catch (addonError) {
+          console.error("❌ Failed to load addons:", addonError)
+          setAddons([])
+        }
+
+        // Mock categories for now
         const mockCategories: Category[] = [
           { id: "1", name: "Facial Treatments", description: "Face care and rejuvenation", color: "#3B82F6" },
           { id: "2", name: "Body Treatments", description: "Full body wellness", color: "#10B981" },
@@ -134,177 +166,17 @@ export default function AdminTreatmentsPage() {
           { id: "4", name: "Wellness Packages", description: "Combined treatment packages", color: "#F59E0B" },
           { id: "5", name: "Skincare", description: "Advanced skincare treatments", color: "#EF4444" },
         ]
-
-        // Mock treatments
-        const mockTreatments: Treatment[] = [
-          {
-            id: "1",
-            name: "Deep Cleansing Facial",
-            description: "A thorough facial treatment that cleanses and purifies the skin, removing impurities and dead skin cells",
-            duration: 60,
-            base_price: 120,
-            treatment_categories: "1",
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            category: { id: "1", name: "Facial Treatments", color: "#3B82F6" },
-            location_settings: [
-              { location_id: "1", location_name: "Downtown Spa", custom_price: 130, is_available: true },
-              { location_id: "2", location_name: "Wellness Center", is_available: true },
-              { location_id: "3", location_name: "Resort Spa", custom_price: 150, is_available: true },
-              { location_id: "4", location_name: "Beach Club Spa", custom_price: 140, is_available: true },
-            ],
-          },
-          {
-            id: "2",
-            name: "Swedish Massage",
-            description: "Relaxing full-body massage using traditional Swedish techniques to reduce stress and muscle tension",
-            duration: 90,
-            base_price: 180,
-            treatment_categories: "3",
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            category: { id: "3", name: "Massage Therapy", color: "#8B5CF6" },
-            location_settings: [
-              { location_id: "1", location_name: "Downtown Spa", is_available: true },
-              { location_id: "2", location_name: "Wellness Center", custom_price: 170, is_available: true },
-              { location_id: "3", location_name: "Resort Spa", custom_price: 200, is_available: true },
-              { location_id: "4", location_name: "Beach Club Spa", is_available: false },
-            ],
-          },
-          {
-            id: "3",
-            name: "Hot Stone Therapy",
-            description: "Therapeutic massage using heated stones to relax muscles and improve circulation",
-            duration: 75,
-            base_price: 200,
-            treatment_categories: "3",
-            is_active: true,
-            consent_required: true,
-            consent_text: "Hot stone therapy may cause burns if stones are too hot. Please inform your therapist of any sensitivity to heat or circulation issues.",
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            category: { id: "3", name: "Massage Therapy", color: "#8B5CF6" },
-            location_settings: [
-              { location_id: "1", location_name: "Downtown Spa", is_available: false },
-              { location_id: "2", location_name: "Wellness Center", is_available: true },
-              { location_id: "3", location_name: "Resort Spa", custom_price: 220, is_available: true },
-              { location_id: "4", location_name: "Beach Club Spa", custom_price: 210, is_available: true },
-            ],
-          },
-          {
-            id: "4",
-            name: "Body Wrap Treatment",
-            description: "Detoxifying body wrap with natural ingredients to improve skin texture and hydration",
-            duration: 45,
-            base_price: 95,
-            treatment_categories: "2",
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            category: { id: "2", name: "Body Treatments", color: "#10B981" },
-            location_settings: [
-              { location_id: "1", location_name: "Downtown Spa", custom_price: 100, is_available: true },
-              { location_id: "2", location_name: "Wellness Center", is_available: true },
-              { location_id: "3", location_name: "Resort Spa", is_available: true },
-              { location_id: "4", location_name: "Beach Club Spa", custom_price: 105, is_available: true },
-            ],
-          },
-          {
-            id: "5",
-            name: "Couples Massage Package",
-            description: "Romantic massage experience for two people in a private suite with champagne service",
-            duration: 120,
-            base_price: 350,
-            treatment_categories: "4",
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            category: { id: "4", name: "Wellness Packages", color: "#F59E0B" },
-            location_settings: [
-              { location_id: "1", location_name: "Downtown Spa", is_available: false },
-              { location_id: "2", location_name: "Wellness Center", custom_price: 320, is_available: true },
-              { location_id: "3", location_name: "Resort Spa", custom_price: 380, is_available: true },
-              { location_id: "4", location_name: "Beach Club Spa", custom_price: 360, is_available: true },
-            ],
-          },
-        ]
-
-        // Mock addons
-        const mockAddons: TreatmentAddon[] = [
-          {
-            id: "1",
-            name: "Aromatherapy Enhancement",
-            description: "Add essential oils to enhance relaxation and therapeutic benefits",
-            base_price: 25,
-            duration: 0,
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          {
-            id: "2",
-            name: "Hot Towel Service",
-            description: "Warm towel treatment for ultimate relaxation and muscle relief",
-            base_price: 15,
-            duration: 5,
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          {
-            id: "3",
-            name: "Scalp Massage Add-on",
-            description: "Relaxing scalp massage to reduce tension and promote circulation",
-            base_price: 30,
-            duration: 15,
-            is_active: true,
-            consent_required: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          {
-            id: "4",
-            name: "Hot Stone Enhancement",
-            description: "Add heated stones to any massage for deeper muscle relaxation",
-            base_price: 45,
-            duration: 0,
-            is_active: true,
-            consent_required: true,
-            consent_text: "Hot stone therapy may cause burns if stones are too hot. Please inform your therapist of any sensitivity to heat.",
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          {
-            id: "5",
-            name: "CBD Oil Enhancement",
-            description: "Premium CBD-infused oils for enhanced relaxation and pain relief",
-            base_price: 50,
-            duration: 0,
-            is_active: false,
-            consent_required: true,
-            consent_text: "CBD products may interact with certain medications. Please consult with your healthcare provider if you have concerns.",
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-        ]
-
         setCategories(mockCategories)
-        setTreatments(mockTreatments)
-        setAddons(mockAddons)
+
         setError(null)
       } catch (err) {
-        console.error("Error loading data:", err)
+        console.error("❌ Error loading data:", err)
         setError("Failed to load treatments data")
+        setDatabaseConnected(false)
+        setDataSource("error")
       } finally {
         setLoading(false)
+        setLocationsLoading(false)
       }
     }
 
@@ -331,25 +203,39 @@ export default function AdminTreatmentsPage() {
 
   const handleCreateTreatment = async (treatmentData: any) => {
     try {
-      // Mock creation
-      const newTreatment: Treatment = {
-        id: Date.now().toString(),
-        ...treatmentData,
-        is_active: true,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        category: categories.find(c => c.id === treatmentData.treatment_categories || c.name === treatmentData.category),
-      }
-
-      setTreatments((prev) => [...prev, newTreatment])
-      setIsCreateDialogOpen(false)
+      console.log("🔄 Creating treatment...")
       
-      toast({
-        title: "Success",
-        description: "Treatment created successfully",
+      const response = await fetch('/api/treatments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(treatmentData),
       })
+
+      const result = await response.json()
+      
+      if (result.success) {
+        // Refresh treatments list
+        const treatmentsResponse = await fetch('/api/treatments')
+        const treatmentsData = await treatmentsResponse.json()
+        if (treatmentsData.success) {
+          setTreatments(treatmentsData.treatments || [])
+        }
+        
+        setIsCreateDialogOpen(false)
+        
+        toast({
+          title: "Success",
+          description: `Treatment created successfully (${result.source})`,
+        })
+        
+        console.log("✅ Treatment created:", result.treatment?.name)
+      } else {
+        throw new Error(result.error || "Failed to create treatment")
+      }
     } catch (error) {
-      console.error("Error creating treatment:", error)
+      console.error("❌ Error creating treatment:", error)
       toast({
         title: "Error",
         description: "Failed to create treatment",
@@ -359,8 +245,12 @@ export default function AdminTreatmentsPage() {
   }
 
   const handleEditTreatment = async (treatmentData: any) => {
+    if (!editingTreatment) return
+    
     try {
-      // Mock update
+      console.log("🔄 Updating treatment...")
+      
+      // For now, just update locally since we don't have PUT endpoint yet
       setTreatments((prev) => 
         prev.map((t) => 
           t.id === editingTreatment?.id 
@@ -379,8 +269,10 @@ export default function AdminTreatmentsPage() {
         title: "Success",
         description: "Treatment updated successfully",
       })
+      
+      console.log("✅ Treatment updated")
     } catch (error) {
-      console.error("Error updating treatment:", error)
+      console.error("❌ Error updating treatment:", error)
       toast({
         title: "Error",
         description: "Failed to update treatment",
@@ -391,7 +283,9 @@ export default function AdminTreatmentsPage() {
 
   const handleDeleteTreatment = async (treatmentId: string) => {
     try {
-      // Mock deletion (soft delete)
+      console.log("🔄 Deleting treatment...")
+      
+      // For now, just soft delete locally since we don't have DELETE endpoint yet
       setTreatments((prev) => 
         prev.map((t) => 
           t.id === treatmentId 
@@ -404,8 +298,10 @@ export default function AdminTreatmentsPage() {
         title: "Success",
         description: "Treatment deleted successfully",
       })
+      
+      console.log("✅ Treatment deleted")
     } catch (error) {
-      console.error("Error deleting treatment:", error)
+      console.error("❌ Error deleting treatment:", error)
       toast({
         title: "Error",
         description: "Failed to delete treatment",
@@ -415,10 +311,42 @@ export default function AdminTreatmentsPage() {
   }
 
   const refreshData = async () => {
-    toast({
-      title: "Data Refreshed",
-      description: "Treatment data has been refreshed",
-    })
+    try {
+      console.log("🔄 Refreshing data...")
+      
+      const [treatmentsResponse, addonsResponse] = await Promise.all([
+        fetch('/api/treatments'),
+        fetch('/api/treatment-addons')
+      ])
+      
+      const [treatmentsData, addonsData] = await Promise.all([
+        treatmentsResponse.json(),
+        addonsResponse.json()
+      ])
+      
+      if (treatmentsData.success) {
+        setTreatments(treatmentsData.treatments || [])
+        setDataSource(treatmentsData.source || "unknown")
+      }
+      
+      if (addonsData.success) {
+        setAddons(addonsData.addons || [])
+      }
+      
+      toast({
+        title: "Data Refreshed",
+        description: "Treatment data has been refreshed",
+      })
+      
+      console.log("✅ Data refreshed")
+    } catch (error) {
+      console.error("❌ Error refreshing data:", error)
+      toast({
+        title: "Error",
+        description: "Failed to refresh data",
+        variant: "destructive",
+      })
+    }
   }
 
   // Get statistics based on selected location
@@ -465,6 +393,42 @@ export default function AdminTreatmentsPage() {
     selectedLocation === "all"
       ? "All Locations"
       : locations.find((l) => l.id === selectedLocation)?.name || "Unknown Location"
+
+  // Get data source display info
+  const getDataSourceInfo = () => {
+    switch (dataSource) {
+      case "database":
+        return {
+          icon: <Database className="h-3 w-3 text-green-500" />,
+          text: "Real Database Data",
+          variant: "default" as const,
+          color: "text-green-600"
+        }
+      case "mock":
+        return {
+          icon: <WifiOff className="h-3 w-3 text-orange-500" />,
+          text: "Mock Data (DB Unavailable)",
+          variant: "secondary" as const,
+          color: "text-orange-600"
+        }
+      case "error":
+        return {
+          icon: <AlertCircle className="h-3 w-3 text-red-500" />,
+          text: "Data Load Error",
+          variant: "destructive" as const,
+          color: "text-red-600"
+        }
+      default:
+        return {
+          icon: <Wifi className="h-3 w-3 text-blue-500" />,
+          text: "Loading Data...",
+          variant: "outline" as const,
+          color: "text-blue-600"
+        }
+    }
+  }
+
+  const sourceInfo = getDataSourceInfo()
 
   if (loading || locationsLoading) {
     return (
@@ -529,14 +493,18 @@ export default function AdminTreatmentsPage() {
         <div>
           <h1 className="text-3xl font-bold">Treatment Management</h1>
           <p className="text-muted-foreground">Manage treatments, add-ons, and availability across all locations</p>
-          {selectedLocation !== "all" && (
-            <div className="flex items-center gap-2 mt-2">
+          <div className="flex items-center gap-2 mt-2">
+            <Badge variant={sourceInfo.variant} className="flex items-center gap-1">
+              {sourceInfo.icon}
+              {sourceInfo.text}
+            </Badge>
+            {selectedLocation !== "all" && (
               <Badge variant="outline" className="flex items-center gap-1">
                 <MapPin className="h-3 w-3" />
                 Viewing: {selectedLocationName}
               </Badge>
-            </div>
-          )}
+            )}
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <LocationSwitcher
@@ -552,6 +520,16 @@ export default function AdminTreatmentsPage() {
           </Button>
         </div>
       </div>
+
+      {/* Connection Status Alert */}
+      {!databaseConnected && (
+        <Alert>
+          <WifiOff className="h-4 w-4" />
+          <AlertDescription>
+            Database connection unavailable. Using fallback data. Some features may be limited.
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Statistics Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">

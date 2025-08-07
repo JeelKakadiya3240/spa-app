@@ -1,229 +1,327 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { createClient } from "@/lib/supabase"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import {
-  Loader2,
-  Calendar,
-  Users,
-  MapPin,
-  Stethoscope,
-  Star,
-  ArrowRight,
-  CheckCircle,
-  SpadeIcon as Spa,
-} from "lucide-react"
+import { Separator } from "@/components/ui/separator"
+import { Sparkles, Calendar, Users, MapPin, Star, ArrowRight, CheckCircle, Loader2, LogIn } from 'lucide-react'
+
+// Cookie helper function
+function getCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null
+  
+  const nameEQ = name + "="
+  const ca = document.cookie.split(';')
+  for (let i = 0; i < ca.length; i++) {
+    let c = ca[i]
+    while (c.charAt(0) === ' ') c = c.substring(1, c.length)
+    if (c.indexOf(nameEQ) === 0) return c.substring(nameEQ.length, c.length)
+  }
+  return null
+}
 
 export default function HomePage() {
-  const [loading, setLoading] = useState(true)
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
   const router = useRouter()
-  const supabase = createClient()
+  const [checkingAuth, setCheckingAuth] = useState(true)
 
   useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        console.log("🔍 [HOME] Checking authentication status...")
-
-        const {
-          data: { session },
-          error,
-        } = await supabase.auth.getSession()
-
-        if (error) {
-          console.error("❌ [HOME] Session error:", error)
-          router.push("/login")
-          return
-        }
-
-        if (session) {
-          console.log("✅ [HOME] User authenticated, redirecting to dashboard")
-          router.push("/dashboard")
-        } else {
-          console.log("🔍 [HOME] No session found, redirecting to login")
-          router.push("/login")
-        }
-      } catch (err) {
-        console.error("❌ [HOME] Unexpected error:", err)
-        router.push("/login")
-      } finally {
-        setLoading(false)
+    const checkAuth = () => {
+      console.log("🔍 [HOME] Checking authentication status...")
+      
+      const authToken = getCookie('auth-token')
+      console.log("🔍 [HOME] Auth token:", authToken)
+      
+      if (authToken === 'authenticated') {
+        console.log("✅ [HOME] User authenticated, redirecting to dashboard")
+        window.location.href = '/dashboard'
+        return
       }
+      
+      console.log("ℹ️ [HOME] User not authenticated, showing landing page")
+      setCheckingAuth(false)
     }
 
-    checkAuth()
-  }, [router, supabase])
+    // Small delay to prevent flash
+    const timer = setTimeout(checkAuth, 100)
+    return () => clearTimeout(timer)
+  }, [])
 
-  if (loading) {
+  if (checkingAuth) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
-        <div className="flex flex-col items-center space-y-4">
-          <div className="flex items-center space-x-2">
-            <Spa className="h-8 w-8 text-blue-600" />
-            <span className="text-2xl font-bold text-gray-900">JSO Spa</span>
-          </div>
-          <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
-          <p className="text-sm text-gray-600">Loading...</p>
-        </div>
-      </div>
-    )
-  }
-
-  if (isAuthenticated) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
-        <div className="text-center">
-          <CheckCircle className="h-12 w-12 text-green-600 mx-auto mb-4" />
-          <h2 className="text-xl font-semibold mb-2">Redirecting to Dashboard</h2>
-          <p className="text-gray-600">Please wait while we redirect you...</p>
-        </div>
+        <Card className="w-full max-w-md">
+          <CardContent className="flex items-center justify-center p-8">
+            <div className="flex items-center gap-3">
+              <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+              <span className="text-lg">Loading...</span>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50">
       {/* Header */}
-      <header className="bg-white shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center py-6">
-            <div className="flex items-center">
-              <div className="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center mr-3">
-                <span className="text-white font-bold text-lg">JSO</span>
-              </div>
-              <h1 className="text-2xl font-bold text-gray-900">JSO Spa Management</h1>
+      <header className="border-b bg-white/80 backdrop-blur-sm sticky top-0 z-50">
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="bg-gradient-to-r from-blue-600 to-purple-600 p-2 rounded-lg">
+              <Sparkles className="h-6 w-6 text-white" />
             </div>
-            <div className="flex items-center space-x-4">
-              <Button variant="outline" onClick={() => router.push("/login")}>
-                Sign In
-              </Button>
-            </div>
+            <span className="text-xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              JSO Spa Management
+            </span>
           </div>
+          <Button onClick={() => router.push('/login')} className="bg-gradient-to-r from-blue-600 to-purple-600">
+            <LogIn className="h-4 w-4 mr-2" />
+            Sign In
+          </Button>
         </div>
       </header>
 
       {/* Hero Section */}
-      <section className="py-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <Badge variant="secondary" className="mb-4">
-            Professional Spa Management System
+      <section className="container mx-auto px-4 py-16 text-center">
+        <div className="max-w-4xl mx-auto">
+          <Badge variant="outline" className="mb-4 px-4 py-2 text-sm">
+            ✨ Professional Spa Management System
           </Badge>
-          <h1 className="text-4xl md:text-6xl font-bold text-gray-900 mb-6">
-            Streamline Your
-            <span className="text-indigo-600 block">Spa Operations</span>
+          
+          <h1 className="text-4xl md:text-6xl font-bold mb-6 bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent">
+            Streamline Your Spa Operations
           </h1>
-          <p className="text-xl text-gray-600 mb-8 max-w-3xl mx-auto">
-            Comprehensive management solution for modern spas. Handle appointments, staff, treatments, and locations all
-            in one powerful platform.
+          
+          <p className="text-xl text-gray-600 mb-8 max-w-2xl mx-auto">
+            Complete management solution for spa businesses. Handle bookings, treatments, staff scheduling, 
+            and client management all in one powerful platform.
           </p>
+          
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button size="lg" onClick={() => router.push("/login")}>
+            <Button 
+              size="lg" 
+              onClick={() => router.push('/login')}
+              className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-lg px-8 py-3"
+            >
               Get Started
-              <ArrowRight className="ml-2 h-4 w-4" />
+              <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
-            <Button size="lg" variant="outline">
-              Learn More
+            <Button 
+              size="lg" 
+              variant="outline"
+              onClick={() => router.push('/first-visit')}
+              className="text-lg px-8 py-3"
+            >
+              Book a Treatment
             </Button>
           </div>
         </div>
       </section>
 
-      {/* Features Section */}
-      <section className="py-20 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold text-gray-900 mb-4">Everything You Need</h2>
-            <p className="text-xl text-gray-600 max-w-2xl mx-auto">
-              Powerful features designed specifically for spa and wellness businesses
-            </p>
-          </div>
+      {/* Features Grid */}
+      <section className="container mx-auto px-4 py-16">
+        <div className="text-center mb-12">
+          <h2 className="text-3xl font-bold mb-4">Everything You Need</h2>
+          <p className="text-gray-600 max-w-2xl mx-auto">
+            Comprehensive tools to manage every aspect of your spa business efficiently and professionally.
+          </p>
+        </div>
+        
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
+          <Card className="hover:shadow-lg transition-shadow">
+            <CardHeader>
+              <Calendar className="h-10 w-10 text-blue-600 mb-2" />
+              <CardTitle>Smart Scheduling</CardTitle>
+              <CardDescription>
+                Advanced booking system with room management, equipment tracking, and staff scheduling.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-gray-600">
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Real-time availability
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Resource management
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Staff coordination
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
 
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
-            <Card className="text-center">
-              <CardHeader>
-                <Calendar className="h-12 w-12 text-indigo-600 mx-auto mb-4" />
-                <CardTitle>Appointment Management</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <CardDescription>
-                  Schedule and manage appointments across multiple locations with real-time availability.
-                </CardDescription>
-              </CardContent>
-            </Card>
+          <Card className="hover:shadow-lg transition-shadow">
+            <CardHeader>
+              <Users className="h-10 w-10 text-purple-600 mb-2" />
+              <CardTitle>Client Management</CardTitle>
+              <CardDescription>
+                Complete client profiles with treatment history, preferences, and membership tracking.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-gray-600">
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Detailed profiles
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Treatment history
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Membership packages
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
 
-            <Card className="text-center">
-              <CardHeader>
-                <Users className="h-12 w-12 text-indigo-600 mx-auto mb-4" />
-                <CardTitle>Staff Management</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <CardDescription>
-                  Organize your team with role-based access, location assignments, and performance tracking.
-                </CardDescription>
-              </CardContent>
-            </Card>
+          <Card className="hover:shadow-lg transition-shadow">
+            <CardHeader>
+              <MapPin className="h-10 w-10 text-green-600 mb-2" />
+              <CardTitle>Multi-Location</CardTitle>
+              <CardDescription>
+                Manage multiple spa locations with centralized control and location-specific settings.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-gray-600">
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Centralized management
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Location-specific pricing
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Staff assignments
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
 
-            <Card className="text-center">
-              <CardHeader>
-                <MapPin className="h-12 w-12 text-indigo-600 mx-auto mb-4" />
-                <CardTitle>Multi-Location</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <CardDescription>
-                  Manage multiple spa locations from a single dashboard with location-specific settings.
-                </CardDescription>
-              </CardContent>
-            </Card>
+          <Card className="hover:shadow-lg transition-shadow">
+            <CardHeader>
+              <Sparkles className="h-10 w-10 text-pink-600 mb-2" />
+              <CardTitle>Treatment Packages</CardTitle>
+              <CardDescription>
+                Create and manage treatment packages, add-ons, and promotional offers.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-gray-600">
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Package creation
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Add-on services
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Promotional pricing
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
 
-            <Card className="text-center">
-              <CardHeader>
-                <Stethoscope className="h-12 w-12 text-indigo-600 mx-auto mb-4" />
-                <CardTitle>Treatment Catalog</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <CardDescription>
-                  Comprehensive treatment management with pricing, duration, and category organization.
-                </CardDescription>
-              </CardContent>
-            </Card>
-          </div>
+          <Card className="hover:shadow-lg transition-shadow">
+            <CardHeader>
+              <Star className="h-10 w-10 text-yellow-600 mb-2" />
+              <CardTitle>Analytics & Reports</CardTitle>
+              <CardDescription>
+                Comprehensive reporting and analytics to track performance and growth.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-gray-600">
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Revenue tracking
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Performance metrics
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Custom reports
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
+
+          <Card className="hover:shadow-lg transition-shadow">
+            <CardHeader>
+              <Users className="h-10 w-10 text-indigo-600 mb-2" />
+              <CardTitle>Staff Management</CardTitle>
+              <CardDescription>
+                Manage staff schedules, roles, and permissions across all locations.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-gray-600">
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Schedule management
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Role-based access
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Performance tracking
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
         </div>
       </section>
 
       {/* CTA Section */}
-      <section className="py-20 bg-gray-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-white p-8 rounded-2xl shadow-xl max-w-2xl mx-auto text-center">
-            <Star className="h-12 w-12 text-yellow-500 mx-auto mb-4" />
-            <h3 className="text-2xl font-bold text-gray-900 mb-4">Ready to Get Started?</h3>
-            <p className="text-gray-600 mb-6">Join hundreds of spa businesses already using our platform.</p>
-            <Button size="lg" className="w-full" onClick={() => router.push("/login")}>
-              Access Your Dashboard
-              <ArrowRight className="ml-2 h-4 w-4" />
+      <section className="container mx-auto px-4 py-16">
+        <Card className="bg-gradient-to-r from-blue-600 to-purple-600 text-white">
+          <CardContent className="text-center py-12">
+            <h2 className="text-3xl font-bold mb-4">Ready to Transform Your Spa?</h2>
+            <p className="text-xl mb-8 opacity-90 max-w-2xl mx-auto">
+              Join hundreds of spa owners who have streamlined their operations with our comprehensive management system.
+            </p>
+            <Button 
+              size="lg" 
+              variant="secondary"
+              onClick={() => router.push('/login')}
+              className="text-lg px-8 py-3"
+            >
+              Start Your Journey
+              <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
-            <p className="text-sm text-gray-500 mt-4">Contact your administrator for account access</p>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </section>
 
+      <Separator />
+
       {/* Footer */}
-      <footer className="bg-gray-900 text-white py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <div className="flex items-center justify-center mb-4">
-              <div className="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center mr-3">
-                <span className="text-white font-bold text-lg">JSO</span>
-              </div>
-              <span className="text-xl font-bold">JSO Spa Management</span>
-            </div>
-            <p className="text-gray-400 mb-4">Professional spa management made simple.</p>
-            <p className="text-sm text-gray-500">© 2024 JSO Spa Management. All rights reserved.</p>
+      <footer className="container mx-auto px-4 py-8 text-center text-gray-600">
+        <div className="flex items-center justify-center gap-2 mb-4">
+          <div className="bg-gradient-to-r from-blue-600 to-purple-600 p-1 rounded">
+            <Sparkles className="h-4 w-4 text-white" />
           </div>
+          <span className="font-semibold">JSO Spa Management</span>
         </div>
+        <p className="text-sm">
+          © 2024 JSO Spa Management. Professional spa management made simple.
+        </p>
       </footer>
     </div>
   )

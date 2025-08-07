@@ -1,18 +1,4 @@
-"use server"
-
-import { createClient as createSupabaseClient } from "@supabase/supabase-js"
-
-// Initialize Supabase client
-const supabaseAdmin = createSupabaseClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  },
-)
+import { createServiceRoleClient, testDatabaseConnection } from '@/lib/supabase'
 
 export interface Treatment {
   id: string
@@ -20,824 +6,1062 @@ export interface Treatment {
   description?: string
   base_price: number
   duration: number
-  treatment_categories?: string
-  consent_required: boolean
-  consent_text?: string
+  category_id?: string
   is_active: boolean
-  created_at: string
-  updated_at: string
+  requires_consent?: boolean
+  created_at?: string
+  updated_at?: string
   category?: {
     id: string
     name: string
     color: string
   }
-  location_settings?: Array<{
-    id: string
-    location_id: string
-    treatment_id: string
-    is_available: boolean
-    price?: number
-    duration?: number
-  }>
 }
 
-export type TreatmentLocationSetting = {
+export interface TreatmentCategory {
   id: string
-  treatment_id: string
-  location_id: string
-  is_available: boolean
-  price: number | null
-  duration: number | null
-  created_at: string
-}
-
-export type TreatmentAddon = {
-  id: string
-  created_at: string
   name: string
-  description: string | null
-  price: number
+  color: string
+  description?: string
+  is_active: boolean
+  created_at?: string
+  updated_at?: string
+}
+
+export interface CreateTreatmentData {
+  name: string
+  description?: string
   base_price: number
   duration: number
-  treatment_id: string | null
-  is_active: boolean
-  deleted_at?: string | null
-  consent_required?: boolean
-  consent_text?: string | null
+  category_id?: string
+  is_active?: boolean
+  requires_consent?: boolean
 }
 
-export interface Client {
+export interface UpdateTreatmentData {
+  name?: string
+  description?: string
+  base_price?: number
+  duration?: number
+  category_id?: string
+  is_active?: boolean
+  requires_consent?: boolean
+}
+
+export interface TreatmentAddon {
+  id: string
+  name: string
+  description?: string
+  price: number
+  duration: number
+  is_active: boolean
+  category?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface ClientProfile {
   id: string
   first_name: string
   last_name: string
-  full_name: string
   email: string
-  phone: string
-  membership_number?: string
-  qr_code?: string
+  phone?: string
   date_of_birth?: string
-  preferred_location_id?: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
-  total_visits?: number
-  last_visit?: string
-  address?: string
-  city?: string
-  state?: string
-  zip_code?: string
   emergency_contact_name?: string
   emergency_contact_phone?: string
   medical_conditions?: string
   allergies?: string
   medications?: string
+  preferred_communication?: string
   marketing_consent?: boolean
+  created_at?: string
+  updated_at?: string
 }
 
-export interface FirstVisitForm {
-  id: string
-  client_id: string
-  location_id: string
-  treatment_interests: string[]
-  health_conditions?: string
-  allergies?: string
-  medications?: string
+export interface FirstVisitFormData {
+  first_name: string
+  last_name: string
+  email: string
+  phone?: string
+  date_of_birth?: string
   emergency_contact_name?: string
   emergency_contact_phone?: string
-  marketing_consent: boolean
-  referral_source?: string
-  notes?: string
-  created_at: string
-  updated_at: string
-}
-
-export interface FormAnalytics {
-  id: string
-  form_type: string
+  medical_conditions?: string
+  allergies?: string
+  medications?: string
+  preferred_communication?: string
+  marketing_consent?: boolean
   location_id?: string
-  completion_time: number
-  abandoned_at_step?: string
-  referral_source?: string
-  device_type?: string
-  created_at: string
+  preferred_treatment?: string
+  how_did_you_hear?: string
+  special_requests?: string
 }
 
-// REQUIRED EXPORT: Create Supabase client (now async)
-export async function createClient() {
-  return supabaseAdmin
-}
+// Mock data for fallback
+const mockCategories: TreatmentCategory[] = [
+  { id: '1', name: 'Facial Treatments', color: '#E3F2FD', description: 'Rejuvenating facial services', is_active: true },
+  { id: '2', name: 'Body Treatments', color: '#F3E5F5', description: 'Full body wellness treatments', is_active: true },
+  { id: '3', name: 'Massage Therapy', color: '#E8F5E8', description: 'Therapeutic massage services', is_active: true },
+  { id: '4', name: 'Wellness Services', color: '#FFF3E0', description: 'Holistic wellness treatments', is_active: true },
+  { id: '5', name: 'Beauty Services', color: '#FCE4EC', description: 'Beauty enhancement services', is_active: true },
+]
 
-// Helper function to check if table exists and create it if needed
-async function ensureTreatmentLocationSettingsTable() {
+const mockTreatments: Treatment[] = [
+  {
+    id: '1',
+    name: 'Classic European Facial',
+    description: 'A traditional facial with cleansing, exfoliation, and moisturizing',
+    base_price: 85,
+    duration: 60,
+    category_id: '1',
+    is_active: true,
+    requires_consent: false,
+    category: mockCategories[0]
+  },
+  {
+    id: '2',
+    name: 'Deep Tissue Massage',
+    description: 'Therapeutic massage targeting muscle tension and knots',
+    base_price: 120,
+    duration: 90,
+    category_id: '3',
+    is_active: true,
+    requires_consent: false,
+    category: mockCategories[2]
+  },
+  {
+    id: '3',
+    name: 'Hot Stone Therapy',
+    description: 'Relaxing massage using heated volcanic stones',
+    base_price: 140,
+    duration: 75,
+    category_id: '3',
+    is_active: true,
+    requires_consent: false,
+    category: mockCategories[2]
+  },
+  {
+    id: '4',
+    name: 'Body Wrap Treatment',
+    description: 'Detoxifying body wrap with natural ingredients',
+    base_price: 95,
+    duration: 60,
+    category_id: '2',
+    is_active: true,
+    requires_consent: false,
+    category: mockCategories[1]
+  },
+  {
+    id: '5',
+    name: 'Microdermabrasion',
+    description: 'Advanced exfoliation treatment for skin renewal',
+    base_price: 110,
+    duration: 45,
+    category_id: '1',
+    is_active: true,
+    requires_consent: true,
+    category: mockCategories[0]
+  }
+]
+
+const mockTreatmentAddons: TreatmentAddon[] = [
+  {
+    id: '1',
+    name: 'Aromatherapy Enhancement',
+    description: 'Add essential oils to enhance relaxation',
+    price: 15,
+    duration: 0,
+    is_active: true,
+    category: 'Enhancement'
+  },
+  {
+    id: '2',
+    name: 'Hot Towel Treatment',
+    description: 'Warm towel application for ultimate comfort',
+    price: 10,
+    duration: 5,
+    is_active: true,
+    category: 'Comfort'
+  },
+  {
+    id: '3',
+    name: 'Scalp Massage',
+    description: 'Relaxing scalp massage to complete your treatment',
+    price: 20,
+    duration: 10,
+    is_active: true,
+    category: 'Massage'
+  },
+  {
+    id: '4',
+    name: 'Eye Treatment',
+    description: 'Specialized treatment for the delicate eye area',
+    price: 25,
+    duration: 15,
+    is_active: true,
+    category: 'Facial'
+  },
+  {
+    id: '5',
+    name: 'Paraffin Hand Treatment',
+    description: 'Moisturizing paraffin treatment for hands',
+    price: 18,
+    duration: 10,
+    is_active: true,
+    category: 'Hand Care'
+  }
+]
+
+const mockClients: ClientProfile[] = [
+  {
+    id: '1',
+    first_name: 'Sarah',
+    last_name: 'Johnson',
+    email: 'sarah.johnson@email.com',
+    phone: '(555) 123-4567',
+    date_of_birth: '1985-03-15',
+    emergency_contact_name: 'John Johnson',
+    emergency_contact_phone: '(555) 123-4568',
+    medical_conditions: 'None',
+    allergies: 'Shellfish',
+    medications: 'None',
+    preferred_communication: 'email',
+    marketing_consent: true,
+    created_at: '2024-01-15T10:00:00Z',
+    updated_at: '2024-01-15T10:00:00Z'
+  },
+  {
+    id: '2',
+    first_name: 'Michael',
+    last_name: 'Chen',
+    email: 'michael.chen@email.com',
+    phone: '(555) 234-5678',
+    date_of_birth: '1990-07-22',
+    emergency_contact_name: 'Lisa Chen',
+    emergency_contact_phone: '(555) 234-5679',
+    medical_conditions: 'High blood pressure',
+    allergies: 'None',
+    medications: 'Lisinopril',
+    preferred_communication: 'phone',
+    marketing_consent: false,
+    created_at: '2024-01-16T14:30:00Z',
+    updated_at: '2024-01-16T14:30:00Z'
+  }
+]
+
+// Get all treatments - REQUIRED EXPORT
+export async function getTreatments(): Promise<{
+  success: boolean
+  treatments?: Treatment[]
+  source: 'database' | 'mock'
+  error?: string
+}> {
   try {
-    // Try to query the table first to see if it exists
-    const { data, error } = await supabaseAdmin.from("treatment_location_settings").select("id").limit(1)
+    console.log('🔍 [DEBUG] getTreatments called')
+
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      console.warn('⚠️ Database unavailable, using mock data:', connectionTest.error)
+      return {
+        success: true,
+        treatments: mockTreatments,
+        source: 'mock'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('treatments')
+      .select(`
+        *,
+        category:treatment_categories(
+          id,
+          name,
+          color
+        )
+      `)
+      .order('name')
 
     if (error) {
-      if (error.message.includes("does not exist") || error.message.includes("relation")) {
-        console.log("treatment_location_settings table doesn't exist, but we can't create it automatically")
-        return false
+      console.error('❌ Database error fetching treatments:', error)
+      return {
+        success: true,
+        treatments: mockTreatments,
+        source: 'mock',
+        error: `Database error: ${error.message}`
       }
     }
 
-    console.log("✅ treatment_location_settings table exists")
-    return true
-  } catch (err) {
-    console.log("Could not check treatment_location_settings table:", err)
-    return false
-  }
-}
-
-// REQUIRED EXPORT: Get all treatments
-export async function getTreatments(): Promise<Treatment[]> {
-  try {
-    console.log("🔄 Fetching treatments...")
-
-    // First get basic treatments data
-    const { data: treatments, error: treatmentsError } = await supabaseAdmin
-      .from("treatments")
-      .select("*")
-      .eq("is_active", true)
-      .order("created_at", { ascending: false })
-
-    if (treatmentsError) {
-      console.error("❌ Error fetching treatments:", treatmentsError)
-      throw new Error(treatmentsError.message)
+    console.log('✅ [DEBUG] Treatments fetched from database:', data?.length)
+    return {
+      success: true,
+      treatments: data || [],
+      source: 'database'
     }
-
-    if (!treatments || treatments.length === 0) {
-      console.log("ℹ️ No treatments found")
-      return []
-    }
-
-    console.log(`✅ Fetched ${treatments.length} treatments`)
-
-    // Try to get categories separately if they exist
-    let categories: any[] = []
-    try {
-      const categoryIds = treatments
-        .filter((t) => t.treatment_categories)
-        .map((t) => t.treatment_categories)
-        .filter(Boolean)
-
-      if (categoryIds.length > 0) {
-        const { data: categoriesData, error: categoriesError } = await supabaseAdmin
-          .from("treatment_categories")
-          .select("*")
-          .in("id", categoryIds)
-
-        if (!categoriesError && categoriesData) {
-          categories = categoriesData
-          console.log(`✅ Fetched ${categories.length} categories`)
-        }
-      }
-    } catch (err) {
-      console.log("ℹ️ Categories table doesn't exist or error fetching categories:", err)
-    }
-
-    // Try to get location settings separately if they exist
-    let locationSettings: any[] = []
-    try {
-      const treatmentIds = treatments.map((t) => t.id)
-      const { data: settingsData, error: settingsError } = await supabaseAdmin
-        .from("treatment_location_settings")
-        .select("*")
-        .in("treatment_id", treatmentIds)
-
-      if (!settingsError && settingsData) {
-        locationSettings = settingsData
-        console.log(`✅ Fetched ${locationSettings.length} location settings`)
-      }
-    } catch (err) {
-      console.log("ℹ️ Location settings table doesn't exist or error fetching settings:", err)
-    }
-
-    // Combine the data manually
-    const enrichedTreatments = treatments.map((treatment) => ({
-      ...treatment,
-      category: categories.find((c) => c.id === treatment.treatment_categories),
-      location_settings: locationSettings.filter((ls) => ls.treatment_id === treatment.id),
-    }))
-
-    return enrichedTreatments
   } catch (error) {
-    console.error("❌ Error in getTreatments:", error)
-    throw error
+    console.error('❌ [DEBUG] Error in getTreatments:', error)
+    return {
+      success: true,
+      treatments: mockTreatments,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }
 
-// REQUIRED EXPORT: Create new treatment
-export async function createTreatment(treatmentData: any): Promise<Treatment> {
-  try {
-    console.log("🔄 Creating treatment:", treatmentData.name)
-    console.log("🔄 Treatment data:", treatmentData)
+// Alias for backward compatibility
+export const getAllTreatments = getTreatments
 
-    // Create the main treatment
-    const { data: treatment, error: treatmentError } = await supabaseAdmin
-      .from("treatments")
-      .insert([
-        {
-          name: treatmentData.name,
-          description: treatmentData.description,
-          base_price: treatmentData.base_price,
-          duration: treatmentData.duration,
-          treatment_categories: treatmentData.treatment_categories,
-          consent_required: treatmentData.consent_required || false,
-          consent_text: treatmentData.consent_text,
-          is_active: treatmentData.is_active !== false,
-        },
-      ])
-      .select()
+// Get treatment categories - REQUIRED EXPORT
+export async function getTreatmentCategories(): Promise<{
+  success: boolean
+  categories?: TreatmentCategory[]
+  source: 'database' | 'mock'
+  error?: string
+}> {
+  try {
+    console.log('🔍 [DEBUG] getTreatmentCategories called')
+
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      console.warn('⚠️ Database unavailable, using mock categories')
+      return {
+        success: true,
+        categories: mockCategories,
+        source: 'mock'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('treatment_categories')
+      .select('*')
+      .order('name')
+
+    if (error) {
+      console.error('❌ Database error fetching categories:', error)
+      return {
+        success: true,
+        categories: mockCategories,
+        source: 'mock',
+        error: `Database error: ${error.message}`
+      }
+    }
+
+    console.log('✅ [DEBUG] Categories fetched from database:', data?.length)
+    return {
+      success: true,
+      categories: data || [],
+      source: 'database'
+    }
+  } catch (error) {
+    console.error('❌ [DEBUG] Error in getTreatmentCategories:', error)
+    return {
+      success: true,
+      categories: mockCategories,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Get treatment addons
+export async function getTreatmentAddons(): Promise<{
+  success: boolean
+  addons?: TreatmentAddon[]
+  source: 'database' | 'mock'
+  error?: string
+}> {
+  try {
+    console.log('🔍 [DEBUG] getTreatmentAddons called')
+
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      console.warn('⚠️ Database unavailable, using mock addons')
+      return {
+        success: true,
+        addons: mockTreatmentAddons,
+        source: 'mock'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('treatment_addons')
+      .select('*')
+      .order('name')
+
+    if (error) {
+      console.error('❌ Database error fetching addons:', error)
+      return {
+        success: true,
+        addons: mockTreatmentAddons,
+        source: 'mock',
+        error: `Database error: ${error.message}`
+      }
+    }
+
+    console.log('✅ [DEBUG] Treatment addons fetched from database:', data?.length)
+    return {
+      success: true,
+      addons: data || [],
+      source: 'database'
+    }
+  } catch (error) {
+    console.error('❌ [DEBUG] Error in getTreatmentAddons:', error)
+    return {
+      success: true,
+      addons: mockTreatmentAddons,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Alias for backward compatibility
+export const getAllTreatmentAddons = getTreatmentAddons
+
+// Get treatment by ID
+export async function getTreatmentById(id: string): Promise<{
+  success: boolean
+  treatment?: Treatment
+  source: 'database' | 'mock'
+  error?: string
+}> {
+  try {
+    console.log('🔍 [DEBUG] getTreatmentById called with:', id)
+
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      const mockTreatment = mockTreatments.find(t => t.id === id)
+      return {
+        success: !!mockTreatment,
+        treatment: mockTreatment,
+        source: 'mock',
+        error: mockTreatment ? undefined : 'Treatment not found in mock data'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('treatments')
+      .select(`
+        *,
+        category:treatment_categories(
+          id,
+          name,
+          color
+        )
+      `)
+      .eq('id', id)
       .single()
 
-    if (treatmentError) {
-      console.error("❌ Error creating treatment:", treatmentError)
-      throw new Error(treatmentError.message)
-    }
-
-    console.log("✅ Treatment created:", treatment)
-
-    // Add location settings if provided
-    if (treatmentData.location_settings && treatmentData.location_settings.length > 0) {
-      console.log("🔄 Adding location settings:", treatmentData.location_settings)
-
-      const locationSettings = treatmentData.location_settings.map((setting: any) => ({
-        treatment_id: treatment.id,
-        location_id: setting.location_id,
-        is_available: setting.is_available !== false,
-        price: setting.price || null,
-        duration: setting.duration_minutes || null,
-      }))
-
-      console.log("🔄 Processed location settings:", locationSettings)
-
-      try {
-        const { error: locationError } = await supabaseAdmin
-          .from("treatment_location_settings")
-          .insert(locationSettings)
-
-        if (locationError) {
-          console.error("❌ Error adding location settings:", locationError)
-          // Don't throw here, treatment was created successfully
-        } else {
-          console.log("✅ Location settings added")
-        }
-      } catch (err) {
-        console.log("ℹ️ Location settings table doesn't exist, skipping")
+    if (error) {
+      console.error('❌ Database error fetching treatment:', error)
+      const mockTreatment = mockTreatments.find(t => t.id === id)
+      return {
+        success: !!mockTreatment,
+        treatment: mockTreatment,
+        source: 'mock',
+        error: `Database error: ${error.message}`
       }
     }
 
-    console.log("✅ Treatment created successfully")
-    return treatment
+    console.log('✅ [DEBUG] Treatment fetched from database')
+    return {
+      success: true,
+      treatment: data,
+      source: 'database'
+    }
   } catch (error) {
-    console.error("❌ Error in createTreatment:", error)
-    throw error
+    console.error('❌ [DEBUG] Error in getTreatmentById:', error)
+    const mockTreatment = mockTreatments.find(t => t.id === id)
+    return {
+      success: !!mockTreatment,
+      treatment: mockTreatment,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }
 
-// REQUIRED EXPORT: Update treatment
-export async function updateTreatment(treatmentId: string, updates: any): Promise<Treatment> {
+// Create treatment
+export async function createTreatment(treatmentData: CreateTreatmentData): Promise<{
+  success: boolean
+  treatment?: Treatment
+  source: 'database' | 'mock'
+  error?: string
+}> {
   try {
-    console.log(`🔄 Updating treatment: ${treatmentId}`)
-    console.log("🔄 Update data:", updates)
+    console.log('🔍 [DEBUG] createTreatment called with:', treatmentData.name)
 
-    // Update the main treatment
-    const { data: treatment, error: treatmentError } = await supabaseAdmin
-      .from("treatments")
-      .update({
-        name: updates.name,
-        description: updates.description,
-        base_price: updates.base_price,
-        duration: updates.duration,
-        treatment_categories: updates.treatment_categories,
-        consent_required: updates.consent_required || false,
-        consent_text: updates.consent_text,
-        is_active: updates.is_active !== false,
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      // Create mock treatment
+      const mockTreatment: Treatment = {
+        id: `mock-${Date.now()}`,
+        ...treatmentData,
+        is_active: treatmentData.is_active ?? true,
+        requires_consent: treatmentData.requires_consent ?? false,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        category: treatmentData.category_id ? mockCategories.find(c => c.id === treatmentData.category_id) : undefined
+      }
+      
+      return {
+        success: true,
+        treatment: mockTreatment,
+        source: 'mock'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('treatments')
+      .insert({
+        ...treatmentData,
+        is_active: treatmentData.is_active ?? true,
+        requires_consent: treatmentData.requires_consent ?? false,
+        created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
-      .eq("id", treatmentId)
-      .select()
+      .select(`
+        *,
+        category:treatment_categories(
+          id,
+          name,
+          color
+        )
+      `)
       .single()
 
-    if (treatmentError) {
-      console.error("❌ Error updating treatment:", treatmentError)
-      throw new Error(treatmentError.message)
-    }
-
-    console.log("✅ Treatment updated:", treatment)
-
-    // Update location settings if provided
-    if (updates.location_settings !== undefined) {
-      console.log("🔄 Updating location settings:", updates.location_settings)
-
-      try {
-        // Delete existing location settings
-        const { error: deleteError } = await supabaseAdmin
-          .from("treatment_location_settings")
-          .delete()
-          .eq("treatment_id", treatmentId)
-
-        if (deleteError) {
-          console.error("❌ Error deleting existing location settings:", deleteError)
-        } else {
-          console.log("✅ Existing location settings deleted")
-        }
-
-        // Add new location settings if any
-        if (updates.location_settings && updates.location_settings.length > 0) {
-          const locationSettings = updates.location_settings.map((setting: any) => ({
-            treatment_id: treatmentId,
-            location_id: setting.location_id,
-            is_available: setting.is_available !== false,
-            price: setting.price || null,
-            duration: setting.duration_minutes || null,
-          }))
-
-          console.log("🔄 Inserting new location settings:", locationSettings)
-
-          const { error: locationError } = await supabaseAdmin
-            .from("treatment_location_settings")
-            .insert(locationSettings)
-
-          if (locationError) {
-            console.error("❌ Error updating location settings:", locationError)
-          } else {
-            console.log("✅ Location settings updated")
-          }
-        }
-      } catch (err) {
-        console.log("ℹ️ Location settings table doesn't exist, skipping")
+    if (error) {
+      console.error('❌ Database error creating treatment:', error)
+      return {
+        success: false,
+        source: 'database',
+        error: `Database error: ${error.message}`
       }
     }
 
-    console.log("✅ Treatment updated successfully")
-    return treatment
+    console.log('✅ [DEBUG] Treatment created in database')
+    return {
+      success: true,
+      treatment: data,
+      source: 'database'
+    }
   } catch (error) {
-    console.error("❌ Error in updateTreatment:", error)
-    throw error
+    console.error('❌ [DEBUG] Error in createTreatment:', error)
+    return {
+      success: false,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }
 
-// REQUIRED EXPORT: Delete treatment
-export async function deleteTreatment(treatmentId: string): Promise<boolean> {
+// Update treatment
+export async function updateTreatment(
+  id: string,
+  updates: UpdateTreatmentData
+): Promise<{
+  success: boolean
+  treatment?: Treatment
+  source: 'database' | 'mock'
+  error?: string
+}> {
   try {
-    console.log(`🔄 Deleting treatment: ${treatmentId}`)
+    console.log('🔍 [DEBUG] updateTreatment called with:', { id, updates })
 
-    // Soft delete the treatment
-    const { error } = await supabaseAdmin
-      .from("treatments")
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      return {
+        success: false,
+        source: 'mock',
+        error: 'Cannot update treatment: database not available'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('treatments')
       .update({
-        is_active: false,
+        ...updates,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", treatmentId)
-
-    if (error) {
-      console.error("❌ Error deleting treatment:", error)
-      throw new Error(error.message)
-    }
-
-    console.log("✅ Treatment deleted successfully")
-    return true
-  } catch (error) {
-    console.error("❌ Error in deleteTreatment:", error)
-    throw error
-  }
-}
-
-// REQUIRED EXPORT: Get all treatment addons
-export async function getTreatmentAddons(): Promise<TreatmentAddon[]> {
-  try {
-    // First, try to get the table structure to see what columns exist
-    const { data: testData, error: testError } = await supabaseAdmin.from("treatment_addons").select("*").limit(1)
-
-    if (testError) {
-      console.error("Treatment addons table error:", testError)
-      // If table doesn't exist, return empty array
-      if (testError.message.includes("does not exist") || testError.message.includes("relation")) {
-        console.log("Treatment addons table doesn't exist yet, returning empty array")
-        return []
-      }
-      throw new Error(testError.message)
-    }
-
-    // Now get all addons, filtering by deleted_at only if the column exists
-    let query = supabaseAdmin.from("treatment_addons").select("*")
-
-    // Check if we have any data to determine column structure
-    if (testData && testData.length > 0) {
-      const firstRow = testData[0]
-      // Only filter by deleted_at if the column exists
-      if ("deleted_at" in firstRow) {
-        query = query.is("deleted_at", null)
-      }
-      // Only filter by is_active if the column exists
-      if ("is_active" in firstRow) {
-        query = query.eq("is_active", true)
-      }
-    }
-
-    const { data, error } = await query.order("name")
-
-    if (error) {
-      console.error("Error fetching treatment addons:", error)
-      throw new Error(error.message)
-    }
-
-    return data || []
-  } catch (err) {
-    console.error("Error in getTreatmentAddons:", err)
-    // Return empty array instead of throwing to prevent page crashes
-    return []
-  }
-}
-
-// REQUIRED EXPORT: Create client profile
-export async function createClientProfile(clientData: {
-  first_name: string
-  last_name: string
-  email: string
-  phone: string
-  date_of_birth?: string
-  preferred_location_id?: string
-  address?: string
-  city?: string
-  state?: string
-  zip_code?: string
-  emergency_contact_name?: string
-  emergency_contact_phone?: string
-  medical_conditions?: string
-  allergies?: string
-  medications?: string
-  marketing_consent?: boolean
-}): Promise<Client> {
-  try {
-    // Generate membership number and QR code
-    const year = new Date().getFullYear()
-    const randomNum = Math.floor(Math.random() * 1000000)
-      .toString()
-      .padStart(6, "0")
-    const membershipNumber = `SPA-${year}-${randomNum}`
-    const qrCode = `QR-${membershipNumber}`
-
-    const newClient = {
-      ...clientData,
-      full_name: `${clientData.first_name} ${clientData.last_name}`,
-      membership_number: membershipNumber,
-      qr_code: qrCode,
-      is_active: true,
-      total_visits: 0,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
-
-    const { data, error } = await supabaseAdmin.from("client_profiles").insert([newClient]).select().single()
-
-    if (error) {
-      console.error("Error creating client profile:", error)
-      throw new Error(error.message)
-    }
-
-    return data
-  } catch (error) {
-    console.error("Error in createClientProfile:", error)
-    throw error
-  }
-}
-
-// Create treatment addon
-export async function createTreatmentAddon(addonData: Partial<TreatmentAddon>): Promise<TreatmentAddon> {
-  try {
-    // Clean the data - convert empty strings to null for UUID fields and optional fields
-    const cleanData = {
-      name: addonData.name?.trim() || "",
-      description: addonData.description?.trim() || null,
-      base_price: addonData.base_price || 0,
-      price: addonData.base_price || 0, // Set price same as base_price
-      duration: addonData.duration || 0,
-      treatment_id: addonData.treatment_id?.trim() || null,
-      is_active: addonData.is_active !== undefined ? addonData.is_active : true,
-      consent_required: addonData.consent_required || false,
-      consent_text: addonData.consent_text?.trim() || null,
-    }
-
-    const { data, error } = await supabaseAdmin.from("treatment_addons").insert([cleanData]).select().single()
-
-    if (error) {
-      console.error("Error creating treatment addon:", error)
-      throw new Error(error.message)
-    }
-
-    return data
-  } catch (err) {
-    console.error("Error in createTreatmentAddon:", err)
-    throw new Error("Failed to create treatment addon")
-  }
-}
-
-// Update treatment addon
-export async function updateTreatmentAddon(id: string, addonData: Partial<TreatmentAddon>): Promise<TreatmentAddon> {
-  try {
-    // Clean the data - convert empty strings to null for UUID fields and optional fields
-    const cleanData = {
-      name: addonData.name?.trim() || "",
-      description: addonData.description?.trim() || null,
-      base_price: addonData.base_price || 0,
-      price: addonData.base_price || 0, // Set price same as base_price
-      duration: addonData.duration || 0,
-      treatment_id: addonData.treatment_id?.trim() || null,
-      is_active: addonData.is_active !== undefined ? addonData.is_active : true,
-      consent_required: addonData.consent_required || false,
-      consent_text: addonData.consent_text?.trim() || null,
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from("treatment_addons")
-      .update(cleanData)
-      .eq("id", id)
-      .select()
+      .eq('id', id)
+      .select(`
+        *,
+        category:treatment_categories(
+          id,
+          name,
+          color
+        )
+      `)
       .single()
 
     if (error) {
-      console.error("Error updating treatment addon:", error)
-      throw new Error(error.message)
+      console.error('❌ Database error updating treatment:', error)
+      return {
+        success: false,
+        source: 'database',
+        error: `Database error: ${error.message}`
+      }
     }
 
-    return data
-  } catch (err) {
-    console.error("Error in updateTreatmentAddon:", err)
-    throw new Error("Failed to update treatment addon")
+    console.log('✅ [DEBUG] Treatment updated in database')
+    return {
+      success: true,
+      treatment: data,
+      source: 'database'
+    }
+  } catch (error) {
+    console.error('❌ [DEBUG] Error in updateTreatment:', error)
+    return {
+      success: false,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }
 
-// Delete treatment addon
-export async function deleteTreatmentAddon(id: string): Promise<boolean> {
+// Delete treatment
+export async function deleteTreatment(id: string): Promise<{
+  success: boolean
+  source: 'database' | 'mock'
+  error?: string
+}> {
   try {
-    // First check if deleted_at column exists
-    const { data: testData, error: testError } = await supabaseAdmin
-      .from("treatment_addons")
-      .select("*")
-      .eq("id", id)
-      .limit(1)
+    console.log('🔍 [DEBUG] deleteTreatment called with:', id)
 
-    if (testError) {
-      console.error("Error checking treatment addon:", testError)
-      throw new Error(testError.message)
-    }
-
-    if (testData && testData.length > 0) {
-      const firstRow = testData[0]
-      const updateData: any = {}
-
-      // Set is_active to false if column exists
-      if ("is_active" in firstRow) {
-        updateData.is_active = false
-      }
-
-      // Set deleted_at if column exists
-      if ("deleted_at" in firstRow) {
-        updateData.deleted_at = new Date().toISOString()
-      }
-
-      // If no soft delete columns exist, do hard delete
-      if (Object.keys(updateData).length === 0) {
-        const { error } = await supabaseAdmin.from("treatment_addons").delete().eq("id", id)
-        if (error) {
-          console.error("Error hard deleting treatment addon:", error)
-          throw new Error(error.message)
-        }
-      } else {
-        const { error } = await supabaseAdmin.from("treatment_addons").update(updateData).eq("id", id)
-        if (error) {
-          console.error("Error soft deleting treatment addon:", error)
-          throw new Error(error.message)
-        }
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      return {
+        success: false,
+        source: 'mock',
+        error: 'Cannot delete treatment: database not available'
       }
     }
 
-    return true
-  } catch (err) {
-    console.error("Error in deleteTreatmentAddon:", err)
-    throw new Error("Failed to delete treatment addon")
+    const supabase = createServiceRoleClient()
+    const { error } = await supabase
+      .from('treatments')
+      .delete()
+      .eq('id', id)
+
+    if (error) {
+      console.error('❌ Database error deleting treatment:', error)
+      return {
+        success: false,
+        source: 'database',
+        error: `Database error: ${error.message}`
+      }
+    }
+
+    console.log('✅ [DEBUG] Treatment deleted from database')
+    return {
+      success: true,
+      source: 'database'
+    }
+  } catch (error) {
+    console.error('❌ [DEBUG] Error in deleteTreatment:', error)
+    return {
+      success: false,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }
 
-// Export missing functions for compatibility
-export async function getAllTreatments(): Promise<Treatment[]> {
-  return getTreatments()
-}
-
-export async function getAllTreatmentAddons(): Promise<TreatmentAddon[]> {
-  return getTreatmentAddons()
-}
-
-// Find client by email, phone, or membership number
-export async function findClient(identifier: string): Promise<Client | null> {
+// Search treatments
+export async function searchTreatments(query: string): Promise<{
+  success: boolean
+  treatments?: Treatment[]
+  source: 'database' | 'mock'
+  error?: string
+}> {
   try {
-    const { data, error } = await supabaseAdmin
-      .from("client_profiles")
-      .select("*")
-      .or(`email.eq.${identifier},phone.eq.${identifier},membership_number.eq.${identifier},qr_code.eq.${identifier}`)
-      .eq("is_active", true)
+    console.log('🔍 [DEBUG] searchTreatments called with:', query)
+
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      const filteredTreatments = mockTreatments.filter(treatment =>
+        treatment.name.toLowerCase().includes(query.toLowerCase()) ||
+        treatment.description?.toLowerCase().includes(query.toLowerCase())
+      )
+      return {
+        success: true,
+        treatments: filteredTreatments,
+        source: 'mock'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('treatments')
+      .select(`
+        *,
+        category:treatment_categories(
+          id,
+          name,
+          color
+        )
+      `)
+      .or(`name.ilike.%${query}%,description.ilike.%${query}%`)
+      .order('name')
+
+    if (error) {
+      console.error('❌ Database error searching treatments:', error)
+      const filteredTreatments = mockTreatments.filter(treatment =>
+        treatment.name.toLowerCase().includes(query.toLowerCase()) ||
+        treatment.description?.toLowerCase().includes(query.toLowerCase())
+      )
+      return {
+        success: true,
+        treatments: filteredTreatments,
+        source: 'mock',
+        error: `Database error: ${error.message}`
+      }
+    }
+
+    console.log('✅ [DEBUG] Treatments searched in database:', data?.length)
+    return {
+      success: true,
+      treatments: data || [],
+      source: 'database'
+    }
+  } catch (error) {
+    console.error('❌ [DEBUG] Error in searchTreatments:', error)
+    const filteredTreatments = mockTreatments.filter(treatment =>
+      treatment.name.toLowerCase().includes(query.toLowerCase()) ||
+      treatment.description?.toLowerCase().includes(query.toLowerCase())
+    )
+    return {
+      success: true,
+      treatments: filteredTreatments,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Get treatment statistics
+export async function getTreatmentStats(): Promise<{
+  success: boolean
+  stats?: {
+    total: number
+    active: number
+    inactive: number
+    averagePrice: number
+    averageDuration: number
+    byCategory: Record<string, number>
+  }
+  source: 'database' | 'mock'
+  error?: string
+}> {
+  try {
+    console.log('🔍 [DEBUG] getTreatmentStats called')
+
+    const treatmentsResult = await getTreatments()
+    if (!treatmentsResult.success || !treatmentsResult.treatments) {
+      return {
+        success: false,
+        source: treatmentsResult.source,
+        error: treatmentsResult.error || 'Failed to fetch treatments for stats'
+      }
+    }
+
+    const treatments = treatmentsResult.treatments
+    const total = treatments.length
+    const active = treatments.filter(t => t.is_active).length
+    const inactive = total - active
+    const averagePrice = treatments.reduce((sum, t) => sum + t.base_price, 0) / total
+    const averageDuration = treatments.reduce((sum, t) => sum + t.duration, 0) / total
+
+    const byCategory: Record<string, number> = {}
+    treatments.forEach(treatment => {
+      const categoryName = treatment.category?.name || 'Uncategorized'
+      byCategory[categoryName] = (byCategory[categoryName] || 0) + 1
+    })
+
+    const stats = {
+      total,
+      active,
+      inactive,
+      averagePrice: Math.round(averagePrice * 100) / 100,
+      averageDuration: Math.round(averageDuration),
+      byCategory
+    }
+
+    console.log('✅ [DEBUG] Treatment stats calculated:', stats)
+    return {
+      success: true,
+      stats,
+      source: treatmentsResult.source
+    }
+  } catch (error) {
+    console.error('❌ [DEBUG] Error in getTreatmentStats:', error)
+    return {
+      success: false,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Find client by email or phone
+export async function findClient(searchTerm: string): Promise<{
+  success: boolean
+  client?: ClientProfile
+  source: 'database' | 'mock'
+  error?: string
+}> {
+  try {
+    console.log('🔍 [DEBUG] findClient called with:', searchTerm)
+
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      const mockClient = mockClients.find(c => 
+        c.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        c.phone?.includes(searchTerm) ||
+        `${c.first_name} ${c.last_name}`.toLowerCase().includes(searchTerm.toLowerCase())
+      )
+      return {
+        success: !!mockClient,
+        client: mockClient,
+        source: 'mock',
+        error: mockClient ? undefined : 'Client not found in mock data'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('client_profiles')
+      .select('*')
+      .or(`email.ilike.%${searchTerm}%,phone.ilike.%${searchTerm}%,first_name.ilike.%${searchTerm}%,last_name.ilike.%${searchTerm}%`)
       .single()
 
     if (error) {
-      if (error.code === "PGRST116") {
-        return null
+      console.error('❌ Database error finding client:', error)
+      const mockClient = mockClients.find(c => 
+        c.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        c.phone?.includes(searchTerm) ||
+        `${c.first_name} ${c.last_name}`.toLowerCase().includes(searchTerm.toLowerCase())
+      )
+      return {
+        success: !!mockClient,
+        client: mockClient,
+        source: 'mock',
+        error: `Database error: ${error.message}`
       }
-      throw new Error(error.message)
     }
 
-    return data
+    console.log('✅ [DEBUG] Client found in database')
+    return {
+      success: true,
+      client: data,
+      source: 'database'
+    }
   } catch (error) {
-    console.error("Error in findClient:", error)
-    throw error
+    console.error('❌ [DEBUG] Error in findClient:', error)
+    const mockClient = mockClients.find(c => 
+      c.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      c.phone?.includes(searchTerm) ||
+      `${c.first_name} ${c.last_name}`.toLowerCase().includes(searchTerm.toLowerCase())
+    )
+    return {
+      success: !!mockClient,
+      client: mockClient,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
+
+// Create client
+export async function createClient(clientData: Omit<ClientProfile, 'id' | 'created_at' | 'updated_at'>): Promise<{
+  success: boolean
+  client?: ClientProfile
+  source: 'database' | 'mock'
+  error?: string
+}> {
+  try {
+    console.log('🔍 [DEBUG] createClient called with:', clientData.email)
+
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      // Create mock client
+      const mockClient: ClientProfile = {
+        id: `mock-${Date.now()}`,
+        ...clientData,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }
+      
+      return {
+        success: true,
+        client: mockClient,
+        source: 'mock'
+      }
+    }
+
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase
+      .from('client_profiles')
+      .insert({
+        ...clientData,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .select('*')
+      .single()
+
+    if (error) {
+      console.error('❌ Database error creating client:', error)
+      return {
+        success: false,
+        source: 'database',
+        error: `Database error: ${error.message}`
+      }
+    }
+
+    console.log('✅ [DEBUG] Client created in database')
+    return {
+      success: true,
+      client: data,
+      source: 'database'
+    }
+  } catch (error) {
+    console.error('❌ [DEBUG] Error in createClient:', error)
+    return {
+      success: false,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }
 
 // Create first visit form
-export async function createFirstVisitForm(formData: {
-  client_id: string
-  location_id: string
-  treatment_interests: string[]
-  health_conditions?: string
-  allergies?: string
-  medications?: string
-  emergency_contact_name?: string
-  emergency_contact_phone?: string
-  marketing_consent: boolean
-  referral_source?: string
-  notes?: string
-}): Promise<FirstVisitForm> {
+export async function createFirstVisitForm(formData: FirstVisitFormData): Promise<{
+  success: boolean
+  client?: ClientProfile
+  source: 'database' | 'mock'
+  error?: string
+}> {
   try {
-    const newForm = {
-      ...formData,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+    console.log('🔍 [DEBUG] createFirstVisitForm called with:', formData.email)
+
+    // Extract client data from form data
+    const clientData: Omit<ClientProfile, 'id' | 'created_at' | 'updated_at'> = {
+      first_name: formData.first_name,
+      last_name: formData.last_name,
+      email: formData.email,
+      phone: formData.phone,
+      date_of_birth: formData.date_of_birth,
+      emergency_contact_name: formData.emergency_contact_name,
+      emergency_contact_phone: formData.emergency_contact_phone,
+      medical_conditions: formData.medical_conditions,
+      allergies: formData.allergies,
+      medications: formData.medications,
+      preferred_communication: formData.preferred_communication,
+      marketing_consent: formData.marketing_consent
     }
 
-    const { data, error } = await supabaseAdmin.from("first_visit_forms").insert([newForm]).select().single()
-
-    if (error) {
-      console.error("Error creating first visit form:", error)
-      throw new Error(error.message)
-    }
-
-    return data
+    return await createClient(clientData)
   } catch (error) {
-    console.error("Error in createFirstVisitForm:", error)
-    throw error
+    console.error('❌ [DEBUG] Error in createFirstVisitForm:', error)
+    return {
+      success: false,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }
 
 // Create location-specific first visit form
-export async function createLocationFirstVisitForm(
-  locationId: string,
-  formData: {
-    client_id: string
-    treatment_interests: string[]
-    health_conditions?: string
-    allergies?: string
-    medications?: string
-    emergency_contact_name?: string
-    emergency_contact_phone?: string
-    marketing_consent: boolean
-    referral_source?: string
-    notes?: string
-  },
-): Promise<FirstVisitForm> {
+export async function createLocationFirstVisitForm(formData: FirstVisitFormData & { location_id: string }): Promise<{
+  success: boolean
+  client?: ClientProfile
+  source: 'database' | 'mock'
+  error?: string
+}> {
   try {
-    const locationFormData = {
-      ...formData,
-      location_id: locationId,
-    }
+    console.log('🔍 [DEBUG] createLocationFirstVisitForm called with:', formData.email, 'for location:', formData.location_id)
 
-    return await createFirstVisitForm(locationFormData)
+    // For now, just create the client - location-specific logic can be added later
+    return await createFirstVisitForm(formData)
   } catch (error) {
-    console.error("Error in createLocationFirstVisitForm:", error)
-    throw error
+    console.error('❌ [DEBUG] Error in createLocationFirstVisitForm:', error)
+    return {
+      success: false,
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }
 
 // Track form analytics
-export async function trackFormAnalytics(analyticsData: {
+export async function trackFormAnalytics(data: {
   form_type: string
   location_id?: string
-  completion_time: number
-  abandoned_at_step?: string
-  referral_source?: string
-  device_type?: string
-}): Promise<FormAnalytics> {
+  completion_time?: number
+  source?: string
+}): Promise<{
+  success: boolean
+  source: 'database' | 'mock'
+  error?: string
+}> {
   try {
-    const newAnalytics = {
-      ...analyticsData,
-      created_at: new Date().toISOString(),
-    }
+    console.log('🔍 [DEBUG] trackFormAnalytics called with:', data)
 
-    const { data, error } = await supabaseAdmin.from("form_analytics").insert([newAnalytics]).select().single()
-
-    if (error) {
-      console.error("Error tracking form analytics:", error)
-      throw new Error(error.message)
-    }
-
-    return data
-  } catch (error) {
-    console.error("Error in trackFormAnalytics:", error)
-    throw error
-  }
-}
-
-// Get treatments by category
-export async function getTreatmentsByCategory(categoryId: string): Promise<Treatment[]> {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from("treatments")
-      .select("*")
-      .eq("category_id", categoryId)
-      .eq("is_active", true)
-      .order("name")
-
-    if (error) {
-      console.error("Error fetching treatments by category:", error)
-      throw new Error(error.message)
-    }
-
-    return data || []
-  } catch (error) {
-    console.error("Error in getTreatmentsByCategory:", error)
-    throw error
-  }
-}
-
-// Get treatment by ID
-export async function getTreatmentById(treatmentId: string): Promise<Treatment | null> {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from("treatments")
-      .select("*")
-      .eq("id", treatmentId)
-      .eq("is_active", true)
-      .single()
-
-    if (error) {
-      if (error.code === "PGRST116") {
-        return null
+    // Test database connection first
+    const connectionTest = await testDatabaseConnection()
+    if (!connectionTest.success) {
+      console.log('📊 [MOCK] Form analytics tracked:', data)
+      return {
+        success: true,
+        source: 'mock'
       }
-      console.error("Error fetching treatment by ID:", error)
-      throw new Error(error.message)
     }
 
-    return data
-  } catch (error) {
-    console.error("Error in getTreatmentById:", error)
-    throw error
-  }
-}
-
-// Update client visit count
-export async function updateClientVisitCount(clientId: string): Promise<void> {
-  try {
-    const { error } = await supabaseAdmin
-      .from("client_profiles")
-      .update({
-        total_visits: supabaseAdmin.raw("total_visits + 1"),
-        last_visit: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+    const supabase = createServiceRoleClient()
+    const { error } = await supabase
+      .from('form_analytics')
+      .insert({
+        ...data,
+        created_at: new Date().toISOString()
       })
-      .eq("id", clientId)
 
     if (error) {
-      console.error("Error updating client visit count:", error)
-      throw new Error(error.message)
-    }
-  } catch (error) {
-    console.error("Error in updateClientVisitCount:", error)
-    throw error
-  }
-}
-
-// Get client visit history
-export async function getClientVisitHistory(clientId: string): Promise<any[]> {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from("appointments")
-      .select(`
-        *,
-        treatment:treatments(name),
-        location:locations(name)
-      `)
-      .eq("client_id", clientId)
-      .order("appointment_date", { ascending: false })
-
-    if (error) {
-      console.error("Error fetching client visit history:", error)
-      throw new Error(error.message)
+      console.error('❌ Database error tracking analytics:', error)
+      return {
+        success: true, // Don't fail the form submission if analytics fails
+        source: 'mock',
+        error: `Database error: ${error.message}`
+      }
     }
 
-    return data || []
+    console.log('✅ [DEBUG] Form analytics tracked in database')
+    return {
+      success: true,
+      source: 'database'
+    }
   } catch (error) {
-    console.error("Error in getClientVisitHistory:", error)
-    throw error
+    console.error('❌ [DEBUG] Error in trackFormAnalytics:', error)
+    return {
+      success: true, // Don't fail the form submission if analytics fails
+      source: 'mock',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
   }
 }

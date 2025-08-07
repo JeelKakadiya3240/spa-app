@@ -1,64 +1,157 @@
-import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+import { NextRequest, NextResponse } from 'next/server'
+import { getTreatments, createTreatment, updateTreatment, deleteTreatment, getTreatmentCategories } from '@/lib/treatments'
 
 export async function GET(request: NextRequest) {
   try {
+    console.log('🔍 [API] GET /api/treatments called')
+
     const { searchParams } = new URL(request.url)
-    const active = searchParams.get("active")
+    const includeCategories = searchParams.get('include_categories') === 'true'
 
-    let query = supabase.from("treatments").select("*").order("name")
-
-    if (active !== null) {
-      query = query.eq("is_active", active === "true")
+    // Get treatments
+    const treatmentsResult = await getTreatments()
+    
+    let categoriesResult = null
+    if (includeCategories) {
+      categoriesResult = await getTreatmentCategories()
     }
 
-    const { data, error } = await query
-
-    if (error) {
-      console.error("Error fetching treatments:", error)
-      return NextResponse.json({ error: "Failed to fetch treatments" }, { status: 500 })
+    const response = {
+      success: treatmentsResult.success,
+      treatments: treatmentsResult.treatments || [],
+      categories: categoriesResult?.categories || [],
+      source: treatmentsResult.source,
+      error: treatmentsResult.error,
+      metadata: {
+        total: treatmentsResult.treatments?.length || 0,
+        active: treatmentsResult.treatments?.filter(t => t.is_active).length || 0,
+        source: treatmentsResult.source,
+        timestamp: new Date().toISOString()
+      }
     }
 
-    return NextResponse.json(data)
+    console.log('✅ [API] Treatments response prepared:', {
+      treatmentsCount: response.treatments.length,
+      categoriesCount: response.categories.length,
+      source: response.source
+    })
+
+    return NextResponse.json(response)
   } catch (error) {
-    console.error("Treatments API error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error('❌ [API] Error in GET /api/treatments:', error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        treatments: [],
+        categories: [],
+        source: 'error'
+      },
+      { status: 500 }
+    )
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    console.log('🔍 [API] POST /api/treatments called')
+
     const body = await request.json()
-    const { name, description, duration = 60, price = 0, is_active = true } = body
+    const result = await createTreatment(body)
 
-    if (!name) {
-      return NextResponse.json({ error: "Name is required" }, { status: 400 })
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
     }
 
-    const { data, error } = await supabase
-      .from("treatments")
-      .insert([
-        {
-          name,
-          description,
-          duration,
-          price,
-          is_active,
-        },
-      ])
-      .select()
-      .single()
-
-    if (error) {
-      console.error("Error creating treatment:", error)
-      return NextResponse.json({ error: "Failed to create treatment" }, { status: 500 })
-    }
-
-    return NextResponse.json(data, { status: 201 })
+    console.log('✅ [API] Treatment created successfully')
+    return NextResponse.json(result, { status: 201 })
   } catch (error) {
-    console.error("Treatment creation error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error('❌ [API] Error in POST /api/treatments:', error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
+      },
+      { status: 500 }
+    )
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  try {
+    console.log('🔍 [API] PUT /api/treatments called')
+
+    const body = await request.json()
+    const { id, ...updates } = body
+
+    if (!id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Treatment ID is required',
+          source: 'error'
+        },
+        { status: 400 }
+      )
+    }
+
+    const result = await updateTreatment(id, updates)
+
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
+    }
+
+    console.log('✅ [API] Treatment updated successfully')
+    return NextResponse.json(result)
+  } catch (error) {
+    console.error('❌ [API] Error in PUT /api/treatments:', error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
+      },
+      { status: 500 }
+    )
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    console.log('🔍 [API] DELETE /api/treatments called')
+
+    const { searchParams } = new URL(request.url)
+    const id = searchParams.get('id')
+
+    if (!id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Treatment ID is required',
+          source: 'error'
+        },
+        { status: 400 }
+      )
+    }
+
+    const result = await deleteTreatment(id)
+
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
+    }
+
+    console.log('✅ [API] Treatment deleted successfully')
+    return NextResponse.json(result)
+  } catch (error) {
+    console.error('❌ [API] Error in DELETE /api/treatments:', error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
+      },
+      { status: 500 }
+    )
   }
 }

@@ -1,127 +1,155 @@
-import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+import { NextRequest, NextResponse } from 'next/server'
+import { getLocations, createLocation, updateLocation, deleteLocation } from '@/lib/locations'
 
 export async function GET(request: NextRequest) {
   try {
-    console.log("🔍 [DEBUG] Locations API called")
-    console.log("🔍 [DEBUG] Supabase URL:", process.env.NEXT_PUBLIC_SUPABASE_URL)
-    console.log("🔍 [DEBUG] Service Role Key:", process.env.SUPABASE_SERVICE_ROLE_KEY ? "✅ Set" : "❌ Missing")
+    console.log('🔍 [API] GET /api/locations called')
 
-    const { data: locations, error } = await supabase
-      .from("locations")
-      .select(`
-        id,
-        name,
-        slug,
-        address,
-        city,
-        state,
-        zip_code,
-        phone,
-        email,
-        description,
-        is_active,
-        created_at,
-        updated_at
-      `)
-      .eq("is_active", true)
-      .order("name")
+    const { searchParams } = new URL(request.url)
+    const activeOnly = searchParams.get('active') === 'true'
 
-    if (error) {
-      console.error("❌ [DEBUG] Supabase error:", error)
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Failed to fetch locations",
-          details: error.message,
-          supabase_error: error,
-        },
-        { status: 500 },
-      )
+    // Get locations
+    const locationsResult = await getLocations()
+    
+    // Filter active only if requested
+    let locations = locationsResult.locations || []
+    if (activeOnly) {
+      locations = locations.filter(location => location.is_active)
     }
 
-    console.log("✅ [DEBUG] Locations fetched successfully:", locations?.length || 0)
+    const response = {
+      success: locationsResult.success,
+      locations: locations,
+      source: locationsResult.source,
+      error: locationsResult.error,
+      metadata: {
+        total: locations.length,
+        active: locations.filter(l => l.is_active).length,
+        source: locationsResult.source,
+        timestamp: new Date().toISOString()
+      }
+    }
 
-    return NextResponse.json({
-      success: true,
-      locations: locations || [],
-      count: locations?.length || 0,
+    console.log('✅ [API] Locations response prepared:', {
+      locationsCount: response.locations.length,
+      source: response.source
     })
+
+    return NextResponse.json(response)
   } catch (error) {
-    console.error("❌ [DEBUG] Locations API error:", error)
+    console.error('❌ [API] Error in GET /api/locations:', error)
     return NextResponse.json(
       {
         success: false,
-        error: "Internal server error",
-        details: error instanceof Error ? error.message : "Unknown error",
+        error: error instanceof Error ? error.message : 'Unknown error',
+        locations: [],
+        source: 'error'
       },
-      { status: 500 },
+      { status: 500 }
     )
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    console.log('🔍 [API] POST /api/locations called')
+
     const body = await request.json()
-    const { name, slug, address, city, state, zip_code, phone, email, description } = body
+    const result = await createLocation(body)
 
-    if (!name || !city || !state) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Missing required fields",
-          required: ["name", "city", "state"],
-        },
-        { status: 400 },
-      )
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
     }
 
-    const { data: location, error } = await supabase
-      .from("locations")
-      .insert({
-        name,
-        slug: slug || name.toLowerCase().replace(/\s+/g, "-"),
-        address,
-        city,
-        state,
-        zip_code,
-        phone,
-        email,
-        description,
-        is_active: true,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .select()
-      .single()
-
-    if (error) {
-      console.error("Error creating location:", error)
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Failed to create location",
-          details: error.message,
-        },
-        { status: 500 },
-      )
-    }
-
-    return NextResponse.json({
-      success: true,
-      location,
-    })
+    console.log('✅ [API] Location created successfully')
+    return NextResponse.json(result, { status: 201 })
   } catch (error) {
-    console.error("Location creation error:", error)
+    console.error('❌ [API] Error in POST /api/locations:', error)
     return NextResponse.json(
       {
         success: false,
-        error: "Internal server error",
-        details: error instanceof Error ? error.message : "Unknown error",
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
       },
-      { status: 500 },
+      { status: 500 }
+    )
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  try {
+    console.log('🔍 [API] PUT /api/locations called')
+
+    const body = await request.json()
+    const { id, ...updates } = body
+
+    if (!id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Location ID is required',
+          source: 'error'
+        },
+        { status: 400 }
+      )
+    }
+
+    const result = await updateLocation(id, updates)
+
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
+    }
+
+    console.log('✅ [API] Location updated successfully')
+    return NextResponse.json(result)
+  } catch (error) {
+    console.error('❌ [API] Error in PUT /api/locations:', error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
+      },
+      { status: 500 }
+    )
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    console.log('🔍 [API] DELETE /api/locations called')
+
+    const { searchParams } = new URL(request.url)
+    const id = searchParams.get('id')
+
+    if (!id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Location ID is required',
+          source: 'error'
+        },
+        { status: 400 }
+      )
+    }
+
+    const result = await deleteLocation(id)
+
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
+    }
+
+    console.log('✅ [API] Location deleted successfully')
+    return NextResponse.json(result)
+  } catch (error) {
+    console.error('❌ [API] Error in DELETE /api/locations:', error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
+      },
+      { status: 500 }
     )
   }
 }

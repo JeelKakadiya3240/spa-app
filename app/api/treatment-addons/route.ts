@@ -1,54 +1,49 @@
-import { NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  }
-)
+import { NextRequest, NextResponse } from 'next/server'
+import { getTreatmentAddons, createTreatmentAddon, updateTreatmentAddon, deleteTreatmentAddon, getActiveTreatmentAddons } from '@/lib/treatment-addons'
 
 export async function GET(request: NextRequest) {
   try {
+    console.log('🔍 [API] GET /api/treatment-addons called')
+
     const { searchParams } = new URL(request.url)
-    const search = searchParams.get("search")
-    const status = searchParams.get("status")
-    const limit = parseInt(searchParams.get("limit") || "100")
-    const offset = parseInt(searchParams.get("offset") || "0")
+    const activeOnly = searchParams.get('active') === 'true'
 
-    let query = supabase
-      .from("treatment_addons")
-      .select("*")
-      .order("created_at", { ascending: false })
-
-    // Apply search filter
-    if (search) {
-      query = query.or(`name.ilike.%${search}%,description.ilike.%${search}%`)
+    // Get addons
+    let addonsResult
+    if (activeOnly) {
+      addonsResult = await getActiveTreatmentAddons()
+    } else {
+      addonsResult = await getTreatmentAddons()
     }
 
-    // Apply status filter
-    if (status === "active") {
-      query = query.eq("is_active", true)
-    } else if (status === "inactive") {
-      query = query.eq("is_active", false)
+    const response = {
+      success: addonsResult.success,
+      addons: addonsResult.addons || [],
+      source: addonsResult.source,
+      error: addonsResult.error,
+      metadata: {
+        total: addonsResult.addons?.length || 0,
+        active: addonsResult.addons?.filter(a => a.is_active).length || 0,
+        source: addonsResult.source,
+        timestamp: new Date().toISOString()
+      }
     }
 
-    // Apply pagination
-    query = query.range(offset, offset + limit - 1)
+    console.log('✅ [API] Treatment addons response prepared:', {
+      addonsCount: response.addons.length,
+      source: response.source
+    })
 
-    const { data, error } = await query
-
-    if (error) throw error
-
-    return NextResponse.json(data || [])
+    return NextResponse.json(response)
   } catch (error) {
-    console.error("Error fetching treatment addons:", error)
+    console.error('❌ [API] Error in GET /api/treatment-addons:', error)
     return NextResponse.json(
-      { error: "Failed to fetch treatment addons" },
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        addons: [],
+        source: 'error'
+      },
       { status: 500 }
     )
   }
@@ -56,61 +51,103 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    console.log('🔍 [API] POST /api/treatment-addons called')
+
     const body = await request.json()
+    const result = await createTreatmentAddon(body)
 
-    // Validate required fields
-    if (!body.name?.trim()) {
-      return NextResponse.json(
-        { error: "Name is required" },
-        { status: 400 }
-      )
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
     }
 
-    if (!body.description?.trim()) {
-      return NextResponse.json(
-        { error: "Description is required" },
-        { status: 400 }
-      )
-    }
-
-    if (body.base_price <= 0) {
-      return NextResponse.json(
-        { error: "Price must be greater than 0" },
-        { status: 400 }
-      )
-    }
-
-    if (body.consent_required && !body.consent_text?.trim()) {
-      return NextResponse.json(
-        { error: "Consent text is required when consent is required" },
-        { status: 400 }
-      )
-    }
-
-    const addonData = {
-      name: body.name.trim(),
-      description: body.description.trim(),
-      base_price: parseFloat(body.base_price),
-      duration: parseInt(body.duration) || 0,
-      treatment_id: body.treatment_id || null,
-      consent_required: Boolean(body.consent_required),
-      consent_text: body.consent_required ? body.consent_text?.trim() : null,
-      is_active: body.is_active !== false, // Default to true
-    }
-
-    const { data, error } = await supabase
-      .from("treatment_addons")
-      .insert([addonData])
-      .select()
-      .single()
-
-    if (error) throw error
-
-    return NextResponse.json(data, { status: 201 })
+    console.log('✅ [API] Treatment addon created successfully')
+    return NextResponse.json(result, { status: 201 })
   } catch (error) {
-    console.error("Error creating treatment addon:", error)
+    console.error('❌ [API] Error in POST /api/treatment-addons:', error)
     return NextResponse.json(
-      { error: "Failed to create treatment addon" },
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
+      },
+      { status: 500 }
+    )
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  try {
+    console.log('🔍 [API] PUT /api/treatment-addons called')
+
+    const body = await request.json()
+    const { id, ...updates } = body
+
+    if (!id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Treatment addon ID is required',
+          source: 'error'
+        },
+        { status: 400 }
+      )
+    }
+
+    const result = await updateTreatmentAddon(id, updates)
+
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
+    }
+
+    console.log('✅ [API] Treatment addon updated successfully')
+    return NextResponse.json(result)
+  } catch (error) {
+    console.error('❌ [API] Error in PUT /api/treatment-addons:', error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
+      },
+      { status: 500 }
+    )
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    console.log('🔍 [API] DELETE /api/treatment-addons called')
+
+    const { searchParams } = new URL(request.url)
+    const id = searchParams.get('id')
+
+    if (!id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Treatment addon ID is required',
+          source: 'error'
+        },
+        { status: 400 }
+      )
+    }
+
+    const result = await deleteTreatmentAddon(id)
+
+    if (!result.success) {
+      return NextResponse.json(result, { status: 400 })
+    }
+
+    console.log('✅ [API] Treatment addon deleted successfully')
+    return NextResponse.json(result)
+  } catch (error) {
+    console.error('❌ [API] Error in DELETE /api/treatment-addons:', error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        source: 'error'
+      },
       { status: 500 }
     )
   }
