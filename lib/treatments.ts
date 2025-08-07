@@ -16,6 +16,16 @@ export interface Treatment {
     name: string
     color: string
   }
+  location_settings?: {
+    location_id: string;
+    is_available: boolean;
+    custom_price: number;
+    price_adjustment: number;
+    location: {
+      id: string;
+      name: string;
+    }
+  }[]
 }
 
 export interface TreatmentCategory {
@@ -279,6 +289,16 @@ export async function getTreatments(): Promise<{
           id,
           name,
           color
+        ),
+        location_settings:location_treatments(
+          location_id,
+          is_available:is_active,
+          custom_price:price,
+          price_adjustment,
+          location:locations(
+            id,
+            name
+          )
         )
       `)
       .order('name')
@@ -455,6 +475,16 @@ export async function getTreatmentById(id: string): Promise<{
           id,
           name,
           color
+        ),
+        location_settings:location_treatments(
+          location_id,
+          is_available:is_active,
+          custom_price:price,
+          price_adjustment,
+          location:locations(
+            id,
+            name
+          )
         )
       `)
       .eq('id', id)

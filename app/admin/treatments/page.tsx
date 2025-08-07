@@ -36,9 +36,14 @@ interface Treatment {
   }
   location_settings?: {
     location_id: string
-    location_name: string
-    custom_price?: number
+    location_name?: string
     is_available: boolean
+    custom_price?: number
+    price_adjustment: number
+    location?: {
+      id: string
+      name: string
+    }
   }[]
 }
 
@@ -649,14 +654,155 @@ export default function AdminTreatmentsPage() {
             </CardContent>
           </Card>
 
-          {/* Treatments Table */}
-          <TreatmentsTable
-            treatments={filteredTreatments}
-            onEdit={setEditingTreatment}
-            onDelete={handleDeleteTreatment}
-            addons={addons}
-            onRefresh={refreshData}
-          />
+          {/* Treatments List with Location Information */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Package className="h-5 w-5" />
+                Treatments
+                {selectedLocation !== "all" && (
+                  <Badge variant="outline" className="ml-2">
+                    <MapPin className="h-3 w-3 mr-1" />
+                    {selectedLocationName}
+                  </Badge>
+                )}
+              </CardTitle>
+              <CardDescription>
+                {filteredTreatments.length} treatments found
+                {selectedLocation !== "all" && " for selected location"}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {filteredTreatments.map((treatment) => (
+                  <div key={treatment.id} className="border rounded-lg p-4 space-y-3">
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-2">
+                          <h3 className="font-semibold text-lg">{treatment.name}</h3>
+                          {treatment.category && (
+                            <Badge 
+                              variant="secondary" 
+                              style={{ backgroundColor: treatment.category.color + '20', color: treatment.category.color }}
+                            >
+                              {treatment.category.name}
+                            </Badge>
+                          )}
+                          {!treatment.is_active && (
+                            <Badge variant="destructive">Inactive</Badge>
+                          )}
+                          {treatment.consent_required && (
+                            <Badge variant="outline" className="text-orange-600 border-orange-600">
+                              <AlertCircle className="h-3 w-3 mr-1" />
+                              Consent Required
+                            </Badge>
+                          )}
+                        </div>
+                        
+                        <p className="text-muted-foreground mb-3">{treatment.description}</p>
+                        
+                        <div className="flex items-center gap-4 text-sm">
+                          <div className="flex items-center gap-1">
+                            <Clock className="h-4 w-4 text-muted-foreground" />
+                            <span>{treatment.duration} min</span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <DollarSign className="h-4 w-4 text-muted-foreground" />
+                            <span>${treatment.base_price}</span>
+                          </div>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setEditingTreatment(treatment)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleDeleteTreatment(treatment.id)}
+                          className="text-red-600 hover:text-red-700"
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Location Assignments */}
+                    {treatment.location_settings && treatment.location_settings.length > 0 && (
+                      <div className="border-t pt-3">
+                        <h4 className="text-sm font-medium mb-2 flex items-center gap-1">
+                          <MapPin className="h-4 w-4" />
+                          Location Assignments ({treatment.location_settings.length})
+                        </h4>
+                        <div className="flex flex-wrap gap-2">
+                          {treatment.location_settings.map((locationSetting) => (
+                            <div
+                              key={locationSetting.location_id}
+                              className="flex items-center gap-2 bg-muted rounded-md px-3 py-1 text-sm"
+                            >
+                              <div className="flex items-center gap-1">
+                                <div className={`w-2 h-2 rounded-full ${
+                                  locationSetting.is_available ? 'bg-green-500' : 'bg-red-500'
+                                }`} />
+                                <span className="font-medium">
+                                  {locationSetting.location?.name || `Location ${locationSetting.location_id}`}
+                                </span>
+                              </div>
+                              
+                              {locationSetting.custom_price && locationSetting.custom_price !== treatment.base_price && (
+                                <Badge variant="outline" className="text-xs">
+                                  ${locationSetting.custom_price}
+                                </Badge>
+                              )}
+                              
+                              {locationSetting.price_adjustment !== 0 && (
+                                <Badge variant="outline" className="text-xs">
+                                  {locationSetting.price_adjustment > 0 ? '+' : ''}${locationSetting.price_adjustment}
+                                </Badge>
+                              )}
+                              
+                              {!locationSetting.is_available && (
+                                <Badge variant="destructive" className="text-xs">
+                                  Unavailable
+                                </Badge>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* No Location Assignments */}
+                    {(!treatment.location_settings || treatment.location_settings.length === 0) && (
+                      <div className="border-t pt-3">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                          <AlertCircle className="h-4 w-4" />
+                          <span>Not assigned to any locations</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {filteredTreatments.length === 0 && (
+                  <div className="text-center py-8 text-muted-foreground">
+                    <Package className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                    <p>No treatments found matching your criteria</p>
+                    {selectedLocation !== "all" && (
+                      <p className="text-sm mt-1">
+                        Try selecting "All Locations" or choose a different location
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="addons" className="space-y-4">

@@ -6,20 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import {
-  Search,
-  Clock,
-  DollarSign,
-  Sparkles,
-  Loader2,
-  AlertCircle,
-  Eye,
-  EyeOff,
-  Package,
-  MapPin,
-  Info,
-  CheckCircle,
-} from "lucide-react"
+import { Search, Clock, DollarSign, Sparkles, Loader2, AlertCircle, Eye, EyeOff, Package, MapPin, Info, CheckCircle } from 'lucide-react'
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { getTreatments, getTreatmentAddons, type Treatment, type TreatmentAddon } from "@/lib/treatments"
 import { getCategories, type Category } from "@/lib/categories"
@@ -112,13 +99,11 @@ export default function TreatmentsViewPage() {
 
     return treatment.location_settings
       .filter((ls) => ls.is_available)
-      .map((ls) => {
-        const location = locations.find((loc) => loc.id === ls.location_id)
-        return {
-          ...ls,
-          location: location,
-        }
-      })
+      .map((ls) => ({
+        ...ls,
+        location_name: ls.location?.name || 'Unknown Location',
+        location: ls.location,
+      }))
       .filter((ls) => ls.location) // Only include settings where we found the location
   }
 
@@ -422,11 +407,11 @@ export default function TreatmentsViewPage() {
                                 <div key={locationSetting.location_id} className="flex items-center justify-between">
                                   <Badge variant="outline" className="text-xs">
                                     <CheckCircle className="h-3 w-3 mr-1 text-green-600" />
-                                    {locationSetting.location?.name}
+                                    {locationSetting.location_name}
                                   </Badge>
-                                  {locationSetting.price && locationSetting.price !== treatment.base_price && (
+                                  {locationSetting.custom_price && locationSetting.custom_price !== treatment.base_price && (
                                     <span className="text-xs text-muted-foreground">
-                                      {formatPrice(locationSetting.price)}
+                                      {formatPrice(locationSetting.custom_price)}
                                     </span>
                                   )}
                                 </div>
