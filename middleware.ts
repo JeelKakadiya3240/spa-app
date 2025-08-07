@@ -1,4 +1,4 @@
-import { createServerClient } from '@supabase/ssr'
+import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
 export async function middleware(request: NextRequest) {
@@ -16,7 +16,7 @@ export async function middleware(request: NextRequest) {
         get(name: string) {
           return request.cookies.get(name)?.value
         },
-        set(name: string, value: string, options: any) {
+        set(name: string, value: string, options: CookieOptions) {
           request.cookies.set({
             name,
             value,
@@ -33,7 +33,7 @@ export async function middleware(request: NextRequest) {
             ...options,
           })
         },
-        remove(name: string, options: any) {
+        remove(name: string, options: CookieOptions) {
           request.cookies.set({
             name,
             value: '',
@@ -55,41 +55,46 @@ export async function middleware(request: NextRequest) {
   )
 
   // Check if user is authenticated
-  const { data: { user }, error } = await supabase.auth.getUser()
+  const { data: { user } } = await supabase.auth.getUser()
 
-  const isAuthPage = request.nextUrl.pathname === '/login'
-  const isPublicPage = request.nextUrl.pathname.startsWith('/first-visit') || 
-                      request.nextUrl.pathname.startsWith('/locations') ||
-                      request.nextUrl.pathname === '/'
+  // Define protected routes
+  const protectedRoutes = [
+    '/dashboard',
+    '/admin',
+    '/users',
+    '/clients',
+    '/appointments',
+    '/treatments',
+    '/packages',
+    '/reports',
+    '/settings',
+    '/staff-scheduling'
+  ]
 
-  // If user is not authenticated and trying to access protected routes
-  if (!user && !isAuthPage && !isPublicPage) {
-    return NextResponse.redirect(new URL('/login', request.url))
+  // Define public routes that don't require authentication
+  const publicRoutes = [
+    '/',
+    '/login',
+    '/client-login',
+    '/first-visit',
+    '/locations'
+  ]
+
+  const { pathname } = request.nextUrl
+
+  // Check if the current path is protected
+  const isProtectedRoute = protectedRoutes.some(route => pathname.startsWith(route))
+  const isPublicRoute = publicRoutes.some(route => pathname === route || pathname.startsWith(route))
+
+  // If it's a protected route and user is not authenticated, redirect to login
+  if (isProtectedRoute && !user) {
+    const loginUrl = new URL('/login', request.url)
+    loginUrl.searchParams.set('redirect', pathname)
+    return NextResponse.redirect(loginUrl)
   }
 
-  // If user is authenticated, check if they have a valid profile
-  if (user && !isAuthPage) {
-    try {
-      const { data: profile, error: profileError } = await supabase
-        .from('user_profiles')
-        .select('is_active')
-        .eq('id', user.id)
-        .single()
-
-      // If no profile or profile is inactive, redirect to login
-      if (profileError || !profile || !profile.is_active) {
-        // Clear the session
-        await supabase.auth.signOut()
-        return NextResponse.redirect(new URL('/login', request.url))
-      }
-    } catch (error) {
-      console.error('Profile check error:', error)
-      return NextResponse.redirect(new URL('/login', request.url))
-    }
-  }
-
-  // If authenticated user tries to access login page, redirect to dashboard
-  if (user && isAuthPage) {
+  // If user is authenticated and trying to access login page, redirect to dashboard
+  if (user && pathname === '/login') {
     return NextResponse.redirect(new URL('/dashboard', request.url))
   }
 

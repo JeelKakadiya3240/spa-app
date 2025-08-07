@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Loader2, CheckCircle, XCircle, AlertCircle, Users, UserPlus, UserCheck } from 'lucide-react'
+import { Loader2, CheckCircle, XCircle, AlertTriangle, Database, Users, Shield, Settings } from 'lucide-react'
 
 interface TestResult {
   name: string
@@ -17,7 +18,6 @@ interface TestResult {
 export default function UserSystemTester() {
   const [tests, setTests] = useState<TestResult[]>([])
   const [isRunning, setIsRunning] = useState(false)
-  const [summary, setSummary] = useState({ total: 0, passed: 0, failed: 0, warnings: 0 })
 
   const updateTest = (name: string, status: TestResult['status'], message: string, details?: any) => {
     setTests(prev => {
@@ -36,246 +36,270 @@ export default function UserSystemTester() {
   const runTests = async () => {
     setIsRunning(true)
     setTests([])
-    setSummary({ total: 0, passed: 0, failed: 0, warnings: 0 })
 
-    const testSuite = [
-      {
-        name: 'Database Connection',
-        test: async () => {
-          const response = await fetch('/api/diagnose/supabase')
-          const result = await response.json()
-          
-          if (!result.success) {
-            throw new Error(result.error || 'Connection failed')
-          }
-          
-          return result
-        }
-      },
-      {
-        name: 'User Profiles Table',
-        test: async () => {
-          const response = await fetch('/api/users')
-          const result = await response.json()
-          
-          if (!result.success) {
-            throw new Error(result.error || 'Failed to fetch users')
-          }
-          
-          return { userCount: result.users?.length || 0, source: result.source }
-        }
-      },
-      {
-        name: 'Authentication System',
-        test: async () => {
-          const response = await fetch('/api/auth/session')
-          const result = await response.json()
-          
-          return { 
-            authenticated: result.authenticated,
-            user: result.user?.email || 'Not authenticated'
-          }
-        }
-      },
-      {
-        name: 'User Creation API',
-        test: async () => {
-          // Test creating a user (this should work even if it fails due to validation)
-          const testUser = {
-            email: `test-${Date.now()}@example.com`,
-            full_name: 'Test User',
-            role: 'staff'
-          }
-          
-          const response = await fetch('/api/users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(testUser)
-          })
-          
-          const result = await response.json()
-          
-          // Even if creation fails, the API should respond properly
-          return { 
-            apiWorking: response.ok || response.status === 400,
-            message: result.message || result.error || 'API responded'
-          }
-        }
-      },
-      {
-        name: 'User Roles System',
-        test: async () => {
-          const response = await fetch('/api/users')
-          const result = await response.json()
-          
-          if (!result.success) {
-            throw new Error('Could not fetch users to test roles')
-          }
-          
-          const users = result.users || []
-          const roles = [...new Set(users.map((u: any) => u.role))]
-          
-          return {
-            totalUsers: users.length,
-            availableRoles: roles,
-            hasAdminRole: roles.includes('admin'),
-            hasManagerRole: roles.includes('manager'),
-            hasStaffRole: roles.includes('staff')
-          }
-        }
-      }
-    ]
-
-    for (const { name, test } of testSuite) {
-      updateTest(name, 'pending', 'Running test...')
+    // Test 1: Database Connection
+    updateTest('Database Connection', 'pending', 'Testing connection to Supabase...')
+    try {
+      const response = await fetch('/api/debug/environment')
+      const result = await response.json()
       
-      try {
-        const result = await test()
-        updateTest(name, 'success', 'Test passed', result)
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-        updateTest(name, 'error', errorMessage, { error: errorMessage })
+      if (result.success) {
+        updateTest('Database Connection', 'success', 'Successfully connected to database', result.data)
+      } else {
+        updateTest('Database Connection', 'error', result.error || 'Connection failed', result.details)
       }
-      
-      // Small delay between tests
-      await new Promise(resolve => setTimeout(resolve, 500))
+    } catch (error) {
+      updateTest('Database Connection', 'error', 'Failed to test connection', error)
     }
 
-    // Calculate summary
-    const finalTests = tests
-    const total = finalTests.length
-    const passed = finalTests.filter(t => t.status === 'success').length
-    const failed = finalTests.filter(t => t.status === 'error').length
-    const warnings = finalTests.filter(t => t.status === 'warning').length
-    
-    setSummary({ total, passed, failed, warnings })
+    // Test 2: Authentication System
+    updateTest('Authentication System', 'pending', 'Testing auth system...')
+    try {
+      const response = await fetch('/api/auth/session')
+      const result = await response.json()
+      
+      if (response.ok) {
+        updateTest('Authentication System', 'success', 'Auth system working', result)
+      } else {
+        updateTest('Authentication System', 'warning', 'Auth system accessible but no session', result)
+      }
+    } catch (error) {
+      updateTest('Authentication System', 'error', 'Auth system error', error)
+    }
+
+    // Test 3: User Profiles Table
+    updateTest('User Profiles', 'pending', 'Checking user profiles table...')
+    try {
+      const response = await fetch('/api/users')
+      const result = await response.json()
+      
+      if (response.ok && result.success) {
+        updateTest('User Profiles', 'success', `Found ${result.data?.length || 0} user profiles`, result.data)
+      } else {
+        updateTest('User Profiles', 'error', result.error || 'Failed to fetch users', result)
+      }
+    } catch (error) {
+      updateTest('User Profiles', 'error', 'Failed to check user profiles', error)
+    }
+
+    // Test 4: Locations System
+    updateTest('Locations System', 'pending', 'Testing locations...')
+    try {
+      const response = await fetch('/api/locations')
+      const result = await response.json()
+      
+      if (response.ok && result.success) {
+        updateTest('Locations System', 'success', `Found ${result.data?.length || 0} locations`, result.data)
+      } else {
+        updateTest('Locations System', 'error', result.error || 'Failed to fetch locations', result)
+      }
+    } catch (error) {
+      updateTest('Locations System', 'error', 'Failed to check locations', error)
+    }
+
+    // Test 5: Treatments System
+    updateTest('Treatments System', 'pending', 'Testing treatments...')
+    try {
+      const response = await fetch('/api/treatments')
+      const result = await response.json()
+      
+      if (response.ok && result.success) {
+        updateTest('Treatments System', 'success', `Found ${result.data?.length || 0} treatments`, result.data)
+      } else {
+        updateTest('Treatments System', 'error', result.error || 'Failed to fetch treatments', result)
+      }
+    } catch (error) {
+      updateTest('Treatments System', 'error', 'Failed to check treatments', error)
+    }
+
+    // Test 6: Environment Variables
+    updateTest('Environment Setup', 'pending', 'Checking environment variables...')
+    try {
+      const hasSupabaseUrl = !!process.env.NEXT_PUBLIC_SUPABASE_URL
+      const hasSupabaseKey = !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      
+      if (hasSupabaseUrl && hasSupabaseKey) {
+        updateTest('Environment Setup', 'success', 'Environment variables configured', {
+          supabaseUrl: hasSupabaseUrl,
+          supabaseKey: hasSupabaseKey
+        })
+      } else {
+        updateTest('Environment Setup', 'error', 'Missing environment variables', {
+          supabaseUrl: hasSupabaseUrl,
+          supabaseKey: hasSupabaseKey
+        })
+      }
+    } catch (error) {
+      updateTest('Environment Setup', 'error', 'Failed to check environment', error)
+    }
+
     setIsRunning(false)
   }
 
   const getStatusIcon = (status: TestResult['status']) => {
     switch (status) {
+      case 'pending':
+        return <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
       case 'success':
         return <CheckCircle className="h-4 w-4 text-green-500" />
       case 'error':
         return <XCircle className="h-4 w-4 text-red-500" />
       case 'warning':
-        return <AlertCircle className="h-4 w-4 text-yellow-500" />
-      case 'pending':
-        return <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
+        return <AlertTriangle className="h-4 w-4 text-yellow-500" />
       default:
         return null
     }
   }
 
-  const getStatusBadge = (status: TestResult['status']) => {
-    const variants = {
-      success: 'default',
-      error: 'destructive',
-      warning: 'secondary',
-      pending: 'outline'
-    } as const
-
-    return (
-      <Badge variant={variants[status] || 'outline'}>
-        {status.charAt(0).toUpperCase() + status.slice(1)}
-      </Badge>
-    )
+  const getStatusColor = (status: TestResult['status']) => {
+    switch (status) {
+      case 'success':
+        return 'bg-green-50 border-green-200'
+      case 'error':
+        return 'bg-red-50 border-red-200'
+      case 'warning':
+        return 'bg-yellow-50 border-yellow-200'
+      default:
+        return 'bg-gray-50 border-gray-200'
+    }
   }
 
+  const successCount = tests.filter(t => t.status === 'success').length
+  const errorCount = tests.filter(t => t.status === 'error').length
+  const warningCount = tests.filter(t => t.status === 'warning').length
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <Users className="h-6 w-6" />
-          <h2 className="text-2xl font-bold">User System Tester</h2>
-        </div>
-        <Button onClick={runTests} disabled={isRunning}>
-          {isRunning ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Running Tests...
-            </>
-          ) : (
-            <>
-              <UserCheck className="mr-2 h-4 w-4" />
-              Run User Tests
-            </>
-          )}
-        </Button>
-      </div>
-
-      {tests.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card>
-            <CardContent className="p-4">
-              <div className="text-2xl font-bold">{summary.total}</div>
-              <div className="text-sm text-muted-foreground">Total Tests</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="text-2xl font-bold text-green-600">{summary.passed}</div>
-              <div className="text-sm text-muted-foreground">Passed</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="text-2xl font-bold text-red-600">{summary.failed}</div>
-              <div className="text-sm text-muted-foreground">Failed</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="text-2xl font-bold text-yellow-600">{summary.warnings}</div>
-              <div className="text-sm text-muted-foreground">Warnings</div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      <div className="space-y-4">
-        {tests.map((test, index) => (
-          <Card key={index}>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-lg flex items-center space-x-2">
-                  {getStatusIcon(test.status)}
-                  <span>{test.name}</span>
-                </CardTitle>
-                {getStatusBadge(test.status)}
-              </div>
-            </CardHeader>
-            <CardContent>
-              <CardDescription className="mb-3">
-                {test.message}
-              </CardDescription>
-              
-              {test.details && (
-                <Alert>
-                  <AlertCircle className="h-4 w-4" />
-                  <AlertDescription>
-                    <pre className="text-xs overflow-x-auto">
-                      {JSON.stringify(test.details, null, 2)}
-                    </pre>
-                  </AlertDescription>
-                </Alert>
+    <div className="max-w-4xl mx-auto p-6 space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Settings className="h-5 w-5" />
+            User System Tester
+          </CardTitle>
+          <CardDescription>
+            Comprehensive testing of the spa management system components
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center gap-4 mb-6">
+            <Button 
+              onClick={runTests} 
+              disabled={isRunning}
+              className="flex items-center gap-2"
+            >
+              {isRunning ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Running Tests...
+                </>
+              ) : (
+                'Run System Tests'
               )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+            </Button>
+            
+            {tests.length > 0 && (
+              <div className="flex items-center gap-4">
+                <Badge variant="outline" className="text-green-600">
+                  ✓ {successCount} Passed
+                </Badge>
+                {warningCount > 0 && (
+                  <Badge variant="outline" className="text-yellow-600">
+                    ⚠ {warningCount} Warnings
+                  </Badge>
+                )}
+                {errorCount > 0 && (
+                  <Badge variant="outline" className="text-red-600">
+                    ✗ {errorCount} Failed
+                  </Badge>
+                )}
+              </div>
+            )}
+          </div>
 
-      {tests.length === 0 && !isRunning && (
+          {tests.length > 0 && (
+            <div className="space-y-4">
+              <Separator />
+              
+              <div className="grid gap-4">
+                {tests.map((test, index) => (
+                  <Card key={index} className={`${getStatusColor(test.status)} border`}>
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-center gap-3">
+                          {getStatusIcon(test.status)}
+                          <div>
+                            <h4 className="font-medium">{test.name}</h4>
+                            <p className="text-sm text-gray-600 mt-1">{test.message}</p>
+                          </div>
+                        </div>
+                        
+                        {test.details && (
+                          <Badge variant="outline" className="text-xs">
+                            Details Available
+                          </Badge>
+                        )}
+                      </div>
+                      
+                      {test.details && (
+                        <div className="mt-3 p-3 bg-white/50 rounded border">
+                          <pre className="text-xs overflow-auto max-h-32">
+                            {JSON.stringify(test.details, null, 2)}
+                          </pre>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tests.length === 0 && !isRunning && (
+            <Alert>
+              <Database className="h-4 w-4" />
+              <AlertDescription>
+                Click "Run System Tests" to verify all system components are working correctly.
+                This will test database connectivity, authentication, and core functionality.
+              </AlertDescription>
+            </Alert>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* System Overview */}
+      <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
-          <CardContent className="p-8 text-center">
-            <UserPlus className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-            <h3 className="text-lg font-semibold mb-2">Ready to Test User System</h3>
-            <p className="text-muted-foreground mb-4">
-              Click "Run User Tests" to test the user management system functionality.
-            </p>
+          <CardContent className="p-4 text-center">
+            <Database className="h-8 w-8 mx-auto mb-2 text-blue-500" />
+            <h3 className="font-medium">Database</h3>
+            <p className="text-sm text-gray-600">Supabase Connection</p>
           </CardContent>
         </Card>
-      )}
+        
+        <Card>
+          <CardContent className="p-4 text-center">
+            <Shield className="h-8 w-8 mx-auto mb-2 text-green-500" />
+            <h3 className="font-medium">Authentication</h3>
+            <p className="text-sm text-gray-600">User Auth System</p>
+          </CardContent>
+        </Card>
+        
+        <Card>
+          <CardContent className="p-4 text-center">
+            <Users className="h-8 w-8 mx-auto mb-2 text-purple-500" />
+            <h3 className="font-medium">User Management</h3>
+            <p className="text-sm text-gray-600">Profiles & Roles</p>
+          </CardContent>
+        </Card>
+        
+        <Card>
+          <CardContent className="p-4 text-center">
+            <Settings className="h-8 w-8 mx-auto mb-2 text-orange-500" />
+            <h3 className="font-medium">System Config</h3>
+            <p className="text-sm text-gray-600">Environment Setup</p>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }
