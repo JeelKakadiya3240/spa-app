@@ -1,95 +1,48 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceRoleClient, testDatabaseConnection } from '@/lib/supabase'
+import { getTreatments } from '@/lib/treatments'
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url)
-    const includeCategories = searchParams.get('include_categories') === 'true'
-    
     console.log('🔍 [API] GET /api/treatments called')
     
-    // Test database connection
-    const connectionTest = await testDatabaseConnection()
-    if (!connectionTest.success) {
-      console.warn('⚠️ [API] Database unavailable, using mock data')
-      return NextResponse.json({
-        success: true,
-        treatments: [],
-        source: 'mock',
-        error: connectionTest.error
-      })
-    }
+    const result = await getTreatments()
     
-    const supabase = createServiceRoleClient()
-    
-    // Get treatments with categories
-    const { data, error } = await supabase
-      .from('treatments')
-      .select(`
-        *,
-        category:treatment_categories(
-          id,
-          name,
-          color
-        )
-      `)
-      .order('name')
-    
-    if (error) {
-      console.error('❌ [API] Database error fetching treatments:', error)
+    if (!result.success) {
+      console.error('❌ [API] Failed to get treatments:', result.error)
       return NextResponse.json({
         success: false,
+        error: result.error,
         treatments: [],
-        source: 'database',
-        error: error.message
+        source: 'error'
       }, { status: 500 })
     }
     
-    // Map the data to ensure proper structure
-    const mappedTreatments = (data || []).map(treatment => ({
-      ...treatment,
-      treatment_categories: treatment.category_id || '',
-      consent_required: treatment.requires_consent || false,
-    }))
-    
-    let categories = []
-    if (includeCategories) {
-      const { data: categoriesData, error: categoriesError } = await supabase
-        .from('treatment_categories')
-        .select('*')
-        .order('name')
-      
-      if (!categoriesError) {
-        categories = categoriesData || []
-      }
-    }
-    
-    console.log(`✅ [API] Returning ${mappedTreatments.length} treatments from database`)
+    console.log(`✅ [API] Treatments response prepared: {"treatmentsCount":${result.treatments?.length || 0},"source":"${result.source}"}`)
     
     return NextResponse.json({
       success: true,
-      treatments: mappedTreatments,
-      categories: categories,
-      source: 'database'
+      treatments: result.treatments || [],
+      source: result.source,
+      count: result.treatments?.length || 0
     })
     
   } catch (error) {
-    console.error('❌ [API] Error in GET /api/treatments:', error)
+    console.error('❌ [API] Error in treatments endpoint:', error)
+    
     return NextResponse.json({
       success: false,
+      error: error instanceof Error ? error.message : 'Unknown error',
       treatments: [],
-      source: 'error',
-      error: error instanceof Error ? error.message : 'Unknown error'
+      source: 'error'
     }, { status: 500 })
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    console.log('🔍 [API] POST /api/treatments called')
-    
     const body = await request.json()
-    console.log('📝 [API] Create treatment data:', body)
+    console.log('🔍 [API] POST /api/treatments called with:', body.name)
     
     // Test database connection
     const connectionTest = await testDatabaseConnection()
@@ -103,33 +56,37 @@ export async function POST(request: NextRequest) {
     }
     
     // Validate required fields
-    if (!body.name || !body.base_price || !body.duration) {
-      return NextResponse.json({
-        success: false,
-        source: 'validation',
-        error: 'Missing required fields: name, base_price, duration'
-      }, { status: 400 })
+    const requiredFields = ['name', 'base_price', 'duration', 'category_id']
+    for (const field of requiredFields) {
+      if (!body[field]) {
+        return NextResponse.json({
+          success: false,
+          source: 'validation',
+          error: `Missing required field: ${field}`
+        }, { status: 400 })
+      }
     }
     
     const supabase = createServiceRoleClient()
     
-    // Prepare treatment data for creation
+    // Prepare treatment data
     const treatmentData = {
       name: body.name,
       description: body.description || '',
       base_price: parseFloat(body.base_price),
       duration: parseInt(body.duration),
-      category_id: body.treatment_categories || null,
-      is_active: body.is_active !== false,
-      requires_consent: body.consent_required || false,
+      category_id: body.category_id,
+      requires_consent: body.requires_consent || false,
       consent_text: body.consent_text || '',
+      is_active: body.is_active !== undefined ? body.is_active : true,
       created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
     }
     
     console.log('🔄 [API] Creating treatment with data:', treatmentData)
     
-    const { data, error } = await supabase
+    // Create the treatment
+    const { data: treatment, error: treatmentError } = await supabase
       .from('treatments')
       .insert(treatmentData)
       .select(`
@@ -142,20 +99,49 @@ export async function POST(request: NextRequest) {
       `)
       .single()
     
-    if (error) {
-      console.error('❌ [API] Database error creating treatment:', error)
+    if (treatmentError) {
+      console.error('❌ [API] Database error creating treatment:', treatmentError)
       return NextResponse.json({
         success: false,
         source: 'database',
-        error: error.message
+        error: treatmentError.message
       }, { status: 500 })
+    }
+    
+    // Handle location settings if provided
+    if (body.location_settings && Array.isArray(body.location_settings) && body.location_settings.length > 0) {
+      console.log('🔄 [API] Creating location settings:', body.location_settings.length)
+      
+      // Prepare location settings data
+      const locationSettingsData = body.location_settings.map((setting: any) => ({
+        treatment_id: treatment.id,
+        location_id: setting.location_id,
+        is_available: setting.is_available || false,
+        custom_price: setting.custom_price || null,
+        price_adjustment: setting.price_adjustment || 0,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }))
+      
+      // Insert location settings
+      const { error: locationError } = await supabase
+        .from('treatment_location_settings')
+        .insert(locationSettingsData)
+      
+      if (locationError) {
+        console.error('❌ [API] Database error creating location settings:', locationError)
+        // Don't fail the entire operation, just log the error
+        console.warn('⚠️ [API] Treatment created but location settings failed')
+      } else {
+        console.log('✅ [API] Location settings created successfully')
+      }
     }
     
     // Map the response data
     const mappedTreatment = {
-      ...data,
-      treatment_categories: data.category_id || '',
-      consent_required: data.requires_consent || false,
+      ...treatment,
+      treatment_categories: treatment.category_id || '',
+      consent_required: treatment.requires_consent || false,
     }
     
     console.log('✅ [API] Treatment created successfully:', mappedTreatment.name)
@@ -167,10 +153,10 @@ export async function POST(request: NextRequest) {
     })
     
   } catch (error) {
-    console.error('❌ [API] Error in POST /api/treatments:', error)
+    console.error('❌ [API] Error creating treatment:', error)
+    
     return NextResponse.json({
       success: false,
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }, { status: 500 })
   }
@@ -214,14 +200,15 @@ export async function PUT(request: NextRequest) {
     if (body.description !== undefined) updateData.description = body.description
     if (body.base_price !== undefined) updateData.base_price = parseFloat(body.base_price)
     if (body.duration !== undefined) updateData.duration = parseInt(body.duration)
-    if (body.treatment_categories !== undefined) updateData.category_id = body.treatment_categories
+    if (body.category_id !== undefined) updateData.category_id = body.category_id
     if (body.is_active !== undefined) updateData.is_active = body.is_active
-    if (body.consent_required !== undefined) updateData.requires_consent = body.consent_required
+    if (body.requires_consent !== undefined) updateData.requires_consent = body.requires_consent
     if (body.consent_text !== undefined) updateData.consent_text = body.consent_text
     
     console.log('🔄 [API] Updating treatment with data:', updateData)
     console.log('🔄 [API] Treatment ID:', body.id)
     
+    // Update the treatment
     const { data, error } = await supabase
       .from('treatments')
       .update(updateData)
@@ -257,6 +244,46 @@ export async function PUT(request: NextRequest) {
         source: 'database',
         error: 'No data returned from update operation'
       }, { status: 404 })
+    }
+    
+    // Handle location settings update if provided
+    if (body.location_settings && Array.isArray(body.location_settings)) {
+      console.log('🔄 [API] Updating location settings:', body.location_settings.length)
+      
+      // First, delete existing location settings
+      const { error: deleteError } = await supabase
+        .from('treatment_location_settings')
+        .delete()
+        .eq('treatment_id', body.id)
+      
+      if (deleteError) {
+        console.error('❌ [API] Error deleting existing location settings:', deleteError)
+      } else {
+        console.log('✅ [API] Existing location settings deleted')
+      }
+      
+      // Insert new location settings if any are provided
+      if (body.location_settings.length > 0) {
+        const locationSettingsData = body.location_settings.map((setting: any) => ({
+          treatment_id: body.id,
+          location_id: setting.location_id,
+          is_available: setting.is_available || false,
+          custom_price: setting.custom_price || null,
+          price_adjustment: setting.price_adjustment || 0,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        }))
+        
+        const { error: insertError } = await supabase
+          .from('treatment_location_settings')
+          .insert(locationSettingsData)
+        
+        if (insertError) {
+          console.error('❌ [API] Error inserting new location settings:', insertError)
+        } else {
+          console.log('✅ [API] New location settings inserted')
+        }
+      }
     }
     
     // Map the response data
@@ -335,6 +362,20 @@ export async function DELETE(request: NextRequest) {
       }, { status: 500 })
     }
     
+    // Also soft delete location settings
+    const { error: locationError } = await supabase
+      .from('treatment_location_settings')
+      .update({ 
+        is_available: false,
+        updated_at: new Date().toISOString()
+      })
+      .eq('treatment_id', id)
+    
+    if (locationError) {
+      console.error('❌ [API] Error updating location settings:', locationError)
+      // Don't fail the operation, just log the error
+    }
+    
     console.log('✅ [API] Treatment soft deleted successfully')
     
     return NextResponse.json({
@@ -344,9 +385,9 @@ export async function DELETE(request: NextRequest) {
     
   } catch (error) {
     console.error('❌ [API] Error in DELETE /api/treatments:', error)
+    
     return NextResponse.json({
       success: false,
-      source: 'error',
       error: error instanceof Error ? error.message : 'Unknown error'
     }, { status: 500 })
   }

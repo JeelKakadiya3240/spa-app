@@ -1,61 +1,99 @@
-import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
+import { createServerClient } from '@supabase/ssr'
+import { NextResponse, type NextRequest } from 'next/server'
 
-export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl
-  
-  console.log(`🔍 [MIDDLEWARE] Processing: ${pathname}`)
-  
-  // Get auth token from cookies
-  const authToken = request.cookies.get('auth-token')?.value
-  console.log(`🔍 [MIDDLEWARE] Auth token: ${authToken || 'none'}`)
-  
-  const isAuthenticated = authToken === 'authenticated'
-  console.log(`🔍 [MIDDLEWARE] Is authenticated: ${isAuthenticated}`)
-  
-  // Define route types
-  const publicRoutes = ['/login', '/api', '/_next', '/favicon.ico']
-  const protectedRoutes = ['/dashboard', '/admin', '/users', '/clients', '/treatments', '/packages', '/appointments', '/reports', '/settings', '/booking', '/locations', '/staff-scheduling', '/test-', '/enhanced-booking', '/integrated-booking', '/my-account']
-  
-  const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route))
-  const isProtectedRoute = protectedRoutes.some(route => pathname.startsWith(route))
-  
-  // Handle root route
-  if (pathname === '/') {
-    if (isAuthenticated) {
-      console.log(`✅ [MIDDLEWARE] Authenticated user at root, redirecting to dashboard`)
-      return NextResponse.redirect(new URL('/dashboard', request.url))
-    } else {
-      console.log(`✅ [MIDDLEWARE] Unauthenticated user at root, allowing access to landing page`)
-      return NextResponse.next()
+export async function middleware(request: NextRequest) {
+  let response = NextResponse.next({
+    request: {
+      headers: request.headers,
+    },
+  })
+
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        get(name: string) {
+          return request.cookies.get(name)?.value
+        },
+        set(name: string, value: string, options: any) {
+          request.cookies.set({
+            name,
+            value,
+            ...options,
+          })
+          response = NextResponse.next({
+            request: {
+              headers: request.headers,
+            },
+          })
+          response.cookies.set({
+            name,
+            value,
+            ...options,
+          })
+        },
+        remove(name: string, options: any) {
+          request.cookies.set({
+            name,
+            value: '',
+            ...options,
+          })
+          response = NextResponse.next({
+            request: {
+              headers: request.headers,
+            },
+          })
+          response.cookies.set({
+            name,
+            value: '',
+            ...options,
+          })
+        },
+      },
     }
+  )
+
+  // Check if user is authenticated
+  const { data: { user }, error } = await supabase.auth.getUser()
+
+  const isAuthPage = request.nextUrl.pathname === '/login'
+  const isPublicPage = request.nextUrl.pathname.startsWith('/first-visit') || 
+                      request.nextUrl.pathname.startsWith('/locations') ||
+                      request.nextUrl.pathname === '/'
+
+  // If user is not authenticated and trying to access protected routes
+  if (!user && !isAuthPage && !isPublicPage) {
+    return NextResponse.redirect(new URL('/login', request.url))
   }
-  
-  // Handle login route
-  if (pathname === '/login') {
-    if (isAuthenticated) {
-      console.log(`✅ [MIDDLEWARE] Authenticated user accessing login, redirecting to dashboard`)
-      return NextResponse.redirect(new URL('/dashboard', request.url))
-    } else {
-      console.log(`✅ [MIDDLEWARE] Unauthenticated user accessing login, allowing`)
-      return NextResponse.next()
-    }
-  }
-  
-  // Handle protected routes
-  if (isProtectedRoute) {
-    if (!isAuthenticated) {
-      console.log(`❌ [MIDDLEWARE] Unauthenticated user accessing protected route, redirecting to login`)
+
+  // If user is authenticated, check if they have a valid profile
+  if (user && !isAuthPage) {
+    try {
+      const { data: profile, error: profileError } = await supabase
+        .from('user_profiles')
+        .select('is_active')
+        .eq('id', user.id)
+        .single()
+
+      // If no profile or profile is inactive, redirect to login
+      if (profileError || !profile || !profile.is_active) {
+        // Clear the session
+        await supabase.auth.signOut()
+        return NextResponse.redirect(new URL('/login', request.url))
+      }
+    } catch (error) {
+      console.error('Profile check error:', error)
       return NextResponse.redirect(new URL('/login', request.url))
-    } else {
-      console.log(`✅ [MIDDLEWARE] Authenticated user accessing protected route, allowing`)
-      return NextResponse.next()
     }
   }
-  
-  // Handle public routes and everything else
-  console.log(`✅ [MIDDLEWARE] Request allowed to continue`)
-  return NextResponse.next()
+
+  // If authenticated user tries to access login page, redirect to dashboard
+  if (user && isAuthPage) {
+    return NextResponse.redirect(new URL('/dashboard', request.url))
+  }
+
+  return response
 }
 
 export const config = {
@@ -65,7 +103,8 @@ export const config = {
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
+     * - public folder
      */
-    '/((?!_next/static|_next/image|favicon.ico).*)',
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 }

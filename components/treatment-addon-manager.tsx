@@ -13,20 +13,34 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Plus, Edit, Trash2, MoreHorizontal, Clock, DollarSign, AlertCircle, CheckCircle, Package, Settings, RefreshCw } from 'lucide-react'
+import { Checkbox } from "@/components/ui/checkbox"
+import { Plus, Edit, Trash2, MoreHorizontal, Clock, DollarSign, AlertCircle, Package, Settings, RefreshCw, Link } from 'lucide-react'
 import { toast } from "@/hooks/use-toast"
 
 interface TreatmentAddon {
   id: string
   name: string
   description: string
-  base_price: number
+  price: number
   duration: number
   is_active: boolean
-  consent_required?: boolean
-  consent_text?: string | null
   created_at: string
   updated_at: string
+  assigned_treatments?: {
+    treatment_id: string
+    treatment_name?: string
+    custom_price?: number
+    is_available: boolean
+  }[]
+}
+
+interface Treatment {
+  id: string
+  name: string
+  description: string
+  duration: number
+  base_price: number
+  is_active: boolean
 }
 
 interface TreatmentAddonManagerProps {
@@ -36,18 +50,27 @@ interface TreatmentAddonManagerProps {
 
 export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddonManagerProps) {
   const [localAddons, setLocalAddons] = useState<TreatmentAddon[]>([])
+  const [treatments, setTreatments] = useState<Treatment[]>([])
   const [loading, setLoading] = useState(true)
+  const [treatmentsLoading, setTreatmentsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [editingAddon, setEditingAddon] = useState<TreatmentAddon | null>(null)
+  const [assignmentsDialogOpen, setAssignmentsDialogOpen] = useState(false)
+  const [selectedAddonForAssignment, setSelectedAddonForAssignment] = useState<TreatmentAddon | null>(null)
   const [formData, setFormData] = useState({
     name: "",
     description: "",
-    base_price: "",
+    price: "",
     duration: "",
-    consent_required: false,
-    consent_text: "",
   })
+  const [treatmentAssignments, setTreatmentAssignments] = useState<{
+    [treatmentId: string]: {
+      assigned: boolean
+      custom_price?: number
+      is_available: boolean
+    }
+  }>({})
 
   // Load addons from API
   const loadAddons = async () => {
@@ -81,8 +104,48 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
     }
   }
 
+  // Load treatments from API
+  const loadTreatments = async () => {
+    setTreatmentsLoading(true)
+    try {
+      console.log("🔍 [ADDON-MANAGER] Loading treatments from API...")
+      const response = await fetch('/api/treatments')
+      
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+      }
+
+      const data = await response.json()
+      console.log("✅ [ADDON-MANAGER] Treatments loaded:", data)
+
+      if (data.success && Array.isArray(data.treatments)) {
+        setTreatments(data.treatments.filter((t: Treatment) => t.is_active))
+      } else {
+        // Fallback treatments
+        setTreatments([
+          { id: '1', name: 'Relaxing Massage', description: 'Full body relaxation', duration: 60, base_price: 80, is_active: true },
+          { id: '2', name: 'Deep Tissue Massage', description: 'Therapeutic deep tissue work', duration: 90, base_price: 120, is_active: true },
+          { id: '3', name: 'Hot Stone Massage', description: 'Heated stone therapy', duration: 75, base_price: 100, is_active: true },
+          { id: '4', name: 'Facial Treatment', description: 'Rejuvenating facial', duration: 45, base_price: 70, is_active: true },
+        ])
+      }
+    } catch (error) {
+      console.error("❌ [ADDON-MANAGER] Error loading treatments:", error)
+      // Use fallback treatments
+      setTreatments([
+        { id: '1', name: 'Relaxing Massage', description: 'Full body relaxation', duration: 60, base_price: 80, is_active: true },
+        { id: '2', name: 'Deep Tissue Massage', description: 'Therapeutic deep tissue work', duration: 90, base_price: 120, is_active: true },
+        { id: '3', name: 'Hot Stone Massage', description: 'Heated stone therapy', duration: 75, base_price: 100, is_active: true },
+        { id: '4', name: 'Facial Treatment', description: 'Rejuvenating facial', duration: 45, base_price: 70, is_active: true },
+      ])
+    } finally {
+      setTreatmentsLoading(false)
+    }
+  }
+
   useEffect(() => {
     loadAddons()
+    loadTreatments()
   }, [])
 
   // Reset form
@@ -90,17 +153,15 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
     setFormData({
       name: "",
       description: "",
-      base_price: "",
+      price: "",
       duration: "",
-      consent_required: false,
-      consent_text: "",
     })
   }
 
   // Handle create addon
   const handleCreateAddon = async () => {
     try {
-      if (!formData.name || !formData.base_price) {
+      if (!formData.name || !formData.price) {
         toast({
           title: "Error",
           description: "Name and price are required",
@@ -119,10 +180,8 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
         body: JSON.stringify({
           name: formData.name,
           description: formData.description,
-          base_price: parseFloat(formData.base_price),
+          price: parseFloat(formData.price),
           duration: parseInt(formData.duration) || 0,
-          consent_required: formData.consent_required,
-          consent_text: formData.consent_required ? formData.consent_text : null,
         }),
       })
 
@@ -171,10 +230,8 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
         body: JSON.stringify({
           name: formData.name,
           description: formData.description,
-          base_price: parseFloat(formData.base_price),
+          price: parseFloat(formData.price),
           duration: parseInt(formData.duration) || 0,
-          consent_required: formData.consent_required,
-          consent_text: formData.consent_required ? formData.consent_text : null,
         }),
       })
 
@@ -298,17 +355,88 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
     }
   }
 
-  // Open edit dialog
+  // Open edit dialog with proper null checks
   const openEditDialog = (addon: TreatmentAddon) => {
     setEditingAddon(addon)
     setFormData({
-      name: addon.name,
-      description: addon.description,
-      base_price: addon.base_price.toString(),
-      duration: addon.duration.toString(),
-      consent_required: addon.consent_required || false,
-      consent_text: addon.consent_text || "",
+      name: addon.name || "",
+      description: addon.description || "",
+      price: (addon.price !== undefined && addon.price !== null) ? addon.price.toString() : "",
+      duration: (addon.duration !== undefined && addon.duration !== null) ? addon.duration.toString() : "0",
     })
+  }
+
+  // Open assignments dialog
+  const openAssignmentsDialog = (addon: TreatmentAddon) => {
+    setSelectedAddonForAssignment(addon)
+    
+    // Initialize treatment assignments state
+    const assignments: typeof treatmentAssignments = {}
+    treatments.forEach(treatment => {
+      const existingAssignment = addon.assigned_treatments?.find(
+        a => a.treatment_id === treatment.id
+      )
+      assignments[treatment.id] = {
+        assigned: !!existingAssignment,
+        custom_price: existingAssignment?.custom_price,
+        is_available: existingAssignment?.is_available ?? true
+      }
+    })
+    setTreatmentAssignments(assignments)
+    setAssignmentsDialogOpen(true)
+  }
+
+  // Handle save assignments
+  const handleSaveAssignments = async () => {
+    if (!selectedAddonForAssignment) return
+
+    try {
+      console.log("🔍 [ADDON-MANAGER] Saving assignments:", treatmentAssignments)
+
+      const assignments = Object.entries(treatmentAssignments)
+        .filter(([_, assignment]) => assignment.assigned)
+        .map(([treatmentId, assignment]) => ({
+          treatment_id: treatmentId,
+          custom_price: assignment.custom_price,
+          is_available: assignment.is_available
+        }))
+
+      const response = await fetch(`/api/treatment-addons/${selectedAddonForAssignment.id}/assignments`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ assignments }),
+      })
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+      }
+
+      const data = await response.json()
+      
+      if (data.success) {
+        // Refresh addons to get updated assignments
+        await loadAddons()
+        
+        setAssignmentsDialogOpen(false)
+        setSelectedAddonForAssignment(null)
+        
+        toast({
+          title: "Success",
+          description: "Treatment assignments updated successfully",
+        })
+      } else {
+        throw new Error(data.error || "Failed to update assignments")
+      }
+    } catch (error) {
+      console.error("❌ [ADDON-MANAGER] Error saving assignments:", error)
+      toast({
+        title: "Error",
+        description: "Failed to update treatment assignments",
+        variant: "destructive",
+      })
+    }
   }
 
   // Calculate statistics
@@ -316,13 +444,13 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
     total: localAddons.length,
     active: localAddons.filter(a => a.is_active).length,
     inactive: localAddons.filter(a => !a.is_active).length,
-    consentRequired: localAddons.filter(a => a.consent_required).length,
     avgPrice: localAddons.length > 0 
-      ? Math.round(localAddons.reduce((acc, a) => acc + a.base_price, 0) / localAddons.length)
+      ? Math.round(localAddons.reduce((acc, a) => acc + (a.price || 0), 0) / localAddons.length)
       : 0,
     avgDuration: localAddons.length > 0
-      ? Math.round(localAddons.reduce((acc, a) => acc + a.duration, 0) / localAddons.length)
+      ? Math.round(localAddons.reduce((acc, a) => acc + (a.duration || 0), 0) / localAddons.length)
       : 0,
+    totalAssignments: localAddons.reduce((acc, a) => acc + (a.assigned_treatments?.length || 0), 0)
   }
 
   if (loading) {
@@ -396,7 +524,7 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h2 className="text-2xl font-bold">Treatment Add-ons</h2>
-          <p className="text-muted-foreground">Manage additional services and enhancements</p>
+          <p className="text-muted-foreground">Manage additional services and treatment assignments</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={loadAddons}>
@@ -427,13 +555,13 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Consent Required</CardTitle>
-            <AlertCircle className="h-4 w-4 text-orange-500" />
+            <CardTitle className="text-sm font-medium">Assignments</CardTitle>
+            <Link className="h-4 w-4 text-blue-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-orange-600">{stats.consentRequired}</div>
+            <div className="text-2xl font-bold text-blue-600">{stats.totalAssignments}</div>
             <p className="text-xs text-muted-foreground">
-              Require client consent
+              Treatment assignments
             </p>
           </CardContent>
         </Card>
@@ -454,10 +582,10 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Avg Duration</CardTitle>
-            <Clock className="h-4 w-4 text-blue-500" />
+            <Clock className="h-4 w-4 text-orange-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-blue-600">{stats.avgDuration} min</div>
+            <div className="text-2xl font-bold text-orange-600">{stats.avgDuration} min</div>
             <p className="text-xs text-muted-foreground">
               Average duration
             </p>
@@ -473,7 +601,7 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
             Treatment Add-ons
           </CardTitle>
           <CardDescription>
-            Manage additional services that can be added to treatments
+            Manage additional services and their treatment assignments
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -484,8 +612,8 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
                 <TableHead>Description</TableHead>
                 <TableHead>Price</TableHead>
                 <TableHead>Duration</TableHead>
+                <TableHead>Assignments</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Consent</TableHead>
                 <TableHead className="w-[70px]">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -498,9 +626,25 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
                       {addon.description || "No description"}
                     </div>
                   </TableCell>
-                  <TableCell>${addon.base_price}</TableCell>
+                  <TableCell>${addon.price || 0}</TableCell>
                   <TableCell>
-                    {addon.duration > 0 ? `${addon.duration} min` : "No time added"}
+                    {(addon.duration || 0) > 0 ? `${addon.duration} min` : "No time added"}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="secondary" className="flex items-center gap-1">
+                        <Link className="h-3 w-3" />
+                        {addon.assigned_treatments?.length || 0}
+                      </Badge>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openAssignmentsDialog(addon)}
+                        className="h-6 px-2 text-xs"
+                      >
+                        Manage
+                      </Button>
+                    </div>
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
@@ -515,19 +659,6 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
                     </div>
                   </TableCell>
                   <TableCell>
-                    {addon.consent_required ? (
-                      <Badge variant="outline" className="text-orange-600 border-orange-600">
-                        <AlertCircle className="h-3 w-3 mr-1" />
-                        Required
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-green-600 border-green-600">
-                        <CheckCircle className="h-3 w-3 mr-1" />
-                        Not Required
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" className="h-8 w-8 p-0">
@@ -538,6 +669,10 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
                         <DropdownMenuItem onClick={() => openEditDialog(addon)}>
                           <Edit className="h-4 w-4 mr-2" />
                           Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => openAssignmentsDialog(addon)}>
+                          <Link className="h-4 w-4 mr-2" />
+                          Assignments
                         </DropdownMenuItem>
                         <DropdownMenuItem 
                           onClick={() => handleDeleteAddon(addon.id)}
@@ -594,14 +729,14 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
-                <Label htmlFor="base_price">Price ($) *</Label>
+                <Label htmlFor="price">Price ($) *</Label>
                 <Input
-                  id="base_price"
+                  id="price"
                   type="number"
                   min="0"
                   step="0.01"
-                  value={formData.base_price}
-                  onChange={(e) => setFormData({ ...formData, base_price: e.target.value })}
+                  value={formData.price}
+                  onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                   placeholder="25.00"
                 />
               </div>
@@ -617,26 +752,6 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
                 />
               </div>
             </div>
-            <div className="flex items-center space-x-2">
-              <Switch
-                id="consent_required"
-                checked={formData.consent_required}
-                onCheckedChange={(checked) => setFormData({ ...formData, consent_required: checked })}
-              />
-              <Label htmlFor="consent_required">Requires client consent</Label>
-            </div>
-            {formData.consent_required && (
-              <div className="grid gap-2">
-                <Label htmlFor="consent_text">Consent Text</Label>
-                <Textarea
-                  id="consent_text"
-                  value={formData.consent_text}
-                  onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
-                  placeholder="Enter consent warning or information..."
-                  rows={3}
-                />
-              </div>
-            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsCreateDialogOpen(false)}>
@@ -679,14 +794,14 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
-                  <Label htmlFor="edit-base_price">Price ($) *</Label>
+                  <Label htmlFor="edit-price">Price ($) *</Label>
                   <Input
-                    id="edit-base_price"
+                    id="edit-price"
                     type="number"
                     min="0"
                     step="0.01"
-                    value={formData.base_price}
-                    onChange={(e) => setFormData({ ...formData, base_price: e.target.value })}
+                    value={formData.price}
+                    onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                     placeholder="25.00"
                   />
                 </div>
@@ -702,26 +817,6 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
                   />
                 </div>
               </div>
-              <div className="flex items-center space-x-2">
-                <Switch
-                  id="edit-consent_required"
-                  checked={formData.consent_required}
-                  onCheckedChange={(checked) => setFormData({ ...formData, consent_required: checked })}
-                />
-                <Label htmlFor="edit-consent_required">Requires client consent</Label>
-              </div>
-              {formData.consent_required && (
-                <div className="grid gap-2">
-                  <Label htmlFor="edit-consent_text">Consent Text</Label>
-                  <Textarea
-                    id="edit-consent_text"
-                    value={formData.consent_text}
-                    onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
-                    placeholder="Enter consent warning or information..."
-                    rows={3}
-                  />
-                </div>
-              )}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setEditingAddon(null)}>
@@ -732,6 +827,117 @@ export function TreatmentAddonManager({ addons, onAddonsChange }: TreatmentAddon
           </DialogContent>
         </Dialog>
       )}
+
+      {/* Treatment Assignments Dialog */}
+      <Dialog open={assignmentsDialogOpen} onOpenChange={setAssignmentsDialogOpen}>
+        <DialogContent className="sm:max-w-[700px] max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Link className="h-5 w-5" />
+              Treatment Assignments
+            </DialogTitle>
+            <DialogDescription>
+              Assign "{selectedAddonForAssignment?.name}" to specific treatments
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            {treatmentsLoading ? (
+              <div className="space-y-4">
+                {[...Array(4)].map((_, i) => (
+                  <div key={i} className="flex items-center space-x-4">
+                    <Skeleton className="h-4 w-4" />
+                    <Skeleton className="h-4 w-48" />
+                    <Skeleton className="h-4 w-24" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {treatments.map((treatment) => (
+                  <div key={treatment.id} className="border rounded-lg p-4">
+                    <div className="flex items-start gap-4">
+                      <Checkbox
+                        checked={treatmentAssignments[treatment.id]?.assigned || false}
+                        onCheckedChange={(checked) => {
+                          setTreatmentAssignments(prev => ({
+                            ...prev,
+                            [treatment.id]: {
+                              ...prev[treatment.id],
+                              assigned: !!checked,
+                              is_available: prev[treatment.id]?.is_available ?? true
+                            }
+                          }))
+                        }}
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between mb-2">
+                          <div>
+                            <h4 className="font-medium">{treatment.name}</h4>
+                            <p className="text-sm text-muted-foreground">{treatment.description}</p>
+                          </div>
+                          <div className="text-sm text-muted-foreground">
+                            {treatment.duration} min • ${treatment.base_price}
+                          </div>
+                        </div>
+                        
+                        {treatmentAssignments[treatment.id]?.assigned && (
+                          <div className="grid grid-cols-2 gap-4 mt-3">
+                            <div className="grid gap-2">
+                              <Label htmlFor={`custom-price-${treatment.id}`} className="text-xs">
+                                Custom Price ($)
+                              </Label>
+                              <Input
+                                id={`custom-price-${treatment.id}`}
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder={`Default: ${selectedAddonForAssignment?.price || 0}`}
+                                value={treatmentAssignments[treatment.id]?.custom_price || ''}
+                                onChange={(e) => {
+                                  setTreatmentAssignments(prev => ({
+                                    ...prev,
+                                    [treatment.id]: {
+                                      ...prev[treatment.id],
+                                      custom_price: e.target.value ? parseFloat(e.target.value) : undefined
+                                    }
+                                  }))
+                                }}
+                              />
+                            </div>
+                            <div className="flex items-center space-x-2 mt-6">
+                              <Switch
+                                checked={treatmentAssignments[treatment.id]?.is_available ?? true}
+                                onCheckedChange={(checked) => {
+                                  setTreatmentAssignments(prev => ({
+                                    ...prev,
+                                    [treatment.id]: {
+                                      ...prev[treatment.id],
+                                      is_available: checked
+                                    }
+                                  }))
+                                }}
+                              />
+                              <Label className="text-xs">Available</Label>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAssignmentsDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleSaveAssignments}>
+              Save Assignments
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -6,21 +6,38 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const addon = await getTreatmentAddonById(params.id)
+    console.log('🔍 [API] GET /api/treatment-addons/[id] called:', params.id)
     
-    if (!addon) {
+    if (!params.id) {
       return NextResponse.json(
-        { error: 'Treatment addon not found' },
+        { 
+          success: false,
+          error: 'Addon ID is required' 
+        },
+        { status: 400 }
+      )
+    }
+
+    const result = await getTreatmentAddonById(params.id)
+    
+    if (!result.success || !result.addon) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: 'Treatment addon not found'
+        },
         { status: 404 }
       )
     }
 
+    console.log('✅ [API] Treatment addon found:', result.addon.id)
     return NextResponse.json({
       success: true,
-      addon: addon
+      addon: result.addon,
+      source: result.source
     })
   } catch (error) {
-    console.error('Error fetching treatment addon:', error)
+    console.error('❌ [API] Error fetching treatment addon:', error)
     return NextResponse.json(
       { 
         success: false,
@@ -36,62 +53,81 @@ export async function PUT(
   { params }: { params: { id: string } }
 ) {
   try {
-    const body = await request.json()
-    console.log('🔄 Updating treatment addon:', params.id)
-
-    const addon = await updateTreatmentAddon(params.id, body)
+    console.log('🔍 [API] PUT /api/treatment-addons/[id] called:', params.id)
     
-    console.log('✅ Treatment addon updated successfully')
-    return NextResponse.json({
-      success: true,
-      addon: addon
-    })
-  } catch (error) {
-    console.error('❌ Error updating treatment addon:', error)
-    return NextResponse.json(
-      { 
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to update treatment addon' 
-      },
-      { status: 500 }
-    )
-  }
-}
-
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
-  try {
-    const body = await request.json()
-    const { action } = body
-
-    if (action === 'toggle_status') {
-      // Get current addon to toggle its status
-      const currentAddon = await getTreatmentAddonById(params.id)
-      if (!currentAddon) {
-        return NextResponse.json(
-          { error: 'Treatment addon not found' },
-          { status: 404 }
-        )
-      }
-
-      const updatedAddon = await updateTreatmentAddon(params.id, {
-        is_active: !currentAddon.is_active
-      })
-
-      return NextResponse.json({
-        success: true,
-        addon: updatedAddon
-      })
+    if (!params.id) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: 'Addon ID is required' 
+        },
+        { status: 400 }
+      )
     }
 
-    return NextResponse.json(
-      { error: 'Invalid action' },
-      { status: 400 }
-    )
+    const body = await request.json()
+    console.log('📝 [API] Updating addon with data:', body)
+
+    // Validate fields if provided
+    if (body.name !== undefined && (typeof body.name !== 'string' || !body.name.trim())) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: 'Name must be a non-empty string' 
+        },
+        { status: 400 }
+      )
+    }
+
+    if (body.price !== undefined && (typeof body.price !== 'number' || body.price < 0)) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: 'Price must be a positive number' 
+        },
+        { status: 400 }
+      )
+    }
+
+    if (body.duration !== undefined && (typeof body.duration !== 'number' || body.duration < 0)) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: 'Duration must be a positive number' 
+        },
+        { status: 400 }
+      )
+    }
+
+    // Prepare update data
+    const updateData: any = {}
+    if (body.name !== undefined) updateData.name = body.name.trim()
+    if (body.description !== undefined) updateData.description = body.description?.trim() || ''
+    if (body.price !== undefined) updateData.price = body.price
+    if (body.duration !== undefined) updateData.duration = body.duration
+    if (body.is_active !== undefined) updateData.is_active = body.is_active
+
+    const result = await updateTreatmentAddon(params.id, updateData)
+    
+    if (!result.success) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: result.error || 'Failed to update treatment addon'
+        },
+        { status: 500 }
+      )
+    }
+
+    console.log('✅ [API] Treatment addon updated successfully:', result.addon?.id)
+    return NextResponse.json({
+      success: true,
+      addon: result.addon,
+      source: result.source,
+      message: 'Treatment addon updated successfully'
+    })
   } catch (error) {
-    console.error('❌ Error in PATCH treatment addon:', error)
+    console.error('❌ [API] Error updating treatment addon:', error)
     return NextResponse.json(
       { 
         success: false,
@@ -107,24 +143,38 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const { searchParams } = new URL(request.url)
-    const hard = searchParams.get('hard') === 'true'
-
-    if (hard) {
-      // Hard delete - actually remove from database
-      // This would require a different function, for now we'll just soft delete
-      console.log('⚠️ Hard delete requested but not implemented, performing soft delete')
+    console.log('🔍 [API] DELETE /api/treatment-addons/[id] called:', params.id)
+    
+    if (!params.id) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: 'Addon ID is required' 
+        },
+        { status: 400 }
+      )
     }
 
-    await deleteTreatmentAddon(params.id)
+    const result = await deleteTreatmentAddon(params.id)
     
-    console.log('✅ Treatment addon deleted successfully')
+    if (!result.success) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: result.error || 'Failed to delete treatment addon'
+        },
+        { status: 500 }
+      )
+    }
+
+    console.log('✅ [API] Treatment addon deleted successfully:', params.id)
     return NextResponse.json({
       success: true,
+      source: result.source,
       message: 'Treatment addon deleted successfully'
     })
   } catch (error) {
-    console.error('❌ Error deleting treatment addon:', error)
+    console.error('❌ [API] Error deleting treatment addon:', error)
     return NextResponse.json(
       { 
         success: false,

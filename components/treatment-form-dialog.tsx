@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { AlertCircle, MapPin, DollarSign, Clock, Loader2 } from 'lucide-react'
+import { AlertCircle, MapPin, DollarSign, Clock, Loader2, CheckCircle, TrendingUp, TrendingDown } from 'lucide-react'
 import { toast } from "@/hooks/use-toast"
 
 interface Treatment {
@@ -22,6 +22,7 @@ interface Treatment {
   duration: number
   base_price: number
   treatment_categories: string
+  category_id?: string
   is_active: boolean
   consent_required: boolean
   consent_text?: string
@@ -34,6 +35,7 @@ interface Treatment {
     location_id: string
     location_name: string
     custom_price?: number
+    price_adjustment?: number
     is_available: boolean
   }[]
 }
@@ -76,9 +78,10 @@ export function TreatmentFormDialog({
     description: "",
     duration: "",
     base_price: "",
-    treatment_categories: "",
+    category_id: "",
     consent_required: false,
     consent_text: "",
+    is_active: true,
   })
 
   const [locationSettings, setLocationSettings] = useState<Record<string, { custom_price: string; is_available: boolean }>>({})
@@ -93,9 +96,10 @@ export function TreatmentFormDialog({
         description: treatment.description || "",
         duration: treatment.duration?.toString() || "",
         base_price: treatment.base_price?.toString() || "",
-        treatment_categories: treatment.treatment_categories || "",
+        category_id: treatment.category_id || treatment.treatment_categories || "",
         consent_required: treatment.consent_required || false,
         consent_text: treatment.consent_text || "",
+        is_active: treatment.is_active !== undefined ? treatment.is_active : true,
       })
 
       // Initialize location settings
@@ -116,9 +120,10 @@ export function TreatmentFormDialog({
         description: "",
         duration: "",
         base_price: "",
-        treatment_categories: "",
+        category_id: "",
         consent_required: false,
         consent_text: "",
+        is_active: true,
       })
 
       // Initialize empty location settings
@@ -171,7 +176,7 @@ export function TreatmentFormDialog({
       return
     }
 
-    if (!formData.treatment_categories) {
+    if (!formData.category_id) {
       toast({
         title: "Error",
         description: "Please select a category",
@@ -192,36 +197,43 @@ export function TreatmentFormDialog({
     setIsSubmitting(true)
 
     try {
-      // Prepare location settings
-      const location_settings = locations.map(location => ({
-        location_id: location.id,
-        location_name: location.name,
-        custom_price: locationSettings[location.id]?.custom_price 
-          ? parseFloat(locationSettings[location.id].custom_price) 
-          : undefined,
-        is_available: locationSettings[location.id]?.is_available || false,
-      }))
+      const basePrice = parseFloat(formData.base_price)
+      
+      // Prepare location settings - only include locations that are available
+      const location_settings = Object.entries(locationSettings)
+        .filter(([_, setting]) => setting.is_available)
+        .map(([locationId, setting]) => {
+          const location = locations.find(l => l.id === locationId)
+          const customPrice = setting.custom_price ? parseFloat(setting.custom_price) : null
+          const priceAdjustment = customPrice ? customPrice - basePrice : 0
+          
+          return {
+            location_id: locationId,
+            location_name: location?.name || `Location ${locationId}`,
+            custom_price: customPrice,
+            price_adjustment: priceAdjustment,
+            is_available: true,
+          }
+        })
 
       // Submit data
       const submitData = {
         ...formData,
         duration: parseInt(formData.duration),
-        base_price: parseFloat(formData.base_price),
+        base_price: basePrice,
+        requires_consent: formData.consent_required,
         location_settings,
       }
 
       console.log('🔄 Submitting treatment data:', submitData)
       await onSubmit(submitData)
       
-      // Only close dialog if submission was successful
-      // The parent component should handle success/error feedback
+      // Close dialog on successful submission
+      onOpenChange(false)
+      
     } catch (error) {
       console.error('❌ Error submitting treatment:', error)
-      toast({
-        title: "Error",
-        description: "Failed to save treatment. Please try again.",
-        variant: "destructive",
-      })
+      // Error handling is done in the parent component
     } finally {
       setIsSubmitting(false)
     }
@@ -237,7 +249,7 @@ export function TreatmentFormDialog({
     }))
   }
 
-  const selectedCategory = categories.find(c => c.id === formData.treatment_categories)
+  const selectedCategory = categories.find(c => c.id === formData.category_id)
 
   const isFormValid = () => {
     return (
@@ -246,9 +258,26 @@ export function TreatmentFormDialog({
       parseFloat(formData.base_price) > 0 &&
       formData.duration &&
       parseInt(formData.duration) > 0 &&
-      formData.treatment_categories &&
+      formData.category_id &&
       (!formData.consent_required || formData.consent_text.trim())
     )
+  }
+
+  const availableLocationsCount = Object.values(locationSettings).filter(setting => setting.is_available).length
+
+  const calculatePriceAdjustment = (locationId: string): number => {
+    const setting = locationSettings[locationId]
+    const basePrice = parseFloat(formData.base_price) || 0
+    const customPrice = parseFloat(setting?.custom_price || "0") || 0
+    
+    if (!setting?.custom_price || customPrice === 0) return 0
+    return customPrice - basePrice
+  }
+
+  const formatPriceAdjustment = (adjustment: number): string => {
+    if (adjustment === 0) return "No adjustment"
+    const sign = adjustment > 0 ? "+" : ""
+    return `${sign}$${adjustment.toFixed(2)}`
   }
 
   return (
@@ -269,7 +298,14 @@ export function TreatmentFormDialog({
         <Tabs defaultValue="basic" className="w-full">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="basic">Basic Details</TabsTrigger>
-            <TabsTrigger value="locations">Location Settings</TabsTrigger>
+            <TabsTrigger value="locations" className="flex items-center gap-2">
+              Location Settings
+              {availableLocationsCount > 0 && (
+                <Badge variant="secondary" className="ml-1">
+                  {availableLocationsCount}
+                </Badge>
+              )}
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="basic" className="space-y-4">
@@ -291,7 +327,7 @@ export function TreatmentFormDialog({
                   id="description"
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Describe the treatment..."
+                  placeholder="Describe the treatment benefits and process..."
                   rows={3}
                   disabled={isSubmitting}
                 />
@@ -304,6 +340,7 @@ export function TreatmentFormDialog({
                     id="duration"
                     type="number"
                     min="1"
+                    max="480"
                     value={formData.duration}
                     onChange={(e) => setFormData({ ...formData, duration: e.target.value })}
                     placeholder="60"
@@ -329,8 +366,8 @@ export function TreatmentFormDialog({
               <div className="grid gap-2">
                 <Label htmlFor="category">Category *</Label>
                 <Select 
-                  value={formData.treatment_categories} 
-                  onValueChange={(value) => setFormData({ ...formData, treatment_categories: value })}
+                  value={formData.category_id} 
+                  onValueChange={(value) => setFormData({ ...formData, category_id: value })}
                   disabled={isSubmitting}
                 >
                   <SelectTrigger>
@@ -370,6 +407,18 @@ export function TreatmentFormDialog({
 
               <div className="flex items-center space-x-2">
                 <Switch
+                  id="active"
+                  checked={formData.is_active}
+                  onCheckedChange={(checked) => 
+                    setFormData({ ...formData, is_active: checked })
+                  }
+                  disabled={isSubmitting}
+                />
+                <Label htmlFor="active">Treatment is active</Label>
+              </div>
+
+              <div className="flex items-center space-x-2">
+                <Switch
                   id="consent"
                   checked={formData.consent_required}
                   onCheckedChange={(checked) => 
@@ -387,7 +436,7 @@ export function TreatmentFormDialog({
                     id="consent-text"
                     value={formData.consent_text}
                     onChange={(e) => setFormData({ ...formData, consent_text: e.target.value })}
-                    placeholder="Enter the consent text that clients must agree to..."
+                    placeholder="Enter the consent text that clients must agree to before booking this treatment..."
                     rows={4}
                     disabled={isSubmitting}
                   />
@@ -407,7 +456,7 @@ export function TreatmentFormDialog({
               <div>
                 <h3 className="text-lg font-medium">Location Availability & Pricing</h3>
                 <p className="text-sm text-muted-foreground">
-                  Configure which locations offer this treatment and set custom pricing.
+                  Configure which locations offer this treatment and set custom pricing with automatic price adjustments.
                 </p>
               </div>
 
@@ -420,69 +469,122 @@ export function TreatmentFormDialog({
                 </Alert>
               ) : (
                 <div className="space-y-4">
-                  {locations.map((location) => (
-                    <Card key={location.id}>
-                      <CardHeader className="pb-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <MapPin className="h-4 w-4 text-muted-foreground" />
-                            <CardTitle className="text-base">{location.name}</CardTitle>
-                            {location.city && location.state && (
-                              <Badge variant="outline" className="text-xs">
-                                {location.city}, {location.state}
-                              </Badge>
-                            )}
+                  {locations.map((location) => {
+                    const priceAdjustment = calculatePriceAdjustment(location.id)
+                    const isAvailable = locationSettings[location.id]?.is_available
+                    const customPrice = locationSettings[location.id]?.custom_price
+                    
+                    return (
+                      <Card key={location.id} className={isAvailable ? "ring-2 ring-green-200" : ""}>
+                        <CardHeader className="pb-3">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <MapPin className="h-4 w-4 text-muted-foreground" />
+                              <CardTitle className="text-base">{location.name}</CardTitle>
+                              {location.city && location.state && (
+                                <Badge variant="outline" className="text-xs">
+                                  {location.city}, {location.state}
+                                </Badge>
+                              )}
+                              {isAvailable && (
+                                <Badge variant="default" className="text-xs bg-green-100 text-green-800">
+                                  <CheckCircle className="h-3 w-3 mr-1" />
+                                  Available
+                                </Badge>
+                              )}
+                            </div>
+                            <Switch
+                              checked={isAvailable || false}
+                              onCheckedChange={(checked) => 
+                                updateLocationSetting(location.id, 'is_available', checked)
+                              }
+                              disabled={isSubmitting}
+                            />
                           </div>
-                          <Switch
-                            checked={locationSettings[location.id]?.is_available || false}
-                            onCheckedChange={(checked) => 
-                              updateLocationSetting(location.id, 'is_available', checked)
-                            }
-                            disabled={isSubmitting}
-                          />
-                        </div>
-                      </CardHeader>
-                      
-                      {locationSettings[location.id]?.is_available && (
-                        <CardContent className="pt-0">
-                          <div className="grid gap-3">
-                            <div className="flex items-center gap-4">
-                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                                <DollarSign className="h-4 w-4" />
-                                Base Price: ${formData.base_price || "0.00"}
+                        </CardHeader>
+                        
+                        {isAvailable && (
+                          <CardContent className="pt-0">
+                            <div className="grid gap-3">
+                              <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                                <div className="flex items-center gap-2">
+                                  <DollarSign className="h-4 w-4" />
+                                  Base Price: ${formData.base_price || "0.00"}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <Clock className="h-4 w-4" />
+                                  Duration: {formData.duration || "0"} min
+                                </div>
+                                {priceAdjustment !== 0 && (
+                                  <div className="flex items-center gap-2">
+                                    {priceAdjustment > 0 ? (
+                                      <TrendingUp className="h-4 w-4 text-green-600" />
+                                    ) : (
+                                      <TrendingDown className="h-4 w-4 text-red-600" />
+                                    )}
+                                    <span className={priceAdjustment > 0 ? "text-green-600" : "text-red-600"}>
+                                      {formatPriceAdjustment(priceAdjustment)}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
-                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                                <Clock className="h-4 w-4" />
-                                Duration: {formData.duration || "0"} min
+                              
+                              <div className="grid gap-2">
+                                <Label htmlFor={`price-${location.id}`}>
+                                  Custom Price (optional)
+                                </Label>
+                                <Input
+                                  id={`price-${location.id}`}
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={locationSettings[location.id]?.custom_price || ""}
+                                  onChange={(e) => 
+                                    updateLocationSetting(location.id, 'custom_price', e.target.value)
+                                  }
+                                  placeholder={`Default: $${formData.base_price || "0.00"}`}
+                                  disabled={isSubmitting}
+                                />
+                                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                                  <span>Leave empty to use base price</span>
+                                  {customPrice && (
+                                    <span className="font-medium">
+                                      Final Price: ${parseFloat(customPrice).toFixed(2)}
+                                    </span>
+                                  )}
+                                </div>
+                                
+                                {priceAdjustment !== 0 && (
+                                  <Alert className={priceAdjustment > 0 ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"}>
+                                    <div className="flex items-center gap-2">
+                                      {priceAdjustment > 0 ? (
+                                        <TrendingUp className="h-4 w-4 text-green-600" />
+                                      ) : (
+                                        <TrendingDown className="h-4 w-4 text-red-600" />
+                                      )}
+                                      <AlertDescription className={priceAdjustment > 0 ? "text-green-800" : "text-red-800"}>
+                                        Price adjustment: {formatPriceAdjustment(priceAdjustment)} from base price
+                                      </AlertDescription>
+                                    </div>
+                                  </Alert>
+                                )}
                               </div>
                             </div>
-                            
-                            <div className="grid gap-2">
-                              <Label htmlFor={`price-${location.id}`}>
-                                Custom Price (optional)
-                              </Label>
-                              <Input
-                                id={`price-${location.id}`}
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={locationSettings[location.id]?.custom_price || ""}
-                                onChange={(e) => 
-                                  updateLocationSetting(location.id, 'custom_price', e.target.value)
-                                }
-                                placeholder={`Default: $${formData.base_price || "0.00"}`}
-                                disabled={isSubmitting}
-                              />
-                              <p className="text-xs text-muted-foreground">
-                                Leave empty to use base price. Set a custom price for this location.
-                              </p>
-                            </div>
-                          </div>
-                        </CardContent>
-                      )}
-                    </Card>
-                  ))}
+                          </CardContent>
+                        )}
+                      </Card>
+                    )
+                  })}
                 </div>
+              )}
+
+              {availableLocationsCount === 0 && (
+                <Alert>
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription>
+                    This treatment is not available at any locations. Please enable at least one location.
+                  </AlertDescription>
+                </Alert>
               )}
             </div>
           </TabsContent>

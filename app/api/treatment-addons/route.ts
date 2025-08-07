@@ -1,48 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getTreatmentAddons, createTreatmentAddon, updateTreatmentAddon, deleteTreatmentAddon, getActiveTreatmentAddons } from '@/lib/treatment-addons'
+import { getTreatmentAddons, createTreatmentAddon } from '@/lib/treatment-addons'
 
 export async function GET(request: NextRequest) {
   try {
     console.log('🔍 [API] GET /api/treatment-addons called')
-
-    const { searchParams } = new URL(request.url)
-    const activeOnly = searchParams.get('active') === 'true'
-
-    // Get addons
-    let addonsResult
-    if (activeOnly) {
-      addonsResult = await getActiveTreatmentAddons()
-    } else {
-      addonsResult = await getTreatmentAddons()
-    }
-
-    const response = {
-      success: addonsResult.success,
-      addons: addonsResult.addons || [],
-      source: addonsResult.source,
-      error: addonsResult.error,
-      metadata: {
-        total: addonsResult.addons?.length || 0,
-        active: addonsResult.addons?.filter(a => a.is_active).length || 0,
-        source: addonsResult.source,
-        timestamp: new Date().toISOString()
-      }
-    }
-
-    console.log('✅ [API] Treatment addons response prepared:', {
-      addonsCount: response.addons.length,
-      source: response.source
+    
+    const result = await getTreatmentAddons()
+    
+    console.log(`✅ [API] Returning ${result.addons.length} treatment addons from ${result.source}`)
+    
+    return NextResponse.json({
+      success: result.success,
+      addons: result.addons,
+      source: result.source,
+      error: result.error,
+      count: result.addons.length
     })
-
-    return NextResponse.json(response)
   } catch (error) {
     console.error('❌ [API] Error in GET /api/treatment-addons:', error)
     return NextResponse.json(
-      {
+      { 
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: error instanceof Error ? error.message : 'Failed to fetch treatment addons',
         addons: [],
-        source: 'error'
+        source: 'error',
+        count: 0
       },
       { status: 500 }
     )
@@ -52,101 +34,75 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     console.log('🔍 [API] POST /api/treatment-addons called')
-
+    
     const body = await request.json()
-    const result = await createTreatmentAddon(body)
+    console.log('📝 [API] Creating addon with data:', body)
 
-    if (!result.success) {
-      return NextResponse.json(result, { status: 400 })
-    }
-
-    console.log('✅ [API] Treatment addon created successfully')
-    return NextResponse.json(result, { status: 201 })
-  } catch (error) {
-    console.error('❌ [API] Error in POST /api/treatment-addons:', error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        source: 'error'
-      },
-      { status: 500 }
-    )
-  }
-}
-
-export async function PUT(request: NextRequest) {
-  try {
-    console.log('🔍 [API] PUT /api/treatment-addons called')
-
-    const body = await request.json()
-    const { id, ...updates } = body
-
-    if (!id) {
+    // Validate required fields
+    if (!body.name || typeof body.name !== 'string') {
       return NextResponse.json(
-        {
+        { 
           success: false,
-          error: 'Treatment addon ID is required',
-          source: 'error'
+          error: 'Name is required and must be a string' 
         },
         { status: 400 }
       )
     }
 
-    const result = await updateTreatmentAddon(id, updates)
-
-    if (!result.success) {
-      return NextResponse.json(result, { status: 400 })
-    }
-
-    console.log('✅ [API] Treatment addon updated successfully')
-    return NextResponse.json(result)
-  } catch (error) {
-    console.error('❌ [API] Error in PUT /api/treatment-addons:', error)
-    return NextResponse.json(
-      {
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        source: 'error'
-      },
-      { status: 500 }
-    )
-  }
-}
-
-export async function DELETE(request: NextRequest) {
-  try {
-    console.log('🔍 [API] DELETE /api/treatment-addons called')
-
-    const { searchParams } = new URL(request.url)
-    const id = searchParams.get('id')
-
-    if (!id) {
+    if (!body.price || typeof body.price !== 'number' || body.price < 0) {
       return NextResponse.json(
-        {
+        { 
           success: false,
-          error: 'Treatment addon ID is required',
-          source: 'error'
+          error: 'Price is required and must be a positive number' 
         },
         { status: 400 }
       )
     }
 
-    const result = await deleteTreatmentAddon(id)
-
-    if (!result.success) {
-      return NextResponse.json(result, { status: 400 })
+    // Validate optional fields
+    if (body.duration && (typeof body.duration !== 'number' || body.duration < 0)) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: 'Duration must be a positive number' 
+        },
+        { status: 400 }
+      )
     }
 
-    console.log('✅ [API] Treatment addon deleted successfully')
-    return NextResponse.json(result)
+    const addonData = {
+      name: body.name.trim(),
+      description: body.description?.trim() || '',
+      price: body.price,
+      duration: body.duration || 0,
+      is_active: body.is_active !== undefined ? body.is_active : true
+    }
+
+    const result = await createTreatmentAddon(addonData)
+    
+    if (!result.success) {
+      return NextResponse.json(
+        { 
+          success: false,
+          error: result.error || 'Failed to create treatment addon'
+        },
+        { status: 500 }
+      )
+    }
+
+    console.log('✅ [API] Treatment addon created successfully:', result.addon?.id)
+    return NextResponse.json({
+      success: true,
+      addon: result.addon,
+      source: result.source,
+      message: 'Treatment addon created successfully'
+    }, { status: 201 })
   } catch (error) {
-    console.error('❌ [API] Error in DELETE /api/treatment-addons:', error)
+    console.error('❌ [API] Error creating treatment addon:', error)
     return NextResponse.json(
-      {
+      { 
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        source: 'error'
+        error: error instanceof Error ? error.message : 'Failed to create treatment addon' 
       },
       { status: 500 }
     )

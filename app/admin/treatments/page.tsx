@@ -9,11 +9,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Plus, Search, MapPin, Clock, DollarSign, Package, AlertCircle, CheckCircle, Globe, Settings, TrendingUp, Database, Wifi, WifiOff } from 'lucide-react'
+import { Plus, Search, MapPin, Clock, DollarSign, Package, AlertCircle, CheckCircle, Database, WifiOff, RefreshCw, Settings, TrendingUp, Palette, Tag } from 'lucide-react'
 import { TreatmentFormDialog } from "@/components/treatment-form-dialog"
 import { TreatmentAddonManager } from "@/components/treatment-addon-manager"
 import { TreatmentsTable } from "@/components/treatments-table"
 import { LocationSwitcher } from "@/components/location-switcher"
+import { CategoryManagement } from "@/components/category-management"
 import { toast } from "@/hooks/use-toast"
 
 interface Treatment {
@@ -23,6 +24,7 @@ interface Treatment {
   duration: number
   base_price: number
   treatment_categories: string
+  category_id?: string
   is_active: boolean
   consent_required: boolean
   consent_text?: string
@@ -63,9 +65,12 @@ interface TreatmentAddon {
 interface Location {
   id: string
   name: string
+  slug: string
   address?: string
   phone?: string
   email?: string
+  city?: string
+  state?: string
   is_active: boolean
 }
 
@@ -75,6 +80,9 @@ interface Category {
   description: string
   color: string
   icon?: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
 }
 
 export default function AdminTreatmentsPage() {
@@ -83,7 +91,6 @@ export default function AdminTreatmentsPage() {
   const [locations, setLocations] = useState<Location[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
-  const [locationsLoading, setLocationsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selectedLocation, setSelectedLocation] = useState<string>("all")
   const [searchTerm, setSearchTerm] = useState("")
@@ -94,110 +101,109 @@ export default function AdminTreatmentsPage() {
   const [dataSource, setDataSource] = useState<string>("unknown")
   const [databaseConnected, setDatabaseConnected] = useState<boolean>(false)
 
-  // Load data with fallback handling
+  // Load all data
   useEffect(() => {
-    const loadData = async () => {
-      setLoading(true)
-      setLocationsLoading(true)
-      try {
-        console.log("🔄 Loading data...")
-
-        // Load locations with fallback - use API instead of direct lib call to avoid client-side env var issues
-        try {
-          const locationsResponse = await fetch('/api/locations')
-          const locationsData = await locationsResponse.json()
-          
-          if (locationsData.success && locationsData.locations) {
-            setLocations(locationsData.locations)
-            setDatabaseConnected(locationsData.source === 'database')
-            console.log(`✅ Loaded ${locationsData.locations.length} locations from ${locationsData.source}`)
-          } else {
-            throw new Error(locationsData.error || "Failed to load locations")
-          }
-        } catch (locError) {
-          console.warn("⚠️ Locations API unavailable, using fallback:", locError)
-          setDatabaseConnected(false)
-          // Fallback locations
-          const fallbackLocations: Location[] = [
-            { id: "1", name: "Downtown Spa", address: "123 Main St", phone: "(555) 123-4567", email: "downtown@jsospa.com", is_active: true },
-            { id: "2", name: "Wellness Center", address: "456 Oak Ave", phone: "(555) 987-6543", email: "uptown@jsospa.com", is_active: true },
-            { id: "3", name: "Resort Spa", address: "789 Pine Rd", phone: "(555) 456-7890", email: "westside@jsospa.com", is_active: true },
-          ]
-          setLocations(fallbackLocations)
-        }
-
-        // Load treatments from API (which has its own fallback)
-        try {
-          const treatmentsResponse = await fetch('/api/treatments')
-          const treatmentsData = await treatmentsResponse.json()
-          
-          if (treatmentsData.success) {
-            setTreatments(treatmentsData.treatments || [])
-            setDataSource(treatmentsData.source || "unknown")
-            if (treatmentsData.source === 'database') {
-              setDatabaseConnected(true)
-            }
-            console.log(`✅ Loaded ${treatmentsData.treatments?.length || 0} treatments from ${treatmentsData.source}`)
-          } else {
-            throw new Error(treatmentsData.error || "Failed to load treatments")
-          }
-        } catch (treatError) {
-          console.error("❌ Failed to load treatments:", treatError)
-          setTreatments([])
-          setDataSource("error")
-        }
-
-        // Load treatment addons from API (which has its own fallback)
-        try {
-          const addonsResponse = await fetch('/api/treatment-addons')
-          const addonsData = await addonsResponse.json()
-          
-          if (addonsData.success) {
-            setAddons(addonsData.addons || [])
-            console.log(`✅ Loaded ${addonsData.addons?.length || 0} addons from ${addonsData.source}`)
-          } else {
-            throw new Error(addonsData.error || "Failed to load addons")
-          }
-        } catch (addonError) {
-          console.error("❌ Failed to load addons:", addonError)
-          setAddons([])
-        }
-
-        // Mock categories for now
-        const mockCategories: Category[] = [
-          { id: "1", name: "Facial Treatments", description: "Face care and rejuvenation", color: "#3B82F6" },
-          { id: "2", name: "Body Treatments", description: "Full body wellness", color: "#10B981" },
-          { id: "3", name: "Massage Therapy", description: "Therapeutic massage services", color: "#8B5CF6" },
-          { id: "4", name: "Wellness Packages", description: "Combined treatment packages", color: "#F59E0B" },
-          { id: "5", name: "Skincare", description: "Advanced skincare treatments", color: "#EF4444" },
-        ]
-        setCategories(mockCategories)
-
-        setError(null)
-      } catch (err) {
-        console.error("❌ Error loading data:", err)
-        setError("Failed to load treatments data")
-        setDatabaseConnected(false)
-        setDataSource("error")
-      } finally {
-        setLoading(false)
-        setLocationsLoading(false)
-      }
-    }
-
-    loadData()
+    loadAllData()
   }, [])
+
+  const loadAllData = async () => {
+    setLoading(true)
+    setError(null)
+    
+    try {
+      console.log("🔄 Loading admin treatments data...")
+
+      // Load all data in parallel
+      const [treatmentsRes, addonsRes, locationsRes, categoriesRes] = await Promise.all([
+        fetch('/api/treatments').catch(e => ({ ok: false, error: e.message })),
+        fetch('/api/treatment-addons').catch(e => ({ ok: false, error: e.message })),
+        fetch('/api/locations').catch(e => ({ ok: false, error: e.message })),
+        fetch('/api/treatment-categories').catch(e => ({ ok: false, error: e.message }))
+      ])
+
+      // Process treatments
+      if (treatmentsRes.ok) {
+        const treatmentsData = await treatmentsRes.json()
+        if (treatmentsData.success) {
+          setTreatments(treatmentsData.treatments || [])
+          setDataSource(treatmentsData.source || "unknown")
+          setDatabaseConnected(treatmentsData.source === 'database')
+          console.log(`✅ Loaded ${treatmentsData.treatments?.length || 0} treatments from ${treatmentsData.source}`)
+        }
+      } else {
+        console.warn("⚠️ Failed to load treatments")
+        setTreatments([])
+      }
+
+      // Process addons
+      if (addonsRes.ok) {
+        const addonsData = await addonsRes.json()
+        if (addonsData.success) {
+          setAddons(addonsData.addons || [])
+          console.log(`✅ Loaded ${addonsData.addons?.length || 0} addons`)
+        }
+      } else {
+        console.warn("⚠️ Failed to load addons")
+        setAddons([])
+      }
+
+      // Process locations
+      if (locationsRes.ok) {
+        const locationsData = await locationsRes.json()
+        if (locationsData.success) {
+          setLocations(locationsData.locations || [])
+          console.log(`✅ Loaded ${locationsData.locations?.length || 0} locations`)
+        }
+      } else {
+        console.warn("⚠️ Failed to load locations")
+        // Fallback locations
+        setLocations([
+          { id: "1", name: "Downtown Spa", slug: "downtown", city: "Downtown", state: "CA", is_active: true },
+          { id: "2", name: "Wellness Center", slug: "wellness", city: "Uptown", state: "CA", is_active: true },
+          { id: "3", name: "Resort Spa", slug: "resort", city: "Westside", state: "CA", is_active: true },
+        ])
+      }
+
+      // Process categories
+      if (categoriesRes.ok) {
+        const categoriesData = await categoriesRes.json()
+        if (categoriesData.success) {
+          setCategories(categoriesData.categories || [])
+          console.log(`✅ Loaded ${categoriesData.categories?.length || 0} categories`)
+        }
+      } else {
+        console.warn("⚠️ Failed to load categories")
+        // Fallback categories
+        setCategories([
+          { id: "ba6386bf-fb1b-49e1-8045-d2428090ad64", name: "Facial Treatments", description: "Face care and rejuvenation", color: "#3B82F6", is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: "c7d4e8f2-3a1b-4c5d-9e8f-1a2b3c4d5e6f", name: "Body Treatments", description: "Full body wellness", color: "#10B981", is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: "b3fbfe7c-0982-4a9e-b4e8-81c44bd4eeb3", name: "Massage Therapy", description: "Therapeutic massage services", color: "#8B5CF6", is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: "d8e9f1a2-4b5c-6d7e-8f9a-2b3c4d5e6f7a", name: "Wellness Packages", description: "Combined treatment packages", color: "#F59E0B", is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: "e9f1a2b3-5c6d-7e8f-9a1b-3c4d5e6f7a8b", name: "Skincare", description: "Advanced skincare treatments", color: "#EF4444", is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+        ])
+      }
+
+    } catch (err) {
+      console.error("❌ Error loading admin treatments data:", err)
+      setError("Failed to load treatments data")
+      setDatabaseConnected(false)
+      setDataSource("error")
+    } finally {
+      setLoading(false)
+    }
+  }
 
   // Filter treatments based on search and filters
   const filteredTreatments = treatments.filter((treatment) => {
     const matchesSearch =
       treatment.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      treatment.description.toLowerCase().includes(searchTerm.toLowerCase())
+      (treatment.description || "").toLowerCase().includes(searchTerm.toLowerCase())
 
     const matchesCategory = 
       selectedCategory === "all" || 
       treatment.treatment_categories === selectedCategory ||
-      treatment.category?.name === selectedCategory
+      treatment.category_id === selectedCategory ||
+      treatment.category?.id === selectedCategory
 
     const matchesLocation =
       selectedLocation === "all" ||
@@ -221,14 +227,12 @@ export default function AdminTreatmentsPage() {
       const result = await response.json()
       
       if (result.success) {
-        // Refresh treatments list
-        await refreshData()
-        
+        await loadAllData() // Refresh all data
         setIsCreateDialogOpen(false)
         
         toast({
           title: "Success",
-          description: `Treatment created successfully (${result.source})`,
+          description: `Treatment "${treatmentData.name}" created successfully`,
         })
         
         console.log("✅ Treatment created:", result.treatment?.name)
@@ -239,7 +243,7 @@ export default function AdminTreatmentsPage() {
       console.error("❌ Error creating treatment:", error)
       toast({
         title: "Error",
-        description: "Failed to create treatment",
+        description: "Failed to create treatment. Please try again.",
         variant: "destructive",
       })
       throw error // Re-throw to prevent dialog from closing
@@ -266,14 +270,12 @@ export default function AdminTreatmentsPage() {
       const result = await response.json()
       
       if (result.success) {
-        // Refresh treatments list from API
-        await refreshData()
-        
+        await loadAllData() // Refresh all data
         setEditingTreatment(null)
         
         toast({
           title: "Success",
-          description: `Treatment updated successfully (${result.source})`,
+          description: `Treatment "${treatmentData.name}" updated successfully`,
         })
         
         console.log("✅ Treatment updated:", result.treatment?.name)
@@ -284,7 +286,7 @@ export default function AdminTreatmentsPage() {
       console.error("❌ Error updating treatment:", error)
       toast({
         title: "Error",
-        description: "Failed to update treatment",
+        description: "Failed to update treatment. Please try again.",
         variant: "destructive",
       })
       throw error // Re-throw to prevent dialog from closing
@@ -302,12 +304,11 @@ export default function AdminTreatmentsPage() {
       const result = await response.json()
       
       if (result.success) {
-        // Refresh treatments list from API
-        await refreshData()
+        await loadAllData() // Refresh all data
         
         toast({
           title: "Success",
-          description: `Treatment deleted successfully (${result.source})`,
+          description: "Treatment deleted successfully",
         })
         
         console.log("✅ Treatment deleted")
@@ -318,44 +319,9 @@ export default function AdminTreatmentsPage() {
       console.error("❌ Error deleting treatment:", error)
       toast({
         title: "Error",
-        description: "Failed to delete treatment",
+        description: "Failed to delete treatment. Please try again.",
         variant: "destructive",
       })
-    }
-  }
-
-  const refreshData = async () => {
-    try {
-      console.log("🔄 Refreshing data...")
-      
-      const [treatmentsResponse, addonsResponse] = await Promise.all([
-        fetch('/api/treatments?include_categories=true'),
-        fetch('/api/treatment-addons')
-      ])
-      
-      const [treatmentsData, addonsData] = await Promise.all([
-        treatmentsResponse.json(),
-        addonsResponse.json()
-      ])
-      
-      if (treatmentsData.success) {
-        setTreatments(treatmentsData.treatments || [])
-        setDataSource(treatmentsData.source || "unknown")
-        
-        // Update categories if available
-        if (treatmentsData.categories && treatmentsData.categories.length > 0) {
-          setCategories(treatmentsData.categories)
-        }
-      }
-      
-      if (addonsData.success) {
-        setAddons(addonsData.addons || [])
-      }
-      
-      console.log("✅ Data refreshed")
-    } catch (error) {
-      console.error("❌ Error refreshing data:", error)
-      throw error
     }
   }
 
@@ -410,28 +376,28 @@ export default function AdminTreatmentsPage() {
       case "database":
         return {
           icon: <Database className="h-3 w-3 text-green-500" />,
-          text: "Real Database Data",
+          text: "Live Database",
           variant: "default" as const,
           color: "text-green-600"
         }
       case "mock":
         return {
           icon: <WifiOff className="h-3 w-3 text-orange-500" />,
-          text: "Mock Data (DB Unavailable)",
+          text: "Fallback Data",
           variant: "secondary" as const,
           color: "text-orange-600"
         }
       case "error":
         return {
           icon: <AlertCircle className="h-3 w-3 text-red-500" />,
-          text: "Data Load Error",
+          text: "Connection Error",
           variant: "destructive" as const,
           color: "text-red-600"
         }
       default:
         return {
-          icon: <Wifi className="h-3 w-3 text-blue-500" />,
-          text: "Loading Data...",
+          icon: <RefreshCw className="h-3 w-3 text-blue-500 animate-spin" />,
+          text: "Loading...",
           variant: "outline" as const,
           color: "text-blue-600"
         }
@@ -440,12 +406,12 @@ export default function AdminTreatmentsPage() {
 
   const sourceInfo = getDataSourceInfo()
 
-  if (loading || locationsLoading) {
+  if (loading) {
     return (
       <div className="container mx-auto p-6 space-y-6">
         <div className="flex justify-between items-center">
           <div>
-            <Skeleton className="h-8 w-48 mb-2" />
+            <Skeleton className="h-8 w-64 mb-2" />
             <Skeleton className="h-4 w-96" />
           </div>
           <Skeleton className="h-10 w-32" />
@@ -490,7 +456,18 @@ export default function AdminTreatmentsPage() {
       <div className="container mx-auto p-6">
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>
+            {error}
+            <Button 
+              variant="outline" 
+              size="sm" 
+              className="ml-4"
+              onClick={loadAllData}
+            >
+              <RefreshCw className="h-4 w-4 mr-2" />
+              Retry
+            </Button>
+          </AlertDescription>
         </Alert>
       </div>
     )
@@ -502,7 +479,7 @@ export default function AdminTreatmentsPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold">Treatment Management</h1>
-          <p className="text-muted-foreground">Manage treatments, add-ons, and availability across all locations</p>
+          <p className="text-muted-foreground">Manage treatments, categories, add-ons, and availability across all locations</p>
           <div className="flex items-center gap-2 mt-2">
             <Badge variant={sourceInfo.variant} className="flex items-center gap-1">
               {sourceInfo.icon}
@@ -511,18 +488,27 @@ export default function AdminTreatmentsPage() {
             {selectedLocation !== "all" && (
               <Badge variant="outline" className="flex items-center gap-1">
                 <MapPin className="h-3 w-3" />
-                Viewing: {selectedLocationName}
+                {selectedLocationName}
               </Badge>
             )}
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={loadAllData}
+            disabled={loading}
+          >
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
           <LocationSwitcher
             locations={locations}
             selectedLocation={selectedLocation}
             onLocationChange={setSelectedLocation}
             showAllOption={true}
-            loading={locationsLoading}
+            loading={false}
           />
           <Button onClick={() => setIsCreateDialogOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />
@@ -600,10 +586,14 @@ export default function AdminTreatmentsPage() {
 
       {/* Main Content */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList className="grid w-full grid-cols-2">
+        <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="treatments" className="flex items-center gap-2">
             <Package className="h-4 w-4" />
             Treatments ({filteredTreatments.length})
+          </TabsTrigger>
+          <TabsTrigger value="categories" className="flex items-center gap-2">
+            <Tag className="h-4 w-4" />
+            Categories ({categories.filter(c => c.is_active).length})
           </TabsTrigger>
           <TabsTrigger value="addons" className="flex items-center gap-2">
             <Settings className="h-4 w-4" />
@@ -659,155 +649,22 @@ export default function AdminTreatmentsPage() {
             </CardContent>
           </Card>
 
-          {/* Treatments List with Location Information */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Package className="h-5 w-5" />
-                Treatments
-                {selectedLocation !== "all" && (
-                  <Badge variant="outline" className="ml-2">
-                    <MapPin className="h-3 w-3 mr-1" />
-                    {selectedLocationName}
-                  </Badge>
-                )}
-              </CardTitle>
-              <CardDescription>
-                {filteredTreatments.length} treatments found
-                {selectedLocation !== "all" && " for selected location"}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {filteredTreatments.map((treatment) => (
-                  <div key={treatment.id} className="border rounded-lg p-4 space-y-3">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-2">
-                          <h3 className="font-semibold text-lg">{treatment.name}</h3>
-                          {treatment.category && (
-                            <Badge 
-                              variant="secondary" 
-                              style={{ backgroundColor: treatment.category.color + '20', color: treatment.category.color }}
-                            >
-                              {treatment.category.name}
-                            </Badge>
-                          )}
-                          {!treatment.is_active && (
-                            <Badge variant="destructive">Inactive</Badge>
-                          )}
-                          {treatment.consent_required && (
-                            <Badge variant="outline" className="text-orange-600 border-orange-600">
-                              <AlertCircle className="h-3 w-3 mr-1" />
-                              Consent Required
-                            </Badge>
-                          )}
-                        </div>
-                        
-                        <p className="text-muted-foreground mb-3">{treatment.description}</p>
-                        
-                        <div className="flex items-center gap-4 text-sm">
-                          <div className="flex items-center gap-1">
-                            <Clock className="h-4 w-4 text-muted-foreground" />
-                            <span>{treatment.duration} min</span>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <DollarSign className="h-4 w-4 text-muted-foreground" />
-                            <span>${treatment.base_price}</span>
-                          </div>
-                        </div>
-                      </div>
-                      
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setEditingTreatment(treatment)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleDeleteTreatment(treatment.id)}
-                          className="text-red-600 hover:text-red-700"
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </div>
+          {/* Treatments Table */}
+          <TreatmentsTable
+            treatments={filteredTreatments}
+            onEdit={setEditingTreatment}
+            onDelete={handleDeleteTreatment}
+            addons={addons}
+            onRefresh={loadAllData}
+          />
+        </TabsContent>
 
-                    {/* Location Assignments */}
-                    {treatment.location_settings && treatment.location_settings.length > 0 && (
-                      <div className="border-t pt-3">
-                        <h4 className="text-sm font-medium mb-2 flex items-center gap-1">
-                          <MapPin className="h-4 w-4" />
-                          Location Assignments ({treatment.location_settings.length})
-                        </h4>
-                        <div className="flex flex-wrap gap-2">
-                          {treatment.location_settings.map((locationSetting) => (
-                            <div
-                              key={locationSetting.location_id}
-                              className="flex items-center gap-2 bg-muted rounded-md px-3 py-1 text-sm"
-                            >
-                              <div className="flex items-center gap-1">
-                                <div className={`w-2 h-2 rounded-full ${
-                                  locationSetting.is_available ? 'bg-green-500' : 'bg-red-500'
-                                }`} />
-                                <span className="font-medium">
-                                  {locationSetting.location?.name || `Location ${locationSetting.location_id}`}
-                                </span>
-                              </div>
-                              
-                              {locationSetting.custom_price && locationSetting.custom_price !== treatment.base_price && (
-                                <Badge variant="outline" className="text-xs">
-                                  ${locationSetting.custom_price}
-                                </Badge>
-                              )}
-                              
-                              {locationSetting.price_adjustment !== 0 && (
-                                <Badge variant="outline" className="text-xs">
-                                  {locationSetting.price_adjustment > 0 ? '+' : ''}${locationSetting.price_adjustment}
-                                </Badge>
-                              )}
-                              
-                              {!locationSetting.is_available && (
-                                <Badge variant="destructive" className="text-xs">
-                                  Unavailable
-                                </Badge>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* No Location Assignments */}
-                    {(!treatment.location_settings || treatment.location_settings.length === 0) && (
-                      <div className="border-t pt-3">
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <AlertCircle className="h-4 w-4" />
-                          <span>Not assigned to any locations</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-
-                {filteredTreatments.length === 0 && (
-                  <div className="text-center py-8 text-muted-foreground">
-                    <Package className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                    <p>No treatments found matching your criteria</p>
-                    {selectedLocation !== "all" && (
-                      <p className="text-sm mt-1">
-                        Try selecting "All Locations" or choose a different location
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+        <TabsContent value="categories" className="space-y-4">
+          <CategoryManagement 
+            categories={categories} 
+            onCategoriesChange={setCategories}
+            onRefresh={loadAllData}
+          />
         </TabsContent>
 
         <TabsContent value="addons" className="space-y-4">
@@ -836,12 +693,12 @@ export default function AdminTreatmentsPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Categories</CardTitle>
-            <TrendingUp className="h-4 w-4 text-blue-500" />
+            <Palette className="h-4 w-4 text-blue-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-blue-600">{categories.length}</div>
+            <div className="text-2xl font-bold text-blue-600">{categories.filter(c => c.is_active).length}</div>
             <p className="text-xs text-muted-foreground">
-              Treatment categories
+              Active treatment categories
             </p>
           </CardContent>
         </Card>

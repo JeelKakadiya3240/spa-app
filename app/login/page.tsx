@@ -1,279 +1,182 @@
-"use client"
+'use client'
 
-import { useState, useEffect } from "react"
-import { useRouter } from "next/navigation"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Separator } from "@/components/ui/separator"
-import { Badge } from "@/components/ui/badge"
-import { Eye, EyeOff, LogIn, Loader2, User, Lock, AlertCircle, CheckCircle } from 'lucide-react'
-
-// Demo credentials
-const DEMO_CREDENTIALS = [
-  {
-    email: "admin@jsospa.com",
-    password: "admin123",
-    role: "Admin",
-    description: "Full system access"
-  },
-  {
-    email: "manager@jsospa.com", 
-    password: "manager123",
-    role: "Manager",
-    description: "Location management"
-  },
-  {
-    email: "staff@jsospa.com",
-    password: "staff123", 
-    role: "Staff",
-    description: "Basic access"
-  }
-]
-
-// Cookie helper functions
-function setCookie(name: string, value: string, days: number = 7) {
-  const expires = new Date()
-  expires.setTime(expires.getTime() + (days * 24 * 60 * 60 * 1000))
-  document.cookie = `${name}=${value};expires=${expires.toUTCString()};path=/;SameSite=Lax`
-}
-
-function getCookie(name: string): string | null {
-  if (typeof document === 'undefined') return null
-  
-  const nameEQ = name + "="
-  const ca = document.cookie.split(';')
-  for (let i = 0; i < ca.length; i++) {
-    let c = ca[i]
-    while (c.charAt(0) === ' ') c = c.substring(1, c.length)
-    if (c.indexOf(nameEQ) === 0) return c.substring(nameEQ.length, c.length)
-  }
-  return null
-}
+import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Loader2, AlertCircle } from 'lucide-react'
+import { createClient } from '@/lib/supabase'
+import { getCurrentUser } from '@/lib/auth'
 
 export default function LoginPage() {
-  const router = useRouter()
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
-  const [showPassword, setShowPassword] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState("")
-  const [checkingAuth, setCheckingAuth] = useState(true)
+  const [error, setError] = useState('')
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true)
+  const router = useRouter()
 
   // Check if user is already authenticated
   useEffect(() => {
-    const checkAuth = () => {
-      console.log("🔍 [LOGIN] Checking authentication status...")
-      
-      const authToken = getCookie('auth-token')
-      console.log("🔍 [LOGIN] Auth token from cookie:", authToken)
-      
-      if (authToken === 'authenticated') {
-        console.log("✅ [LOGIN] User already authenticated, redirecting...")
-        window.location.href = '/dashboard'
-        return
+    const checkAuth = async () => {
+      try {
+        const user = await getCurrentUser()
+        if (user.success && user.user) {
+          router.push('/dashboard')
+          return
+        }
+      } catch (error) {
+        console.log('Not authenticated, showing login form')
+      } finally {
+        setIsCheckingAuth(false)
       }
-      
-      console.log("ℹ️ [LOGIN] User not authenticated, showing login form")
-      setCheckingAuth(false)
     }
 
-    // Small delay to prevent flash
-    const timer = setTimeout(checkAuth, 100)
-    return () => clearTimeout(timer)
-  }, [])
+    checkAuth()
+  }, [router])
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
-    setError("")
+    setError('')
 
     try {
-      console.log("🔍 [LOGIN] Attempting login with:", email)
+      const supabase = createClient()
       
-      // Simulate API delay
-      await new Promise(resolve => setTimeout(resolve, 1000))
+      // Sign in with Supabase Auth
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      })
 
-      // Check credentials
-      const validCredential = DEMO_CREDENTIALS.find(
-        cred => cred.email === email && cred.password === password
-      )
-
-      if (!validCredential) {
-        throw new Error("Invalid email or password")
+      if (authError) {
+        throw new Error(authError.message)
       }
 
-      console.log("✅ [LOGIN] Login successful for:", validCredential.role)
+      if (!authData.user) {
+        throw new Error('Authentication failed')
+      }
 
-      // Set authentication cookie
-      setCookie('auth-token', 'authenticated', 7)
-      setCookie('user-email', email, 7)
-      setCookie('user-role', validCredential.role, 7)
+      // Check if user profile exists and is active
+      const { data: profile, error: profileError } = await supabase
+        .from('user_profiles')
+        .select('*')
+        .eq('id', authData.user.id)
+        .single()
 
-      console.log("✅ [LOGIN] Auth cookies set, redirecting to dashboard...")
-      
-      // Force page reload to ensure middleware picks up the cookie
-      window.location.href = '/dashboard'
+      if (profileError || !profile) {
+        // Sign out the user since they don't have a valid profile
+        await supabase.auth.signOut()
+        throw new Error('User profile not found. Please contact an administrator.')
+      }
+
+      if (!profile.is_active) {
+        // Sign out the user since their account is inactive
+        await supabase.auth.signOut()
+        throw new Error('Your account has been deactivated. Please contact an administrator.')
+      }
+
+      // Successful login - redirect to dashboard
+      router.push('/dashboard')
       
     } catch (error) {
-      console.error("❌ [LOGIN] Login failed:", error)
-      setError(error instanceof Error ? error.message : "Login failed")
+      console.error('Login error:', error)
+      setError(error instanceof Error ? error.message : 'Login failed. Please try again.')
     } finally {
       setIsLoading(false)
     }
   }
 
-  const fillCredentials = (credential: typeof DEMO_CREDENTIALS[0]) => {
-    setEmail(credential.email)
-    setPassword(credential.password)
-    setError("")
-  }
-
-  if (checkingAuth) {
+  if (isCheckingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
-        <Card className="w-full max-w-md">
-          <CardContent className="flex items-center justify-center p-8">
-            <div className="flex items-center gap-3">
-              <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
-              <span className="text-lg">Checking authentication...</span>
-            </div>
-          </CardContent>
-        </Card>
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="flex items-center space-x-2">
+          <Loader2 className="h-6 w-6 animate-spin" />
+          <span>Checking authentication...</span>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
-      <Card className="w-full max-w-md shadow-xl">
-        <CardHeader className="space-y-1 text-center">
-          <div className="flex items-center justify-center mb-4">
-            <div className="bg-blue-600 p-3 rounded-full">
-              <LogIn className="h-8 w-8 text-white" />
-            </div>
-          </div>
-          <CardTitle className="text-2xl font-bold">Welcome Back</CardTitle>
-          <CardDescription>
-            Sign in to your JSO Spa Management account
-          </CardDescription>
-        </CardHeader>
-        
-        <CardContent className="space-y-6">
-          {/* Demo Credentials */}
-          <div className="space-y-3">
-            <Label className="text-sm font-medium text-gray-700">Demo Credentials (Click to fill)</Label>
-            <div className="grid gap-2">
-              {DEMO_CREDENTIALS.map((cred, index) => (
-                <Button
-                  key={index}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fillCredentials(cred)}
-                  className="justify-start h-auto p-3 hover:bg-blue-50"
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <div className="text-left">
-                      <div className="font-medium text-sm">{cred.email}</div>
-                      <div className="text-xs text-gray-500">{cred.description}</div>
-                    </div>
-                    <Badge variant="secondary" className="ml-2">
-                      {cred.role}
-                    </Badge>
-                  </div>
-                </Button>
-              ))}
-            </div>
-          </div>
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-md w-full space-y-8">
+        <div className="text-center">
+          <h2 className="mt-6 text-3xl font-extrabold text-gray-900">
+            JSO Spa Management
+          </h2>
+          <p className="mt-2 text-sm text-gray-600">
+            Sign in to your account
+          </p>
+        </div>
 
-          <Separator />
+        <Card>
+          <CardHeader>
+            <CardTitle>Login</CardTitle>
+            <CardDescription>
+              Enter your credentials to access the spa management system
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {error && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
 
-          {/* Login Form */}
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <div className="relative">
-                <User className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
                 <Input
                   id="email"
                   type="email"
-                  placeholder="Enter your email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="pl-10"
                   required
+                  placeholder="Enter your email"
+                  disabled={isLoading}
                 />
               </div>
-            </div>
-            
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
                 <Input
                   id="password"
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Enter your password"
+                  type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="pl-10 pr-10"
                   required
+                  placeholder="Enter your password"
+                  disabled={isLoading}
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4 text-gray-400" />
-                  ) : (
-                    <Eye className="h-4 w-4 text-gray-400" />
-                  )}
-                </Button>
               </div>
-            </div>
 
-            {error && (
-              <Alert variant="destructive">
-                <AlertCircle className="h-4 w-4" />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
+              <Button 
+                type="submit" 
+                className="w-full" 
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Signing in...
+                  </>
+                ) : (
+                  'Sign In'
+                )}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
 
-            <Button 
-              type="submit" 
-              className="w-full" 
-              disabled={isLoading}
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Signing in...
-                </>
-              ) : (
-                <>
-                  <LogIn className="mr-2 h-4 w-4" />
-                  Sign In
-                </>
-              )}
-            </Button>
-          </form>
-
-          {/* Success Message */}
-          {email && password && !error && !isLoading && (
-            <Alert className="border-green-200 bg-green-50">
-              <CheckCircle className="h-4 w-4 text-green-600" />
-              <AlertDescription className="text-green-800">
-                Ready to sign in! Click the button above.
-              </AlertDescription>
-            </Alert>
-          )}
-        </CardContent>
-      </Card>
+        <div className="text-center text-sm text-gray-600">
+          <p>Contact your administrator for account access</p>
+        </div>
+      </div>
     </div>
   )
 }
