@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 
 // Environment variables
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -6,21 +6,31 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
 
 // Create a Supabase client for client-side operations
-export const createClient = () => {
-  return createClient(supabaseUrl, supabaseAnonKey)
+export function createClient() {
+  return createSupabaseClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+    },
+  })
 }
 
 // Create a Supabase client with service role for server-side operations
-export const createServiceRoleClient = () => {
+export function createServiceRoleClient() {
   if (!supabaseServiceRoleKey) {
     console.warn('⚠️ SUPABASE_SERVICE_ROLE_KEY not found, using anon key')
-    return createClient(supabaseUrl, supabaseAnonKey)
+    return createSupabaseClient(supabaseUrl, supabaseAnonKey)
   }
-  return createClient(supabaseUrl, supabaseServiceRoleKey)
+  return createSupabaseClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  })
 }
 
 // Default client instance for backward compatibility
-export const supabase = createClient()
+export const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey)
 
 // Test database connection
 export async function testDatabaseConnection(): Promise<{
@@ -103,3 +113,176 @@ export async function getDatabaseInfo(): Promise<{
     }
   }
 }
+
+// Get current user (for client-side)
+export async function getCurrentUser() {
+  try {
+    const client = createClient()
+    const { data: { user }, error } = await client.auth.getUser()
+    
+    if (error) {
+      console.error('❌ Error getting current user:', error)
+      return null
+    }
+    
+    return user
+  } catch (error) {
+    console.error('❌ Error in getCurrentUser:', error)
+    return null
+  }
+}
+
+// Sign in with email and password
+export async function signInWithEmail(email: string, password: string) {
+  try {
+    const client = createClient()
+    const { data, error } = await client.auth.signInWithPassword({
+      email,
+      password,
+    })
+    
+    if (error) {
+      console.error('❌ Sign in error:', error)
+      return { success: false, error: error.message }
+    }
+    
+    console.log('✅ Sign in successful')
+    return { success: true, user: data.user }
+  } catch (error) {
+    console.error('❌ Sign in error:', error)
+    return { 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Unknown error' 
+    }
+  }
+}
+
+// Sign out
+export async function signOut() {
+  try {
+    const client = createClient()
+    const { error } = await client.auth.signOut()
+    
+    if (error) {
+      console.error('❌ Sign out error:', error)
+      return { success: false, error: error.message }
+    }
+    
+    console.log('✅ Sign out successful')
+    return { success: true }
+  } catch (error) {
+    console.error('❌ Sign out error:', error)
+    return { 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Unknown error' 
+    }
+  }
+}
+
+// Create a new user account
+export async function signUpWithEmail(email: string, password: string, userData?: any) {
+  try {
+    const client = createClient()
+    const { data, error } = await client.auth.signUp({
+      email,
+      password,
+      options: {
+        data: userData
+      }
+    })
+    
+    if (error) {
+      console.error('❌ Sign up error:', error)
+      return { success: false, error: error.message }
+    }
+    
+    console.log('✅ Sign up successful')
+    return { success: true, user: data.user }
+  } catch (error) {
+    console.error('❌ Sign up error:', error)
+    return { 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Unknown error' 
+    }
+  }
+}
+
+// Reset password
+export async function resetPassword(email: string) {
+  try {
+    const client = createClient()
+    const { error } = await client.auth.resetPasswordForEmail(email)
+    
+    if (error) {
+      console.error('❌ Password reset error:', error)
+      return { success: false, error: error.message }
+    }
+    
+    console.log('✅ Password reset email sent')
+    return { success: true }
+  } catch (error) {
+    console.error('❌ Password reset error:', error)
+    return { 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Unknown error' 
+    }
+  }
+}
+
+// Update user password
+export async function updatePassword(newPassword: string) {
+  try {
+    const client = createClient()
+    const { error } = await client.auth.updateUser({
+      password: newPassword
+    })
+    
+    if (error) {
+      console.error('❌ Password update error:', error)
+      return { success: false, error: error.message }
+    }
+    
+    console.log('✅ Password updated successfully')
+    return { success: true }
+  } catch (error) {
+    console.error('❌ Password update error:', error)
+    return { 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Unknown error' 
+    }
+  }
+}
+
+// Get session
+export async function getSession() {
+  try {
+    const client = createClient()
+    const { data: { session }, error } = await client.auth.getSession()
+    
+    if (error) {
+      console.error('❌ Get session error:', error)
+      return null
+    }
+    
+    return session
+  } catch (error) {
+    console.error('❌ Get session error:', error)
+    return null
+  }
+}
+
+// Listen to auth state changes
+export function onAuthStateChange(callback: (event: string, session: any) => void) {
+  try {
+    const client = createClient()
+    const { data: { subscription } } = client.auth.onAuthStateChange(callback)
+    
+    return subscription
+  } catch (error) {
+    console.error('❌ Auth state change listener error:', error)
+    return null
+  }
+}
+
+// Default export
+export default createClient
