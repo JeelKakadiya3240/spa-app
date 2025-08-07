@@ -6,9 +6,11 @@ export interface Treatment {
   description?: string
   base_price: number
   duration: number
+  treatment_categories: string
   category_id?: string
   is_active: boolean
-  requires_consent?: boolean
+  consent_required: boolean
+  consent_text?: string
   created_at?: string
   updated_at?: string
   category?: {
@@ -18,10 +20,11 @@ export interface Treatment {
   }
   location_settings?: {
     location_id: string;
+    location_name?: string;
     is_available: boolean;
-    custom_price: number;
+    custom_price?: number;
     price_adjustment: number;
-    location: {
+    location?: {
       id: string;
       name: string;
     }
@@ -123,9 +126,11 @@ const mockTreatments: Treatment[] = [
     description: 'A traditional facial with cleansing, exfoliation, and moisturizing',
     base_price: 85,
     duration: 60,
+    treatment_categories: '1',
     category_id: '1',
     is_active: true,
-    requires_consent: false,
+    consent_required: false,
+    consent_text: '',
     category: mockCategories[0]
   },
   {
@@ -134,9 +139,11 @@ const mockTreatments: Treatment[] = [
     description: 'Therapeutic massage targeting muscle tension and knots',
     base_price: 120,
     duration: 90,
+    treatment_categories: '3',
     category_id: '3',
     is_active: true,
-    requires_consent: false,
+    consent_required: false,
+    consent_text: '',
     category: mockCategories[2]
   },
   {
@@ -145,9 +152,11 @@ const mockTreatments: Treatment[] = [
     description: 'Relaxing massage using heated volcanic stones',
     base_price: 140,
     duration: 75,
+    treatment_categories: '3',
     category_id: '3',
     is_active: true,
-    requires_consent: false,
+    consent_required: false,
+    consent_text: '',
     category: mockCategories[2]
   },
   {
@@ -156,9 +165,11 @@ const mockTreatments: Treatment[] = [
     description: 'Detoxifying body wrap with natural ingredients',
     base_price: 95,
     duration: 60,
+    treatment_categories: '2',
     category_id: '2',
     is_active: true,
-    requires_consent: false,
+    consent_required: false,
+    consent_text: '',
     category: mockCategories[1]
   },
   {
@@ -167,9 +178,11 @@ const mockTreatments: Treatment[] = [
     description: 'Advanced exfoliation treatment for skin renewal',
     base_price: 110,
     duration: 45,
+    treatment_categories: '1',
     category_id: '1',
     is_active: true,
-    requires_consent: true,
+    consent_required: true,
+    consent_text: '',
     category: mockCategories[0]
   }
 ]
@@ -313,10 +326,25 @@ export async function getTreatments(): Promise<{
       }
     }
 
-    console.log('✅ [DEBUG] Treatments fetched from database:', data?.length)
+    // Map the data to ensure proper structure
+    const mappedTreatments = (data || []).map(treatment => ({
+      ...treatment,
+      treatment_categories: treatment.category_id || treatment.treatment_categories || '',
+      consent_required: treatment.requires_consent || treatment.consent_required || false,
+      location_settings: (treatment.location_settings || []).map(ls => ({
+        location_id: ls.location_id,
+        location_name: ls.location?.name,
+        is_available: ls.is_available,
+        custom_price: ls.custom_price,
+        price_adjustment: ls.price_adjustment || 0,
+        location: ls.location
+      }))
+    }))
+
+    console.log('✅ [DEBUG] Treatments fetched from database:', mappedTreatments.length)
     return {
       success: true,
-      treatments: data || [],
+      treatments: mappedTreatments,
       source: 'database'
     }
   } catch (error) {
@@ -536,8 +564,10 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
       const mockTreatment: Treatment = {
         id: `mock-${Date.now()}`,
         ...treatmentData,
+        treatment_categories: treatmentData.category_id || '',
         is_active: treatmentData.is_active ?? true,
-        requires_consent: treatmentData.requires_consent ?? false,
+        consent_required: treatmentData.requires_consent ?? false,
+        consent_text: '',
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
         category: treatmentData.category_id ? mockCategories.find(c => c.id === treatmentData.category_id) : undefined
@@ -598,7 +628,7 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
 // Update treatment
 export async function updateTreatment(
   id: string,
-  updates: UpdateTreatmentData
+  updates: UpdateTreatmentData & { treatment_categories?: string; consent_required?: boolean }
 ): Promise<{
   success: boolean
   treatment?: Treatment
@@ -618,13 +648,22 @@ export async function updateTreatment(
       }
     }
 
+    // Map frontend field names to database field names
+    const dbUpdates = {
+      ...updates,
+      category_id: updates.treatment_categories || updates.category_id,
+      requires_consent: updates.consent_required ?? updates.requires_consent,
+      updated_at: new Date().toISOString(),
+    }
+
+    // Remove frontend-only fields
+    delete dbUpdates.treatment_categories
+    delete dbUpdates.consent_required
+
     const supabase = createServiceRoleClient()
     const { data, error } = await supabase
       .from('treatments')
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-      })
+      .update(dbUpdates)
       .eq('id', id)
       .select(`
         *,
@@ -632,6 +671,16 @@ export async function updateTreatment(
           id,
           name,
           color
+        ),
+        location_settings:location_treatments(
+          location_id,
+          is_available:is_active,
+          custom_price:price,
+          price_adjustment,
+          location:locations(
+            id,
+            name
+          )
         )
       `)
       .single()
@@ -645,10 +694,25 @@ export async function updateTreatment(
       }
     }
 
+    // Map the response data
+    const mappedTreatment = {
+      ...data,
+      treatment_categories: data.category_id || '',
+      consent_required: data.requires_consent || false,
+      location_settings: (data.location_settings || []).map(ls => ({
+        location_id: ls.location_id,
+        location_name: ls.location?.name,
+        is_available: ls.is_available,
+        custom_price: ls.custom_price,
+        price_adjustment: ls.price_adjustment || 0,
+        location: ls.location
+      }))
+    }
+
     console.log('✅ [DEBUG] Treatment updated in database')
     return {
       success: true,
-      treatment: data,
+      treatment: mappedTreatment,
       source: 'database'
     }
   } catch (error) {

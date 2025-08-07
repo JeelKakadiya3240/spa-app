@@ -255,27 +255,34 @@ export default function AdminTreatmentsPage() {
     try {
       console.log("🔄 Updating treatment...")
       
-      // For now, just update locally since we don't have PUT endpoint yet
-      setTreatments((prev) => 
-        prev.map((t) => 
-          t.id === editingTreatment?.id 
-            ? { 
-                ...t, 
-                ...treatmentData, 
-                updated_at: new Date().toISOString(),
-                category: categories.find(c => c.id === treatmentData.treatment_categories || c.name === treatmentData.category),
-              } 
-            : t
-        )
-      )
-      setEditingTreatment(null)
-      
-      toast({
-        title: "Success",
-        description: "Treatment updated successfully",
+      const response = await fetch('/api/treatments', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: editingTreatment.id,
+          ...treatmentData,
+        }),
       })
+
+      const result = await response.json()
       
-      console.log("✅ Treatment updated")
+      if (result.success) {
+        // Refresh treatments list from API
+        await refreshData()
+        
+        setEditingTreatment(null)
+        
+        toast({
+          title: "Success",
+          description: `Treatment updated successfully (${result.source})`,
+        })
+        
+        console.log("✅ Treatment updated:", result.treatment?.name)
+      } else {
+        throw new Error(result.error || "Failed to update treatment")
+      }
     } catch (error) {
       console.error("❌ Error updating treatment:", error)
       toast({
@@ -290,21 +297,25 @@ export default function AdminTreatmentsPage() {
     try {
       console.log("🔄 Deleting treatment...")
       
-      // For now, just soft delete locally since we don't have DELETE endpoint yet
-      setTreatments((prev) => 
-        prev.map((t) => 
-          t.id === treatmentId 
-            ? { ...t, is_active: false, updated_at: new Date().toISOString() } 
-            : t
-        )
-      )
-      
-      toast({
-        title: "Success",
-        description: "Treatment deleted successfully",
+      const response = await fetch(`/api/treatments?id=${treatmentId}`, {
+        method: 'DELETE',
       })
+
+      const result = await response.json()
       
-      console.log("✅ Treatment deleted")
+      if (result.success) {
+        // Refresh treatments list from API
+        await refreshData()
+        
+        toast({
+          title: "Success",
+          description: `Treatment deleted successfully (${result.source})`,
+        })
+        
+        console.log("✅ Treatment deleted")
+      } else {
+        throw new Error(result.error || "Failed to delete treatment")
+      }
     } catch (error) {
       console.error("❌ Error deleting treatment:", error)
       toast({
@@ -320,7 +331,7 @@ export default function AdminTreatmentsPage() {
       console.log("🔄 Refreshing data...")
       
       const [treatmentsResponse, addonsResponse] = await Promise.all([
-        fetch('/api/treatments'),
+        fetch('/api/treatments?include_categories=true'),
         fetch('/api/treatment-addons')
       ])
       
@@ -332,6 +343,11 @@ export default function AdminTreatmentsPage() {
       if (treatmentsData.success) {
         setTreatments(treatmentsData.treatments || [])
         setDataSource(treatmentsData.source || "unknown")
+        
+        // Update categories if available
+        if (treatmentsData.categories && treatmentsData.categories.length > 0) {
+          setCategories(treatmentsData.categories)
+        }
       }
       
       if (addonsData.success) {
