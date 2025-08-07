@@ -49,6 +49,7 @@ export interface CreateTreatmentData {
   category_id?: string
   is_active?: boolean
   requires_consent?: boolean
+  consent_text?: string
 }
 
 export interface UpdateTreatmentData {
@@ -59,6 +60,9 @@ export interface UpdateTreatmentData {
   category_id?: string
   is_active?: boolean
   requires_consent?: boolean
+  consent_text?: string
+  treatment_categories?: string
+  consent_required?: boolean
 }
 
 export interface TreatmentAddon {
@@ -280,7 +284,7 @@ export async function getTreatments(): Promise<{
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] getTreatments called')
+    console.log('🔍 [LIB] getTreatments called')
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -341,14 +345,14 @@ export async function getTreatments(): Promise<{
       }))
     }))
 
-    console.log('✅ [DEBUG] Treatments fetched from database:', mappedTreatments.length)
+    console.log('✅ [LIB] Treatments fetched from database:', mappedTreatments.length)
     return {
       success: true,
       treatments: mappedTreatments,
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in getTreatments:', error)
+    console.error('❌ [LIB] Error in getTreatments:', error)
     return {
       success: true,
       treatments: mockTreatments,
@@ -369,7 +373,7 @@ export async function getTreatmentCategories(): Promise<{
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] getTreatmentCategories called')
+    console.log('🔍 [LIB] getTreatmentCategories called')
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -398,14 +402,14 @@ export async function getTreatmentCategories(): Promise<{
       }
     }
 
-    console.log('✅ [DEBUG] Categories fetched from database:', data?.length)
+    console.log('✅ [LIB] Categories fetched from database:', data?.length)
     return {
       success: true,
       categories: data || [],
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in getTreatmentCategories:', error)
+    console.error('❌ [LIB] Error in getTreatmentCategories:', error)
     return {
       success: true,
       categories: mockCategories,
@@ -423,7 +427,7 @@ export async function getTreatmentAddons(): Promise<{
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] getTreatmentAddons called')
+    console.log('🔍 [LIB] getTreatmentAddons called')
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -452,14 +456,14 @@ export async function getTreatmentAddons(): Promise<{
       }
     }
 
-    console.log('✅ [DEBUG] Treatment addons fetched from database:', data?.length)
+    console.log('✅ [LIB] Treatment addons fetched from database:', data?.length)
     return {
       success: true,
       addons: data || [],
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in getTreatmentAddons:', error)
+    console.error('❌ [LIB] Error in getTreatmentAddons:', error)
     return {
       success: true,
       addons: mockTreatmentAddons,
@@ -480,7 +484,7 @@ export async function getTreatmentById(id: string): Promise<{
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] getTreatmentById called with:', id)
+    console.log('🔍 [LIB] getTreatmentById called with:', id)
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -529,14 +533,14 @@ export async function getTreatmentById(id: string): Promise<{
       }
     }
 
-    console.log('✅ [DEBUG] Treatment fetched from database')
+    console.log('✅ [LIB] Treatment fetched from database')
     return {
       success: true,
       treatment: data,
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in getTreatmentById:', error)
+    console.error('❌ [LIB] Error in getTreatmentById:', error)
     const mockTreatment = mockTreatments.find(t => t.id === id)
     return {
       success: !!mockTreatment,
@@ -555,19 +559,24 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] createTreatment called with:', treatmentData.name)
+    console.log('🔍 [LIB] createTreatment called with:', treatmentData.name)
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
     if (!connectionTest.success) {
+      console.warn('⚠️ Database unavailable, creating mock treatment')
       // Create mock treatment
       const mockTreatment: Treatment = {
         id: `mock-${Date.now()}`,
-        ...treatmentData,
+        name: treatmentData.name,
+        description: treatmentData.description || '',
+        base_price: treatmentData.base_price,
+        duration: treatmentData.duration,
         treatment_categories: treatmentData.category_id || '',
+        category_id: treatmentData.category_id,
         is_active: treatmentData.is_active ?? true,
         consent_required: treatmentData.requires_consent ?? false,
-        consent_text: '',
+        consent_text: treatmentData.consent_text || '',
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
         category: treatmentData.category_id ? mockCategories.find(c => c.id === treatmentData.category_id) : undefined
@@ -581,15 +590,26 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
     }
 
     const supabase = createServiceRoleClient()
+    
+    // Prepare data for database insertion
+    const dbData = {
+      name: treatmentData.name,
+      description: treatmentData.description || '',
+      base_price: treatmentData.base_price,
+      duration: treatmentData.duration,
+      category_id: treatmentData.category_id || null,
+      is_active: treatmentData.is_active ?? true,
+      requires_consent: treatmentData.requires_consent ?? false,
+      consent_text: treatmentData.consent_text || '',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+    
+    console.log('🔄 [LIB] Inserting treatment into database:', dbData)
+    
     const { data, error } = await supabase
       .from('treatments')
-      .insert({
-        ...treatmentData,
-        is_active: treatmentData.is_active ?? true,
-        requires_consent: treatmentData.requires_consent ?? false,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
+      .insert(dbData)
       .select(`
         *,
         category:treatment_categories(
@@ -609,14 +629,21 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
       }
     }
 
-    console.log('✅ [DEBUG] Treatment created in database')
+    // Map the response data
+    const mappedTreatment = {
+      ...data,
+      treatment_categories: data.category_id || '',
+      consent_required: data.requires_consent || false,
+    }
+
+    console.log('✅ [LIB] Treatment created in database:', mappedTreatment.name)
     return {
       success: true,
-      treatment: data,
+      treatment: mappedTreatment,
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in createTreatment:', error)
+    console.error('❌ [LIB] Error in createTreatment:', error)
     return {
       success: false,
       source: 'mock',
@@ -628,7 +655,7 @@ export async function createTreatment(treatmentData: CreateTreatmentData): Promi
 // Update treatment
 export async function updateTreatment(
   id: string,
-  updates: UpdateTreatmentData & { treatment_categories?: string; consent_required?: boolean }
+  updates: UpdateTreatmentData
 ): Promise<{
   success: boolean
   treatment?: Treatment
@@ -636,11 +663,12 @@ export async function updateTreatment(
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] updateTreatment called with:', { id, updates })
+    console.log('🔍 [LIB] updateTreatment called with:', { id, updates })
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
     if (!connectionTest.success) {
+      console.warn('⚠️ Database unavailable, cannot update treatment')
       return {
         success: false,
         source: 'mock',
@@ -649,16 +677,22 @@ export async function updateTreatment(
     }
 
     // Map frontend field names to database field names
-    const dbUpdates = {
-      ...updates,
-      category_id: updates.treatment_categories || updates.category_id,
-      requires_consent: updates.consent_required ?? updates.requires_consent,
+    const dbUpdates: any = {
       updated_at: new Date().toISOString(),
     }
 
-    // Remove frontend-only fields
-    delete dbUpdates.treatment_categories
-    delete dbUpdates.consent_required
+    if (updates.name !== undefined) dbUpdates.name = updates.name
+    if (updates.description !== undefined) dbUpdates.description = updates.description
+    if (updates.base_price !== undefined) dbUpdates.base_price = updates.base_price
+    if (updates.duration !== undefined) dbUpdates.duration = updates.duration
+    if (updates.category_id !== undefined) dbUpdates.category_id = updates.category_id
+    if (updates.treatment_categories !== undefined) dbUpdates.category_id = updates.treatment_categories
+    if (updates.is_active !== undefined) dbUpdates.is_active = updates.is_active
+    if (updates.requires_consent !== undefined) dbUpdates.requires_consent = updates.requires_consent
+    if (updates.consent_required !== undefined) dbUpdates.requires_consent = updates.consent_required
+    if (updates.consent_text !== undefined) dbUpdates.consent_text = updates.consent_text
+
+    console.log('🔄 [LIB] Updating treatment in database:', dbUpdates)
 
     const supabase = createServiceRoleClient()
     const { data, error } = await supabase
@@ -709,14 +743,14 @@ export async function updateTreatment(
       }))
     }
 
-    console.log('✅ [DEBUG] Treatment updated in database')
+    console.log('✅ [LIB] Treatment updated in database:', mappedTreatment.name)
     return {
       success: true,
       treatment: mappedTreatment,
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in updateTreatment:', error)
+    console.error('❌ [LIB] Error in updateTreatment:', error)
     return {
       success: false,
       source: 'mock',
@@ -725,18 +759,19 @@ export async function updateTreatment(
   }
 }
 
-// Delete treatment
+// Delete treatment (soft delete)
 export async function deleteTreatment(id: string): Promise<{
   success: boolean
   source: 'database' | 'mock'
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] deleteTreatment called with:', id)
+    console.log('🔍 [LIB] deleteTreatment called with:', id)
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
     if (!connectionTest.success) {
+      console.warn('⚠️ Database unavailable, cannot delete treatment')
       return {
         success: false,
         source: 'mock',
@@ -744,28 +779,24 @@ export async function deleteTreatment(id: string): Promise<{
       }
     }
 
-    const supabase = createServiceRoleClient()
-    const { error } = await supabase
-      .from('treatments')
-      .delete()
-      .eq('id', id)
-
-    if (error) {
-      console.error('❌ Database error deleting treatment:', error)
+    // Perform soft delete by setting is_active = false
+    const result = await updateTreatment(id, { is_active: false })
+    
+    if (!result.success) {
       return {
         success: false,
-        source: 'database',
-        error: `Database error: ${error.message}`
+        source: result.source,
+        error: result.error
       }
     }
 
-    console.log('✅ [DEBUG] Treatment deleted from database')
+    console.log('✅ [LIB] Treatment soft deleted from database')
     return {
       success: true,
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in deleteTreatment:', error)
+    console.error('❌ [LIB] Error in deleteTreatment:', error)
     return {
       success: false,
       source: 'mock',
@@ -782,7 +813,7 @@ export async function searchTreatments(query: string): Promise<{
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] searchTreatments called with:', query)
+    console.log('🔍 [LIB] searchTreatments called with:', query)
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -826,14 +857,14 @@ export async function searchTreatments(query: string): Promise<{
       }
     }
 
-    console.log('✅ [DEBUG] Treatments searched in database:', data?.length)
+    console.log('✅ [LIB] Treatments searched in database:', data?.length)
     return {
       success: true,
       treatments: data || [],
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in searchTreatments:', error)
+    console.error('❌ [LIB] Error in searchTreatments:', error)
     const filteredTreatments = mockTreatments.filter(treatment =>
       treatment.name.toLowerCase().includes(query.toLowerCase()) ||
       treatment.description?.toLowerCase().includes(query.toLowerCase())
@@ -862,7 +893,7 @@ export async function getTreatmentStats(): Promise<{
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] getTreatmentStats called')
+    console.log('🔍 [LIB] getTreatmentStats called')
 
     const treatmentsResult = await getTreatments()
     if (!treatmentsResult.success || !treatmentsResult.treatments) {
@@ -895,14 +926,14 @@ export async function getTreatmentStats(): Promise<{
       byCategory
     }
 
-    console.log('✅ [DEBUG] Treatment stats calculated:', stats)
+    console.log('✅ [LIB] Treatment stats calculated:', stats)
     return {
       success: true,
       stats,
       source: treatmentsResult.source
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in getTreatmentStats:', error)
+    console.error('❌ [LIB] Error in getTreatmentStats:', error)
     return {
       success: false,
       source: 'mock',
@@ -919,7 +950,7 @@ export async function findClient(searchTerm: string): Promise<{
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] findClient called with:', searchTerm)
+    console.log('🔍 [LIB] findClient called with:', searchTerm)
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -959,14 +990,14 @@ export async function findClient(searchTerm: string): Promise<{
       }
     }
 
-    console.log('✅ [DEBUG] Client found in database')
+    console.log('✅ [LIB] Client found in database')
     return {
       success: true,
       client: data,
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in findClient:', error)
+    console.error('❌ [LIB] Error in findClient:', error)
     const mockClient = mockClients.find(c => 
       c.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
       c.phone?.includes(searchTerm) ||
@@ -989,7 +1020,7 @@ export async function createClient(clientData: Omit<ClientProfile, 'id' | 'creat
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] createClient called with:', clientData.email)
+    console.log('🔍 [LIB] createClient called with:', clientData.email)
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -1029,14 +1060,14 @@ export async function createClient(clientData: Omit<ClientProfile, 'id' | 'creat
       }
     }
 
-    console.log('✅ [DEBUG] Client created in database')
+    console.log('✅ [LIB] Client created in database')
     return {
       success: true,
       client: data,
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in createClient:', error)
+    console.error('❌ [LIB] Error in createClient:', error)
     return {
       success: false,
       source: 'mock',
@@ -1053,7 +1084,7 @@ export async function createFirstVisitForm(formData: FirstVisitFormData): Promis
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] createFirstVisitForm called with:', formData.email)
+    console.log('🔍 [LIB] createFirstVisitForm called with:', formData.email)
 
     // Extract client data from form data
     const clientData: Omit<ClientProfile, 'id' | 'created_at' | 'updated_at'> = {
@@ -1073,7 +1104,7 @@ export async function createFirstVisitForm(formData: FirstVisitFormData): Promis
 
     return await createClient(clientData)
   } catch (error) {
-    console.error('❌ [DEBUG] Error in createFirstVisitForm:', error)
+    console.error('❌ [LIB] Error in createFirstVisitForm:', error)
     return {
       success: false,
       source: 'mock',
@@ -1090,12 +1121,12 @@ export async function createLocationFirstVisitForm(formData: FirstVisitFormData 
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] createLocationFirstVisitForm called with:', formData.email, 'for location:', formData.location_id)
+    console.log('🔍 [LIB] createLocationFirstVisitForm called with:', formData.email, 'for location:', formData.location_id)
 
     // For now, just create the client - location-specific logic can be added later
     return await createFirstVisitForm(formData)
   } catch (error) {
-    console.error('❌ [DEBUG] Error in createLocationFirstVisitForm:', error)
+    console.error('❌ [LIB] Error in createLocationFirstVisitForm:', error)
     return {
       success: false,
       source: 'mock',
@@ -1116,7 +1147,7 @@ export async function trackFormAnalytics(data: {
   error?: string
 }> {
   try {
-    console.log('🔍 [DEBUG] trackFormAnalytics called with:', data)
+    console.log('🔍 [LIB] trackFormAnalytics called with:', data)
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
@@ -1145,13 +1176,13 @@ export async function trackFormAnalytics(data: {
       }
     }
 
-    console.log('✅ [DEBUG] Form analytics tracked in database')
+    console.log('✅ [LIB] Form analytics tracked in database')
     return {
       success: true,
       source: 'database'
     }
   } catch (error) {
-    console.error('❌ [DEBUG] Error in trackFormAnalytics:', error)
+    console.error('❌ [LIB] Error in trackFormAnalytics:', error)
     return {
       success: true, // Don't fail the form submission if analytics fails
       source: 'mock',
