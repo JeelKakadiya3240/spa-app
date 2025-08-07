@@ -1016,85 +1016,99 @@ export async function getAvailableLocationAddons(locationId: string): Promise<Lo
   return getLocationAddons(locationId)
 }
 
-// Update location treatments with proper database persistence
+// FIXED: Update location treatments with proper atomic upsert
 export async function updateLocationTreatments(
   locationId: string,
   updates: LocationTreatmentUpdate[],
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; details?: any }> {
   try {
-    console.log("🔍 [DEBUG] updateLocationTreatments called with:", { locationId, updatesCount: updates.length })
+    console.log("🔍 [DEBUG] updateLocationTreatments called with:", { 
+      locationId, 
+      updatesCount: updates.length,
+      updates: updates.map(u => ({ 
+        treatment_id: u.treatment_id, 
+        is_active: u.is_active,
+        price: u.price,
+        price_adjustment: u.price_adjustment 
+      }))
+    })
 
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
     if (!connectionTest.success) {
-      return { success: false, error: 'Cannot update location treatments: database not available' }
-    }
-
-    const supabase = createServiceRoleClient()
-    
-    // Process each update individually to ensure proper persistence
-    for (const update of updates) {
-      console.log("🔄 [DEBUG] Processing update for treatment:", update.treatment_id)
-      
-      // First check if the location treatment exists
-      const { data: existing } = await supabase
-        .from("location_treatments")
-        .select("id")
-        .eq("location_id", locationId)
-        .eq("treatment_id", update.treatment_id)
-        .single()
-
-      if (existing) {
-        // Update existing record
-        const { error: updateError } = await supabase
-          .from("location_treatments")
-          .update({
-            is_active: update.is_active,
-            price_adjustment: update.price_adjustment,
-            price: update.price,
-            duration_minutes: update.duration_minutes,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("location_id", locationId)
-          .eq("treatment_id", update.treatment_id)
-
-        if (updateError) {
-          console.error("❌ [DEBUG] Error updating location treatment:", updateError)
-          return { success: false, error: updateError.message }
-        }
-        
-        console.log("✅ [DEBUG] Updated existing location treatment:", update.treatment_id)
-      } else {
-        // Insert new record
-        const { error: insertError } = await supabase
-          .from("location_treatments")
-          .insert({
-            location_id: locationId,
-            treatment_id: update.treatment_id,
-            is_active: update.is_active,
-            price_adjustment: update.price_adjustment,
-            price: update.price,
-            duration_minutes: update.duration_minutes,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-
-        if (insertError) {
-          console.error("❌ [DEBUG] Error inserting location treatment:", insertError)
-          return { success: false, error: insertError.message }
-        }
-        
-        console.log("✅ [DEBUG] Inserted new location treatment:", update.treatment_id)
+      return { 
+        success: false, 
+        error: 'Cannot update location treatments: database not available',
+        details: { connectionError: connectionTest.error }
       }
     }
 
-    console.log("✅ [DEBUG] All location treatments updated successfully")
-    return { success: true }
+    const supabase = createServiceRoleClient()
+    const timestamp = new Date().toISOString()
+    
+    // Prepare upsert data - this is the key fix
+    const upsertData = updates.map(update => ({
+      location_id: locationId,
+      treatment_id: update.treatment_id,
+      is_active: update.is_active,
+      price_adjustment: update.price_adjustment || 0,
+      price: update.price,
+      duration_minutes: update.duration_minutes,
+      updated_at: timestamp,
+      // Only set created_at for new records (upsert will ignore this for existing records)
+      created_at: timestamp,
+    }))
+
+    console.log("🔄 [DEBUG] Performing atomic upsert with data:", upsertData)
+
+    // Use Supabase's atomic upsert with proper conflict resolution
+    const { data, error } = await supabase
+      .from("location_treatments")
+      .upsert(upsertData, {
+        onConflict: 'location_id,treatment_id', // Composite key for conflict resolution
+        ignoreDuplicates: false // We want to update existing records
+      })
+      .select()
+
+    if (error) {
+      console.error("❌ [DEBUG] Database error in upsert:", error)
+      return { 
+        success: false, 
+        error: `Database upsert failed: ${error.message}`,
+        details: { 
+          supabaseError: error,
+          upsertData,
+          locationId,
+          updatesCount: updates.length
+        }
+      }
+    }
+
+    console.log("✅ [DEBUG] Atomic upsert successful:", {
+      recordsProcessed: data?.length || 0,
+      locationId,
+      updatesCount: updates.length
+    })
+
+    return { 
+      success: true,
+      details: {
+        recordsProcessed: data?.length || 0,
+        locationId,
+        updatesCount: updates.length,
+        timestamp
+      }
+    }
   } catch (error) {
     console.error("❌ [DEBUG] Error in updateLocationTreatments:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
+      details: {
+        errorType: error instanceof Error ? error.constructor.name : 'Unknown',
+        locationId,
+        updatesCount: updates.length
+      }
     }
   }
 }
