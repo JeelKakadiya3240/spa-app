@@ -82,115 +82,47 @@ function LocationTreatmentPageContent() {
 
   const loadLocationData = async (forceRefresh = false) => {
     if (!locationSlug) {
-      console.log("❌ [DEBUG] No locationSlug provided")
+      console.log("❌ [LOAD DEBUG] No locationSlug provided")
       return
     }
 
-    console.log("🚀 [DEBUG] Starting loadLocationData for slug:", locationSlug, forceRefresh ? "(forced refresh)" : "")
-    setLoading(!forceRefresh) // Don't show loading spinner on refresh
+    console.log("🔍 [LOAD DEBUG] === Starting loadLocationData ===")
+    console.log("🔍 [LOAD DEBUG] LocationSlug:", locationSlug, forceRefresh ? "(forced refresh)" : "")
+    
+    setLoading(!forceRefresh)
     setRefreshing(forceRefresh)
     setError(null)
 
     try {
       // Step 1: Load location details by slug
-      console.log("📍 [DEBUG] Step 1: Loading location by slug...")
+      console.log("📍 [LOAD DEBUG] Step 1: Loading location by slug...")
       const locationResult = await getLocationBySlug(locationSlug)
-      console.log("📍 [DEBUG] Location result:", locationResult)
+      console.log("📍 [LOAD DEBUG] Location result:", locationResult)
 
       if (!locationResult.success || !locationResult.location) {
         const errorMsg = locationResult.error || "Location not found"
-        console.error("❌ [DEBUG] Location lookup failed:", errorMsg)
+        console.error("❌ [LOAD DEBUG] Location lookup failed:", errorMsg)
         setError(errorMsg)
         return
       }
 
       const foundLocation = locationResult.location
-      console.log("✅ [DEBUG] Location found:", {
+      console.log("✅ [LOAD DEBUG] Location found:", {
         id: foundLocation.id,
         name: foundLocation.name,
         slug: foundLocation.slug,
       })
       setLocation(foundLocation)
 
-      // Step 2: Load all data in parallel using the location ID
-      console.log("📊 [DEBUG] Step 2: Loading location data...")
+      // Step 2: Load location treatments
+      console.log("📊 [LOAD DEBUG] Step 2: Loading location treatments...")
       const locationId = foundLocation.id
 
-      console.log("🔄 [DEBUG] Making parallel requests for locationId:", locationId)
-      const [treatments, available, history, locations] = await Promise.all([
-        getLocationTreatments(locationId).catch((err) => {
-          console.error("❌ [DEBUG] Error loading location treatments:", err)
-          return []
-        }),
-        getAvailableTreatments(locationId).catch((err) => {
-          console.error("❌ [DEBUG] Error loading available treatments:", err)
-          return []
-        }),
-        getLocationTreatmentPriceHistory(locationId).catch((err) => {
-          console.error("❌ [DEBUG] Error loading price history:", err)
-          return []
-        }),
-        getAllLocations().catch((err) => {
-          console.error("❌ [DEBUG] Error loading all locations:", err)
-          return { success: false, locations: [] }
-        }),
-      ])
-
-      console.log("📊 [DEBUG] Data loaded:", {
-        treatments: treatments.length,
-        available: available.length,
-        history: history.length,
-        locations: locations.success ? locations.locations?.length : 0,
-      })
-
-      // Set debug info
-      setDebugInfo({
-        locationSlug,
-        locationId,
-        foundLocation,
-        treatmentsCount: treatments.length,
-        availableCount: available.length,
-        historyCount: history.length,
-        treatments: treatments.slice(0, 3), // First 3 for debugging
-        available: available.slice(0, 3), // First 3 for debugging
-        lastRefresh: new Date().toISOString(),
-      })
+      const treatments = await getLocationTreatments(locationId)
+      console.log("📊 [LOAD DEBUG] Treatments loaded:", treatments.length)
+      console.log("📊 [LOAD DEBUG] Treatment data sample:", JSON.stringify(treatments.slice(0, 2), null, 2))
 
       setLocationTreatments(treatments)
-      setAvailableTreatments(available)
-      setPriceHistory(history)
-
-      // Filter out current location from copy options
-      if (locations.success && locations.locations) {
-        setAllLocations(locations.locations.filter((l) => l.id !== locationId && l.is_active))
-      }
-
-      // Calculate stats
-      const totalTreatments = treatments.length
-      const activeTreatments = treatments.filter((t) => t.is_active).length
-      const inactiveTreatments = totalTreatments - activeTreatments
-      const avgPrice =
-        totalTreatments > 0
-          ? treatments.reduce((sum, lt) => {
-              const treatment = lt.treatment
-              if (!treatment) return sum
-              return sum + calculateFinalPrice(treatment, lt)
-            }, 0) / totalTreatments
-          : 0
-
-      console.log("📈 [DEBUG] Calculated stats:", {
-        totalTreatments,
-        activeTreatments,
-        inactiveTreatments,
-        avgPrice,
-      })
-
-      setStats({
-        totalTreatments,
-        activeTreatments,
-        inactiveTreatments,
-        avgPrice,
-      })
 
       // Initialize treatment updates with existing data
       const updates: Record<string, any> = {}
@@ -202,10 +134,47 @@ function LocationTreatmentPageContent() {
           duration_minutes: lt.duration_minutes,
         }
       })
+      
+      console.log("🔧 [LOAD DEBUG] Initializing treatment updates:", JSON.stringify(updates, null, 2))
       setTreatmentUpdates(updates)
-      console.log("🔧 [DEBUG] Treatment updates initialized:", Object.keys(updates).length)
+
+      // Load other data...
+      const [available, history, locations] = await Promise.all([
+        getAvailableTreatments(locationId),
+        getLocationTreatmentPriceHistory(locationId),
+        getAllLocations(),
+      ])
+
+      setAvailableTreatments(available)
+      setPriceHistory(history)
+
+      if (locations.success && locations.locations) {
+        setAllLocations(locations.locations.filter((l) => l.id !== locationId && l.is_active))
+      }
+
+      // Calculate stats
+      const totalTreatments = treatments.length
+      const activeTreatments = treatments.filter((t) => t.is_active).length
+      const inactiveTreatments = totalTreatments - activeTreatments
+      const avgPrice =
+        totalTreatments > 0
+          ? treatments.reduce((sum, lt) => {
+            const treatment = lt.treatment
+            if (!treatment) return sum
+            return sum + calculateFinalPrice(treatment, lt)
+          }, 0) / totalTreatments
+        : 0
+
+      setStats({
+        totalTreatments,
+        activeTreatments,
+        inactiveTreatments,
+        avgPrice,
+      })
+
+      console.log("✅ [LOAD DEBUG] === loadLocationData completed successfully ===")
     } catch (error) {
-      console.error("❌ [DEBUG] Error in loadLocationData:", error)
+      console.error("❌ [LOAD DEBUG] Error in loadLocationData:", error)
       const errorMsg = error instanceof Error ? error.message : "Failed to load location data"
       setError(errorMsg)
       toast({
@@ -216,7 +185,6 @@ function LocationTreatmentPageContent() {
     } finally {
       setLoading(false)
       setRefreshing(false)
-      console.log("✅ [DEBUG] loadLocationData completed")
     }
   }
 
@@ -348,7 +316,10 @@ function LocationTreatmentPageContent() {
   const handleSaveTreatments = async () => {
     if (!location) return
 
-    console.log("💾 [DEBUG] Saving treatments:", { locationId: location.id, updates: treatmentUpdates })
+    console.log("🚀 [UI DEBUG] === Starting handleSaveTreatments ===")
+    console.log("🚀 [UI DEBUG] Location:", { id: location.id, name: location.name })
+    console.log("🚀 [UI DEBUG] Treatment updates:", JSON.stringify(treatmentUpdates, null, 2))
+    
     setSaving(true)
     try {
       const updates: LocationTreatmentUpdate[] = Object.entries(treatmentUpdates).map(([treatmentId, data]) => ({
@@ -359,18 +330,43 @@ function LocationTreatmentPageContent() {
         duration_minutes: data.duration_minutes,
       }))
 
+      console.log("🚀 [UI DEBUG] Prepared updates for API:", JSON.stringify(updates, null, 2))
+
       const result = await updateLocationTreatments(location.id, updates)
+      
+      console.log("🚀 [UI DEBUG] API result:", JSON.stringify(result, null, 2))
+
       if (result.success) {
+        console.log("✅ [UI DEBUG] Save successful, refreshing data...")
+        
+        // Add a small delay to ensure database consistency
+        await new Promise(resolve => setTimeout(resolve, 500))
+        
         await loadLocationData(true) // Force refresh after saving
+        
         toast({
           title: "Success",
-          description: "Treatments updated successfully",
+          description: `Treatments updated successfully. Processed ${result.details?.recordsProcessed || 0} records.`,
         })
+        
+        console.log("✅ [UI DEBUG] Data refresh completed")
       } else {
-        throw new Error(result.error || "Failed to update treatments")
+        console.error("❌ [UI DEBUG] Save failed:", result.error)
+        console.error("❌ [UI DEBUG] Save details:", result.details)
+        
+        toast({
+          title: "Save Failed",
+          description: result.error || "Failed to update treatments",
+          variant: "destructive",
+        })
+        
+        // Show detailed error in development
+        if (process.env.NODE_ENV === 'development') {
+          console.error("🔍 [UI DEBUG] Full error details:", result.details)
+        }
       }
     } catch (error) {
-      console.error("❌ [DEBUG] Error updating treatments:", error)
+      console.error("❌ [UI DEBUG] Exception in handleSaveTreatments:", error)
       toast({
         title: "Error",
         description: error instanceof Error ? error.message : "Failed to update treatments",
@@ -378,6 +374,7 @@ function LocationTreatmentPageContent() {
       })
     } finally {
       setSaving(false)
+      console.log("🚀 [UI DEBUG] === handleSaveTreatments completed ===")
     }
   }
 

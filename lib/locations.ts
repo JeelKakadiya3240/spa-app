@@ -1016,37 +1016,47 @@ export async function getAvailableLocationAddons(locationId: string): Promise<Lo
   return getLocationAddons(locationId)
 }
 
-// FIXED: Update location treatments with proper atomic upsert
+// ENHANCED: Update location treatments with comprehensive debugging and error handling
 export async function updateLocationTreatments(
   locationId: string,
   updates: LocationTreatmentUpdate[],
 ): Promise<{ success: boolean; error?: string; details?: any }> {
-  try {
-    console.log("🔍 [DEBUG] updateLocationTreatments called with:", { 
-      locationId, 
-      updatesCount: updates.length,
-      updates: updates.map(u => ({ 
-        treatment_id: u.treatment_id, 
-        is_active: u.is_active,
-        price: u.price,
-        price_adjustment: u.price_adjustment 
-      }))
-    })
+  console.log("🚀 [SAVE DEBUG] === Starting updateLocationTreatments ===")
+  console.log("🚀 [SAVE DEBUG] LocationId:", locationId)
+  console.log("🚀 [SAVE DEBUG] Updates count:", updates.length)
+  console.log("🚀 [SAVE DEBUG] Updates data:", JSON.stringify(updates, null, 2))
 
+  try {
     // Test database connection first
     const connectionTest = await testDatabaseConnection()
     if (!connectionTest.success) {
+      console.error("❌ [SAVE DEBUG] Database connection failed:", connectionTest.error)
       return { 
         success: false, 
         error: 'Cannot update location treatments: database not available',
         details: { connectionError: connectionTest.error }
       }
     }
+    console.log("✅ [SAVE DEBUG] Database connection OK")
 
     const supabase = createServiceRoleClient()
     const timestamp = new Date().toISOString()
     
-    // Prepare upsert data - this is the key fix
+    // First, let's see what currently exists in the database
+    console.log("🔍 [SAVE DEBUG] Checking existing records...")
+    const { data: existingRecords, error: existingError } = await supabase
+      .from("location_treatments")
+      .select("*")
+      .eq("location_id", locationId)
+
+    if (existingError) {
+      console.error("❌ [SAVE DEBUG] Error fetching existing records:", existingError)
+    } else {
+      console.log("📊 [SAVE DEBUG] Existing records:", existingRecords?.length || 0)
+      console.log("📊 [SAVE DEBUG] Existing data:", JSON.stringify(existingRecords, null, 2))
+    }
+    
+    // Prepare upsert data
     const upsertData = updates.map(update => ({
       location_id: locationId,
       treatment_id: update.treatment_id,
@@ -1055,23 +1065,27 @@ export async function updateLocationTreatments(
       price: update.price,
       duration_minutes: update.duration_minutes,
       updated_at: timestamp,
-      // Only set created_at for new records (upsert will ignore this for existing records)
       created_at: timestamp,
     }))
 
-    console.log("🔄 [DEBUG] Performing atomic upsert with data:", upsertData)
+    console.log("🔄 [SAVE DEBUG] Prepared upsert data:", JSON.stringify(upsertData, null, 2))
 
-    // Use Supabase's atomic upsert with proper conflict resolution
-    const { data, error } = await supabase
+    // Perform the upsert
+    console.log("💾 [SAVE DEBUG] Performing upsert...")
+    const { data, error, status, statusText } = await supabase
       .from("location_treatments")
       .upsert(upsertData, {
-        onConflict: 'location_id,treatment_id', // Composite key for conflict resolution
-        ignoreDuplicates: false // We want to update existing records
+        onConflict: 'location_id,treatment_id',
+        ignoreDuplicates: false
       })
       .select()
 
+    console.log("📡 [SAVE DEBUG] Upsert response status:", status, statusText)
+    console.log("📡 [SAVE DEBUG] Upsert response data:", JSON.stringify(data, null, 2))
+    console.log("📡 [SAVE DEBUG] Upsert response error:", error)
+
     if (error) {
-      console.error("❌ [DEBUG] Database error in upsert:", error)
+      console.error("❌ [SAVE DEBUG] Database upsert failed:", error)
       return { 
         success: false, 
         error: `Database upsert failed: ${error.message}`,
@@ -1079,35 +1093,77 @@ export async function updateLocationTreatments(
           supabaseError: error,
           upsertData,
           locationId,
-          updatesCount: updates.length
+          updatesCount: updates.length,
+          status,
+          statusText
         }
       }
     }
 
-    console.log("✅ [DEBUG] Atomic upsert successful:", {
-      recordsProcessed: data?.length || 0,
-      locationId,
-      updatesCount: updates.length
-    })
+    // Verify the save by reading back the data
+    console.log("🔍 [SAVE DEBUG] Verifying save by reading back data...")
+    const { data: verifyData, error: verifyError } = await supabase
+      .from("location_treatments")
+      .select("*")
+      .eq("location_id", locationId)
 
+    if (verifyError) {
+      console.error("❌ [SAVE DEBUG] Error verifying save:", verifyError)
+    } else {
+      console.log("✅ [SAVE DEBUG] Verification - records after save:", verifyData?.length || 0)
+      console.log("✅ [SAVE DEBUG] Verification data:", JSON.stringify(verifyData, null, 2))
+      
+      // Check if our changes are actually there
+      const verificationResults = updates.map(update => {
+        const savedRecord = verifyData?.find(r => r.treatment_id === update.treatment_id)
+        const matches = savedRecord && 
+          savedRecord.is_active === update.is_active &&
+          savedRecord.price === update.price &&
+          savedRecord.price_adjustment === update.price_adjustment &&
+          savedRecord.duration_minutes === update.duration_minutes
+        
+        return {
+          treatment_id: update.treatment_id,
+          expected: update,
+          actual: savedRecord,
+          matches
+        }
+      })
+      
+      console.log("🔍 [SAVE DEBUG] Verification results:", JSON.stringify(verificationResults, null, 2))
+      
+      const allMatched = verificationResults.every(r => r.matches)
+      if (!allMatched) {
+        console.error("❌ [SAVE DEBUG] Data verification failed - saved data doesn't match expected!")
+        return {
+          success: false,
+          error: "Data verification failed - changes were not saved correctly",
+          details: { verificationResults, upsertData, verifyData }
+        }
+      }
+    }
+
+    console.log("✅ [SAVE DEBUG] === updateLocationTreatments completed successfully ===")
     return { 
       success: true,
       details: {
         recordsProcessed: data?.length || 0,
         locationId,
         updatesCount: updates.length,
-        timestamp
+        timestamp,
+        verificationPassed: true
       }
     }
   } catch (error) {
-    console.error("❌ [DEBUG] Error in updateLocationTreatments:", error)
+    console.error("❌ [SAVE DEBUG] Exception in updateLocationTreatments:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
       details: {
         errorType: error instanceof Error ? error.constructor.name : 'Unknown',
         locationId,
-        updatesCount: updates.length
+        updatesCount: updates.length,
+        stack: error instanceof Error ? error.stack : undefined
       }
     }
   }
