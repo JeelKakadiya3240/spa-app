@@ -3,10 +3,11 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 // Environment variables - only access client-safe ones on client side
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
 
 // Server-side only - check if we're on server
 const isServer = typeof window === 'undefined'
-const supabaseServiceRoleKey = isServer ? process.env.SUPABASE_SERVICE_ROLE_KEY : null
+const supabaseServiceRoleKey = isServer ? supabaseServiceKey : null
 
 // Validate environment variables
 function validateEnvironmentVariables() {
@@ -42,7 +43,7 @@ export function createServiceRoleClient() {
     throw new Error('Service role client should only be used on the server side')
   }
   
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const serviceRoleKey = supabaseServiceKey
   if (!serviceRoleKey) {
     throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for server-side operations')
   }
@@ -156,6 +157,16 @@ export async function getDatabaseInfo(): Promise<{
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
+}
+
+// Singleton pattern for client-side usage
+let supabaseClient: ReturnType<typeof createSupabaseClient> | null = null
+
+export function getSupabaseClient() {
+  if (!supabaseClient) {
+    supabaseClient = createClient()
+  }
+  return supabaseClient
 }
 
 // Default export for backward compatibility

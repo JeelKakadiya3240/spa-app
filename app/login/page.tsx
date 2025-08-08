@@ -26,11 +26,12 @@ export default function LoginPage() {
     try {
       const result = await signIn(email, password)
       
-      if (result.success && result.user) {
-        // Successful login - redirect to dashboard
-        window.location.href = '/dashboard'
+      if (result.success) {
+        console.log('Login successful, redirecting to dashboard...')
+        router.push('/dashboard')
       } else {
         setError(result.error || 'Login failed')
+        console.error('Login failed:', result)
       }
     } catch (error) {
       console.error('Login error:', error)
@@ -54,60 +55,65 @@ export default function LoginPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Login</CardTitle>
+            <CardTitle>Welcome Back</CardTitle>
             <CardDescription>
-              Enter your credentials to access the system
+              Enter your credentials to access the spa management system
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {error && (
-                <Alert variant="destructive">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
-
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@jsospa.com"
-                  required
-                  disabled={isLoading}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
-                <div className="relative">
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <div className="space-y-4">
+                <div>
+                  <Label htmlFor="email">Email address</Label>
                   <Input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="password123"
+                    id="email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
                     required
-                    disabled={isLoading}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Enter your email"
+                    className="mt-1"
                   />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                    onClick={() => setShowPassword(!showPassword)}
-                    disabled={isLoading}
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </Button>
+                </div>
+
+                <div>
+                  <Label htmlFor="password">Password</Label>
+                  <div className="relative mt-1">
+                    <Input
+                      id="password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="pr-10"
+                    />
+                    <button
+                      type="button"
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center"
+                      onClick={() => setShowPassword(!showPassword)}
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4 text-gray-400" />
+                      ) : (
+                        <Eye className="h-4 w-4 text-gray-400" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    {error}
+                  </AlertDescription>
+                </Alert>
+              )}
 
               <Button
                 type="submit"
@@ -125,14 +131,48 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <div className="mt-6 p-4 bg-gray-50 rounded-lg">
-              <h3 className="text-sm font-medium text-gray-900 mb-2">Demo Credentials:</h3>
-              <div className="text-xs text-gray-600 space-y-1">
-                <div><strong>Admin:</strong> admin@jsospa.com / password123</div>
-                <div><strong>Manager:</strong> manager@jsospa.com / password123</div>
-                <div><strong>Staff:</strong> staff@jsospa.com / password123</div>
+            <div className="mt-6">
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-gray-300" />
+                </div>
+                <div className="relative flex justify-center text-sm">
+                  <span className="px-2 bg-white text-gray-500">Need help?</span>
+                </div>
+              </div>
+
+              <div className="mt-6 text-center">
+                <Button
+                  variant="outline"
+                  onClick={() => router.push('/debug-login')}
+                  className="text-sm"
+                >
+                  Debug Authentication Issues
+                </Button>
               </div>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Sample Credentials */}
+        <Card className="bg-blue-50 border-blue-200">
+          <CardContent className="pt-6">
+            <h3 className="text-sm font-medium text-blue-900 mb-2">Sample Credentials</h3>
+            <div className="text-sm text-blue-800 space-y-1">
+              <div>Email: admin@jsospa.com</div>
+              <div>Password: password123</div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2 text-blue-700 border-blue-300 hover:bg-blue-100"
+              onClick={() => {
+                setEmail('admin@jsospa.com')
+                setPassword('password123')
+              }}
+            >
+              Use Sample Credentials
+            </Button>
           </CardContent>
         </Card>
       </div>
