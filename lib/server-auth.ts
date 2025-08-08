@@ -8,18 +8,17 @@ export interface ServerAuthResponse {
   step?: string
   details?: any
   suggestion?: string
-  debugInfo?: any
 }
 
-// Server-side authentication debug (uses service role)
-export async function debugAuthentication(email: string, password: string): Promise<ServerAuthResponse> {
+// Server-side authentication using service role client
+export async function serverSignIn(email: string, password: string): Promise<ServerAuthResponse> {
   try {
-    console.log('🔐 [SERVER] Starting server-side authentication debug for:', email.toLowerCase().trim())
+    console.log('🔐 Server-side authentication for:', email.toLowerCase().trim())
 
     // Step 1: Check if user profile exists using service role client (bypasses RLS)
     const serviceClient = createServiceRoleClient()
     
-    console.log('📋 [SERVER] Step 1: Checking user profile with service role...')
+    console.log('📋 Step 1: Checking user profile with service role...')
     const { data: profile, error: profileError } = await serviceClient
       .from('user_profiles')
       .select('*')
@@ -28,7 +27,7 @@ export async function debugAuthentication(email: string, password: string): Prom
       .maybeSingle()
 
     if (profileError) {
-      console.error('❌ [SERVER] Profile check error:', profileError)
+      console.error('❌ Profile check error:', profileError)
       return {
         success: false,
         error: 'Database error during profile check',
@@ -38,90 +37,118 @@ export async function debugAuthentication(email: string, password: string): Prom
     }
 
     if (!profile) {
-      console.log('❌ [SERVER] No user profile found for:', email)
+      console.log('❌ No user profile found for:', email)
       
       // Get all available emails for debugging
       const { data: allProfiles } = await serviceClient
         .from('user_profiles')
-        .select('email, is_active, role, full_name')
+        .select('email, is_active, role')
         .limit(10)
 
-      console.log('[SERVER] Available profiles:', allProfiles)
+      console.log('Available profiles:', allProfiles)
 
       return {
         success: false,
         error: 'User profile not found or inactive',
         step: 'profile_check',
-        debugInfo: {
+        details: {
           searchedEmail: email.toLowerCase().trim(),
-          totalProfiles: allProfiles?.length || 0,
+          availableEmails: allProfiles?.map(p => p.email) || [],
           allProfiles: allProfiles || []
         },
         suggestion: 'Check if email matches exactly or if user exists and is active in user_profiles table'
       }
     }
 
-    console.log('✅ [SERVER] Profile found:', { 
+    console.log('✅ Profile found:', { 
       id: profile.id, 
       email: profile.email, 
       role: profile.role,
       is_active: profile.is_active 
     })
 
-    return {
-      success: true,
-      user: profile,
-      step: 'complete',
-      debugInfo: {
-        profileFound: true,
-        userRole: profile.role,
-        isActive: profile.is_active
+    // Step 2: Authenticate with Supabase Auth using service role
+    console.log('🔑 Step 2: Authenticating with Supabase Auth (server-side)...')
+    const { data: authData, error: authError } = await serviceClient.auth.signInWithPassword({
+      email: email.toLowerCase().trim(),
+      password: password
+    })
+
+    if (authError) {
+      console.error('❌ Auth error:', authError)
+      return {
+        success: false,
+        error: authError.message,
+        step: 'supabase_auth',
+        details: authError,
+        suggestion: 'Check if user exists in Supabase Auth or if password is correct'
       }
     }
 
+    if (!authData.user) {
+      console.log('❌ No auth user returned')
+      return {
+        success: false,
+        error: 'Authentication failed - no user returned',
+        step: 'supabase_auth'
+      }
+    }
+
+    console.log('✅ Authentication successful:', { 
+      authUserId: authData.user.id, 
+      authEmail: authData.user.email,
+      profileId: profile.id 
+    })
+
+    // Step 3: Update last login timestamp
+    try {
+      await serviceClient
+        .from('user_profiles')
+        .update({ updated_at: new Date().toISOString() })
+        .eq('id', profile.id)
+    } catch (updateError) {
+      console.warn('Could not update last login timestamp:', updateError)
+      // Don't fail the login if we can't update the timestamp
+    }
+
+    return {
+      success: true,
+      user: profile,
+      step: 'complete'
+    }
+
   } catch (error) {
-    console.error('❌ [SERVER] Authentication debug error:', error)
+    console.error('❌ Server authentication error:', error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown server authentication error',
-      step: 'server_error',
+      error: error instanceof Error ? error.message : 'Unknown authentication error',
+      step: 'unknown',
       details: error
     }
   }
 }
 
-// Get all user profiles (server-side only)
-export async function getAllUserProfiles(): Promise<{
-  success: boolean
-  profiles?: UserProfile[]
-  error?: string
-}> {
+// Get user profile by email (server-side)
+export async function getUserProfileByEmail(email: string): Promise<UserProfile | null> {
   try {
     const serviceClient = createServiceRoleClient()
     
-    const { data: profiles, error } = await serviceClient
+    const { data: profile, error } = await serviceClient
       .from('user_profiles')
       .select('*')
-      .order('created_at', { ascending: false })
-    
+      .eq('email', email.toLowerCase().trim())
+      .eq('is_active', true)
+      .maybeSingle()
+
     if (error) {
-      console.error('Get all profiles error:', error)
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Get user profile error:', error)
+      return null
     }
-    
-    return {
-      success: true,
-      profiles: profiles || []
-    }
+
+    return profile
   } catch (error) {
-    console.error('Get all profiles error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error occurred'
-    }
+    console.error('Get user profile error:', error)
+    return null
   }
 }
 
