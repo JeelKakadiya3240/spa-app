@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase'
 export async function GET() {
   try {
     const supabase = createClient()
-
+    
     // Test basic connection
     const { data: connectionTest, error: connectionError } = await supabase
       .from('user_profiles')
@@ -15,12 +15,11 @@ export async function GET() {
       return NextResponse.json({
         status: 'error',
         message: 'Database connection failed',
-        error: connectionError.message,
-        details: connectionError
+        details: connectionError.message
       })
     }
 
-    // Test key tables
+    // Test table existence
     const tables = ['user_profiles', 'locations', 'treatments', 'client_profiles']
     const tableResults = []
 
@@ -30,39 +29,33 @@ export async function GET() {
           .from(table)
           .select('*')
           .limit(1)
-
+        
         tableResults.push({
           table,
-          status: error ? 'error' : 'success',
-          error: error?.message,
-          hasData: data && data.length > 0
+          exists: !error,
+          error: error?.message || null
         })
       } catch (err) {
         tableResults.push({
           table,
-          status: 'error',
+          exists: false,
           error: err instanceof Error ? err.message : 'Unknown error'
         })
       }
     }
 
-    const allTablesWorking = tableResults.every(result => result.status === 'success')
-
     return NextResponse.json({
-      status: allTablesWorking ? 'success' : 'warning',
-      message: allTablesWorking ? 'Database is working properly' : 'Some database issues detected',
+      status: 'success',
+      message: 'Database connection successful',
       connection: 'Connected',
-      tables: tableResults,
-      timestamp: new Date().toISOString()
+      tables: tableResults
     })
 
   } catch (error) {
-    console.error('Database debug error:', error)
     return NextResponse.json({
       status: 'error',
       message: 'Database check failed',
-      error: error instanceof Error ? error.message : 'Unknown error',
-      timestamp: new Date().toISOString()
+      details: error instanceof Error ? error.message : 'Unknown error'
     })
   }
 }

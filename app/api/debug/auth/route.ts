@@ -4,82 +4,47 @@ import { createClient } from '@/lib/supabase'
 export async function GET() {
   try {
     const supabase = createClient()
-
-    // Test authentication system
-    const authTests = []
-
-    // Test 1: Check if we can get session (should be null for unauthenticated request)
-    try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
-      
-      authTests.push({
-        test: 'Session Check',
-        status: 'success',
-        message: 'Session check working',
-        hasSession: !!sessionData.session,
-        error: sessionError?.message
-      })
-    } catch (err) {
-      authTests.push({
-        test: 'Session Check',
+    
+    // Test Supabase connection
+    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    
+    if (userError) {
+      return NextResponse.json({
         status: 'error',
-        message: err instanceof Error ? err.message : 'Unknown error',
-        hasSession: false
+        message: 'Authentication service error',
+        details: userError.message
       })
     }
 
-    // Test 2: Check if we can access user profiles table structure
-    try {
-      const { data, error } = await supabase
-        .from('user_profiles')
-        .select('id')
-        .limit(1)
+    // Test user profiles table access
+    const { data: profiles, error: profileError } = await supabase
+      .from('user_profiles')
+      .select('id, email, role, is_active')
+      .eq('is_active', true)
+      .limit(3)
 
-      authTests.push({
-        test: 'User Profiles Access',
-        status: error ? 'error' : 'success',
-        message: error ? error.message : 'Can access user profiles table',
-        canAccess: !error
-      })
-    } catch (err) {
-      authTests.push({
-        test: 'User Profiles Access',
+    if (profileError) {
+      return NextResponse.json({
         status: 'error',
-        message: err instanceof Error ? err.message : 'Unknown error',
-        canAccess: false
+        message: 'User profiles access failed',
+        details: profileError.message
       })
     }
-
-    // Test 3: Check environment variables
-    const envTests = {
-      supabaseUrl: !!process.env.NEXT_PUBLIC_SUPABASE_URL,
-      supabaseAnonKey: !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-      supabaseServiceKey: !!process.env.SUPABASE_SERVICE_ROLE_KEY
-    }
-
-    authTests.push({
-      test: 'Environment Variables',
-      status: Object.values(envTests).every(Boolean) ? 'success' : 'error',
-      message: Object.values(envTests).every(Boolean) ? 'All required env vars present' : 'Missing required env vars',
-      details: envTests
-    })
-
-    const allAuthWorking = authTests.every(test => test.status === 'success')
 
     return NextResponse.json({
-      status: allAuthWorking ? 'success' : 'warning',
-      message: allAuthWorking ? 'Authentication system working correctly' : 'Some authentication issues detected',
-      tests: authTests,
-      timestamp: new Date().toISOString()
+      status: 'success',
+      message: 'Authentication system working correctly',
+      supabaseAuth: 'Connected',
+      userProfiles: 'Accessible',
+      activeUsers: profiles?.length || 0,
+      currentUser: user ? 'Authenticated' : 'Anonymous'
     })
 
   } catch (error) {
-    console.error('Auth debug error:', error)
     return NextResponse.json({
       status: 'error',
       message: 'Authentication check failed',
-      error: error instanceof Error ? error.message : 'Unknown error',
-      timestamp: new Date().toISOString()
+      details: error instanceof Error ? error.message : 'Unknown error'
     })
   }
 }

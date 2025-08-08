@@ -10,7 +10,9 @@ import { Users, Calendar, Package, TrendingUp, Settings, LogOut, MapPin, Clock, 
 interface UserProfile {
   id: string
   email: string
-  full_name: string
+  full_name: string | null
+  first_name: string | null
+  last_name: string | null
   role: string
   is_active: boolean
   view_all_locations: boolean
@@ -28,21 +30,28 @@ export default function Dashboard() {
     if (userData) {
       try {
         const parsedUser = JSON.parse(userData)
+        console.log('Dashboard: User data found:', parsedUser)
         setUser(parsedUser)
-        setLoading(false)
       } catch (error) {
         console.error('Error parsing user data:', error)
         localStorage.removeItem('spa_user')
+        localStorage.removeItem('spa_session')
         router.push('/login')
+        return
       }
     } else {
+      console.log('Dashboard: No user data found, redirecting to login')
       router.push('/login')
+      return
     }
+    setLoading(false)
   }, [router])
 
   const handleSignOut = async () => {
     try {
-      // Clear localStorage
+      console.log('Signing out...')
+      
+      // Clear localStorage first
       localStorage.removeItem('spa_user')
       localStorage.removeItem('spa_session')
       
@@ -87,8 +96,17 @@ export default function Dashboard() {
       case 'admin': return 'bg-red-100 text-red-800'
       case 'manager': return 'bg-blue-100 text-blue-800'
       case 'staff': return 'bg-green-100 text-green-800'
+      case 'aesthetician': return 'bg-purple-100 text-purple-800'
+      case 'consultant': return 'bg-orange-100 text-orange-800'
       default: return 'bg-gray-100 text-gray-800'
     }
+  }
+
+  const getInitials = (name: string | null, email: string) => {
+    if (name) {
+      return name.split(' ').map(n => n[0]).join('').toUpperCase()
+    }
+    return email.substring(0, 2).toUpperCase()
   }
 
   return (
@@ -105,18 +123,16 @@ export default function Dashboard() {
             
             <div className="flex items-center space-x-4">
               <div className="flex items-center space-x-3">
-                <div className="flex items-center space-x-2">
-                  <div className="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-white text-sm font-medium">
-                    {user.full_name ? user.full_name.split(' ').map(n => n[0]).join('').toUpperCase() : user.email.substring(0, 2).toUpperCase()}
-                  </div>
-                  <div className="hidden sm:block">
-                    <p className="text-sm font-medium text-gray-900">
-                      {user.full_name || user.email}
-                    </p>
-                    <Badge className={`text-xs ${getRoleColor(user.role)}`}>
-                      {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
-                    </Badge>
-                  </div>
+                <div className="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-white text-sm font-medium">
+                  {getInitials(user.full_name, user.email)}
+                </div>
+                <div className="hidden sm:block">
+                  <p className="text-sm font-medium text-gray-900">
+                    {user.full_name || user.email}
+                  </p>
+                  <Badge className={`text-xs ${getRoleColor(user.role)}`}>
+                    {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+                  </Badge>
                 </div>
               </div>
               
@@ -139,7 +155,7 @@ export default function Dashboard() {
         {/* Welcome Section */}
         <div className="mb-8">
           <h2 className="text-2xl font-bold text-gray-900 mb-2">
-            Welcome back, {user.full_name || 'User'}!
+            Welcome back, {user.full_name || user.first_name || 'User'}!
           </h2>
           <p className="text-gray-600">
             Here's what's happening at your spa today.

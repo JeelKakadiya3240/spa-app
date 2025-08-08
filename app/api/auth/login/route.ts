@@ -12,43 +12,74 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    console.log('🔐 Login API: Authenticating user:', email.toLowerCase().trim())
+
     const supabase = createClient()
 
-    // Authenticate user
+    // Step 1: Authenticate with Supabase Auth
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
+      email: email.toLowerCase().trim(),
+      password: password
     })
 
-    if (authError || !authData.user) {
-      console.error('Authentication error:', authError)
+    if (authError) {
+      console.error('❌ Auth error:', authError)
       return NextResponse.json(
         { success: false, error: 'Invalid email or password' },
         { status: 401 }
       )
     }
 
-    // Get user profile
+    if (!authData.user) {
+      console.log('❌ No auth user returned')
+      return NextResponse.json(
+        { success: false, error: 'Authentication failed' },
+        { status: 401 }
+      )
+    }
+
+    console.log('✅ Authentication successful:', { 
+      authUserId: authData.user.id, 
+      authEmail: authData.user.email
+    })
+
+    // Step 2: Get user profile
     const { data: profile, error: profileError } = await supabase
       .from('user_profiles')
       .select('*')
-      .eq('id', authData.user.id)
-      .single()
+      .eq('email', email.toLowerCase().trim())
+      .eq('is_active', true)
+      .maybeSingle()
 
     if (profileError) {
-      console.error('Profile error:', profileError)
+      console.error('❌ Profile fetch error:', profileError)
       return NextResponse.json(
-        { success: false, error: 'User profile not found' },
+        { success: false, error: 'Failed to fetch user profile' },
+        { status: 500 }
+      )
+    }
+
+    if (!profile) {
+      console.log('❌ No user profile found for:', email)
+      return NextResponse.json(
+        { success: false, error: 'User profile not found or inactive' },
         { status: 404 }
       )
     }
+
+    console.log('✅ Profile found:', { 
+      id: profile.id, 
+      email: profile.email, 
+      role: profile.role,
+      is_active: profile.is_active 
+    })
 
     // Return success with user data
     return NextResponse.json({
       success: true,
       user: {
-        id: authData.user.id,
-        email: authData.user.email,
+        id: profile.id,
+        email: profile.email,
         full_name: profile.full_name,
         first_name: profile.first_name,
         last_name: profile.last_name,
@@ -61,7 +92,7 @@ export async function POST(request: NextRequest) {
     })
 
   } catch (error) {
-    console.error('Login error:', error)
+    console.error('❌ Login API error:', error)
     return NextResponse.json(
       { success: false, error: 'Internal server error' },
       { status: 500 }
