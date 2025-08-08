@@ -81,40 +81,51 @@ export async function middleware(request: NextRequest) {
     '/system-status'
   ]
 
+  // Allow API routes and static files to pass through without auth check
+  if (pathname.startsWith('/api/') || 
+      pathname.startsWith('/_next/') || 
+      pathname.includes('.') ||
+      pathname === '/favicon.ico') {
+    return response
+  }
+
   // Check if the current path is protected
   const isProtectedRoute = protectedRoutes.some(route => pathname.startsWith(route))
   const isPublicRoute = publicRoutes.some(route => pathname === route || pathname.startsWith(route))
 
-  // Allow API routes and static files to pass through
-  if (pathname.startsWith('/api/') || pathname.startsWith('/_next/') || pathname.includes('.')) {
+  // If it's a public route, allow access without auth check
+  if (isPublicRoute) {
+    console.log('🟢 Public route access:', pathname)
     return response
   }
 
   try {
-    // Check if user is authenticated
-    const { data: { user }, error } = await supabase.auth.getUser()
+    // Only check authentication for protected routes
+    if (isProtectedRoute) {
+      console.log('🔍 Checking auth for protected route:', pathname)
+      
+      const { data: { user }, error } = await supabase.auth.getUser()
 
-    console.log('🔍 Middleware check:', {
-      pathname,
-      hasUser: !!user,
-      userEmail: user?.email,
-      isProtectedRoute,
-      isPublicRoute,
-      error: error?.message
-    })
+      console.log('🔍 Middleware auth check:', {
+        pathname,
+        hasUser: !!user,
+        userEmail: user?.email,
+        error: error?.message
+      })
 
-    // If it's a protected route and user is not authenticated, redirect to login
-    if (isProtectedRoute && (!user || error)) {
-      console.log('🚫 Redirecting to login - protected route without auth')
-      const loginUrl = new URL('/login', request.url)
-      loginUrl.searchParams.set('redirect', pathname)
-      return NextResponse.redirect(loginUrl)
-    }
+      // If it's a protected route and user is not authenticated, redirect to login
+      if (!user || error) {
+        console.log('🚫 Redirecting to login - protected route without auth')
+        const loginUrl = new URL('/login', request.url)
+        loginUrl.searchParams.set('redirect', pathname)
+        return NextResponse.redirect(loginUrl)
+      }
 
-    // If user is authenticated and trying to access login page, redirect to dashboard
-    if (user && !error && pathname === '/login') {
-      console.log('✅ Redirecting to dashboard - already authenticated')
-      return NextResponse.redirect(new URL('/dashboard', request.url))
+      // If user is authenticated and trying to access login page, redirect to dashboard
+      if (user && !error && pathname === '/login') {
+        console.log('✅ Redirecting to dashboard - already authenticated')
+        return NextResponse.redirect(new URL('/dashboard', request.url))
+      }
     }
 
     return response

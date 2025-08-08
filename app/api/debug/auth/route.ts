@@ -5,45 +5,78 @@ export async function GET() {
   try {
     const supabase = createClient()
     
-    // Test Supabase connection
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    const tests = []
     
-    if (userError) {
-      return NextResponse.json({
-        status: 'error',
-        message: 'Authentication service error',
-        details: userError.message
+    // Test 1: Check Supabase client initialization
+    tests.push({
+      test: 'Supabase client initialization',
+      success: !!supabase,
+      details: 'Client created successfully'
+    })
+
+    // Test 2: Check environment variables
+    tests.push({
+      test: 'Environment variables',
+      success: !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+      details: {
+        hasUrl: !!process.env.NEXT_PUBLIC_SUPABASE_URL,
+        hasAnonKey: !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        urlPreview: process.env.NEXT_PUBLIC_SUPABASE_URL?.substring(0, 30) + '...'
+      }
+    })
+
+    // Test 3: Test auth service
+    try {
+      const { data: { user }, error } = await supabase.auth.getUser()
+      tests.push({
+        test: 'Auth service connection',
+        success: !error,
+        error: error?.message,
+        hasUser: !!user
+      })
+    } catch (err) {
+      tests.push({
+        test: 'Auth service connection',
+        success: false,
+        error: err instanceof Error ? err.message : 'Unknown error'
       })
     }
 
-    // Test user profiles table access
-    const { data: profiles, error: profileError } = await supabase
-      .from('user_profiles')
-      .select('id, email, role, is_active')
-      .eq('is_active', true)
-      .limit(3)
-
-    if (profileError) {
-      return NextResponse.json({
-        status: 'error',
-        message: 'User profiles access failed',
-        details: profileError.message
+    // Test 4: Test sample login
+    try {
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        email: 'admin@jsospa.com',
+        password: 'password123'
+      })
+      
+      if (!authError && authData.user) {
+        // Sign out immediately after test
+        await supabase.auth.signOut()
+      }
+      
+      tests.push({
+        test: 'Sample login test',
+        success: !authError,
+        error: authError?.message,
+        details: 'Tested admin@jsospa.com login'
+      })
+    } catch (err) {
+      tests.push({
+        test: 'Sample login test',
+        success: false,
+        error: err instanceof Error ? err.message : 'Unknown error'
       })
     }
 
     return NextResponse.json({
-      status: 'success',
-      message: 'Authentication system working correctly',
-      supabaseAuth: 'Connected',
-      userProfiles: 'Accessible',
-      activeUsers: profiles?.length || 0,
-      currentUser: user ? 'Authenticated' : 'Anonymous'
+      success: true,
+      tests
     })
 
   } catch (error) {
     return NextResponse.json({
-      status: 'error',
-      message: 'Authentication check failed',
+      success: false,
+      error: 'Auth debug failed',
       details: error instanceof Error ? error.message : 'Unknown error'
     })
   }

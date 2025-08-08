@@ -5,36 +5,58 @@ export async function GET() {
   try {
     const supabase = createClient()
     
-    // Test RLS policies by trying to access user_profiles
-    const { data: rlsTest, error: rlsError } = await supabase
-      .from('user_profiles')
-      .select('id, email, role')
-      .limit(5)
-
-    if (rlsError) {
-      return NextResponse.json({
-        status: 'error',
-        message: 'RLS policy check failed',
-        details: rlsError.message,
-        suggestion: 'Check if RLS policies are properly configured'
+    // Test RLS policies
+    const tests = []
+    
+    // Test 1: Public read access to user_profiles
+    try {
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .select('id, email, role')
+        .limit(1)
+      
+      tests.push({
+        test: 'Public read access to user_profiles',
+        success: !error,
+        error: error?.message,
+        data: data?.length || 0
+      })
+    } catch (err) {
+      tests.push({
+        test: 'Public read access to user_profiles',
+        success: false,
+        error: err instanceof Error ? err.message : 'Unknown error'
       })
     }
 
-    // Test authentication context
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
-    
+    // Test 2: Check if RLS is enabled
+    try {
+      const { data: rlsStatus, error: rlsError } = await supabase
+        .rpc('check_rls_status', { table_name: 'user_profiles' })
+      
+      tests.push({
+        test: 'RLS status check',
+        success: !rlsError,
+        error: rlsError?.message,
+        data: rlsStatus
+      })
+    } catch (err) {
+      tests.push({
+        test: 'RLS status check',
+        success: false,
+        error: 'RLS check function not available'
+      })
+    }
+
     return NextResponse.json({
-      status: 'success',
-      message: 'RLS policies working correctly',
-      policies: 'Active',
-      userContext: user ? 'Authenticated' : 'Anonymous',
-      recordsFound: rlsTest?.length || 0
+      success: true,
+      tests
     })
 
   } catch (error) {
     return NextResponse.json({
-      status: 'error',
-      message: 'RLS check failed',
+      success: false,
+      error: 'RLS test failed',
       details: error instanceof Error ? error.message : 'Unknown error'
     })
   }

@@ -5,7 +5,6 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = createClient()
     
-    // Sign out from Supabase
     const { error } = await supabase.auth.signOut()
     
     if (error) {
@@ -20,7 +19,10 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Sign out error:', error)
     return NextResponse.json(
-      { success: false, error: 'Internal server error' },
+      { 
+        success: false, 
+        error: error instanceof Error ? error.message : 'Unknown error occurred' 
+      },
       { status: 500 }
     )
   }

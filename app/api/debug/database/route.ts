@@ -13,48 +13,37 @@ export async function GET() {
 
     if (connectionError) {
       return NextResponse.json({
-        status: 'error',
-        message: 'Database connection failed',
-        details: connectionError.message
+        success: false,
+        error: 'Database connection failed',
+        details: connectionError
       })
     }
 
-    // Test table existence
-    const tables = ['user_profiles', 'locations', 'treatments', 'client_profiles']
-    const tableResults = []
+    // Test user profiles table
+    const { data: users, error: usersError } = await supabase
+      .from('user_profiles')
+      .select('id, email, role, is_active')
+      .limit(5)
 
-    for (const table of tables) {
-      try {
-        const { data, error } = await supabase
-          .from(table)
-          .select('*')
-          .limit(1)
-        
-        tableResults.push({
-          table,
-          exists: !error,
-          error: error?.message || null
-        })
-      } catch (err) {
-        tableResults.push({
-          table,
-          exists: false,
-          error: err instanceof Error ? err.message : 'Unknown error'
-        })
-      }
+    if (usersError) {
+      return NextResponse.json({
+        success: false,
+        error: 'Failed to query user_profiles',
+        details: usersError
+      })
     }
 
     return NextResponse.json({
-      status: 'success',
-      message: 'Database connection successful',
-      connection: 'Connected',
-      tables: tableResults
+      success: true,
+      connection: 'OK',
+      userCount: users?.length || 0,
+      sampleUsers: users || []
     })
 
   } catch (error) {
     return NextResponse.json({
-      status: 'error',
-      message: 'Database check failed',
+      success: false,
+      error: 'Database test failed',
       details: error instanceof Error ? error.message : 'Unknown error'
     })
   }
