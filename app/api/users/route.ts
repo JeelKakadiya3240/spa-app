@@ -50,16 +50,16 @@ async function checkAdminAccess(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  // Check admin access first
-  const { hasAccess, error: accessError } = await checkAdminAccess(request)
-
-  if (!hasAccess) {
-    console.log("❌ [API] Access denied:", accessError)
-    return NextResponse.json({ error: accessError }, { status: 403 })
-  }
-
   try {
     console.log("🔍 [API] GET /api/users - Fetching users...")
+
+    // Check admin access first
+    const { hasAccess, error: accessError } = await checkAdminAccess(request)
+
+    if (!hasAccess) {
+      console.log("❌ [API] Access denied:", accessError)
+      return NextResponse.json({ error: accessError }, { status: 403 })
+    }
 
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get("id")
@@ -201,16 +201,16 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  // Check admin access first
-  const { hasAccess, error: accessError } = await checkAdminAccess(request)
-
-  if (!hasAccess) {
-    console.log("❌ [API] Access denied:", accessError)
-    return NextResponse.json({ error: accessError }, { status: 403 })
-  }
-
   try {
     console.log("➕ [API] POST /api/users - Creating user...")
+
+    // Check admin access first
+    const { hasAccess, error: accessError } = await checkAdminAccess(request)
+
+    if (!hasAccess) {
+      console.log("❌ [API] Access denied:", accessError)
+      return NextResponse.json({ error: accessError }, { status: 403 })
+    }
 
     const body = await request.json()
     const { email, first_name, last_name, role, location_ids = [], password = "temppass123", phone } = body
@@ -386,16 +386,16 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  // Check admin access first
-  const { hasAccess, error: accessError } = await checkAdminAccess(request)
-
-  if (!hasAccess) {
-    console.log("❌ [API] Access denied:", accessError)
-    return NextResponse.json({ error: accessError }, { status: 403 })
-  }
-
   try {
     console.log("✏️ [API] PUT /api/users - Updating user...")
+
+    // Check admin access first
+    const { hasAccess, error: accessError } = await checkAdminAccess(request)
+
+    if (!hasAccess) {
+      console.log("❌ [API] Access denied:", accessError)
+      return NextResponse.json({ error: accessError }, { status: 403 })
+    }
 
     const body = await request.json()
     const { id, email, first_name, last_name, phone, role, location_ids, is_active, view_all_locations } = body
@@ -638,16 +638,16 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  // Check admin access first
-  const { hasAccess, error: accessError } = await checkAdminAccess(request)
-
-  if (!hasAccess) {
-    console.log("❌ [API] Access denied:", accessError)
-    return NextResponse.json({ error: accessError }, { status: 403 })
-  }
-
   try {
     console.log("🗑️ [API] DELETE /api/users - Deactivating user...")
+
+    // Check admin access first
+    const { hasAccess, error: accessError } = await checkAdminAccess(request)
+
+    if (!hasAccess) {
+      console.log("❌ [API] Access denied:", accessError)
+      return NextResponse.json({ error: accessError }, { status: 403 })
+    }
 
     const { searchParams } = new URL(request.url)
     const id = searchParams.get("id")
