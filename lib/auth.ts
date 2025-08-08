@@ -36,79 +36,40 @@ export async function signIn(email: string, password: string): Promise<AuthRespo
   try {
     console.log('🔐 Starting client-side authentication for:', email.toLowerCase().trim())
 
-    // Step 1: Authenticate with Supabase Auth (client-side)
-    const supabase = createClient()
-    
-    console.log('🔑 Step 1: Authenticating with Supabase Auth...')
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: email.toLowerCase().trim(),
-      password: password
+    // Use API route for authentication to ensure proper cookie handling
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: email.toLowerCase().trim(),
+        password: password
+      }),
+      credentials: 'include' // Important: include cookies
     })
 
-    if (authError) {
-      console.error('❌ Auth error:', authError)
+    const data = await response.json()
+
+    if (!response.ok || !data.success) {
+      console.error('❌ Login API error:', data.error)
       return {
         success: false,
-        error: authError.message,
-        step: 'supabase_auth',
-        details: authError,
-        suggestion: 'Check if user exists in Supabase Auth or if password is correct'
+        error: data.error || 'Login failed',
+        step: data.step || 'api_call',
+        details: data
       }
     }
 
-    if (!authData.user) {
-      console.log('❌ No auth user returned')
-      return {
-        success: false,
-        error: 'Authentication failed - no user returned',
-        step: 'supabase_auth'
-      }
-    }
-
-    console.log('✅ Authentication successful:', { 
-      authUserId: authData.user.id, 
-      authEmail: authData.user.email
-    })
-
-    // Step 2: Get user profile (client-side with RLS)
-    console.log('📋 Step 2: Fetching user profile...')
-    const { data: profile, error: profileError } = await supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('email', email.toLowerCase().trim())
-      .eq('is_active', true)
-      .maybeSingle()
-
-    if (profileError) {
-      console.error('❌ Profile fetch error:', profileError)
-      return {
-        success: false,
-        error: 'Failed to fetch user profile',
-        step: 'profile_fetch',
-        details: profileError
-      }
-    }
-
-    if (!profile) {
-      console.log('❌ No user profile found for:', email)
-      return {
-        success: false,
-        error: 'User profile not found or inactive',
-        step: 'profile_fetch',
-        suggestion: 'Check if user profile exists and is active'
-      }
-    }
-
-    console.log('✅ Profile found:', { 
-      id: profile.id, 
-      email: profile.email, 
-      role: profile.role,
-      is_active: profile.is_active 
+    console.log('✅ Login API successful:', { 
+      userId: data.user.id, 
+      email: data.user.email, 
+      role: data.user.role
     })
 
     return {
       success: true,
-      user: profile,
+      user: data.user,
       step: 'complete'
     }
 
@@ -126,23 +87,31 @@ export async function signIn(email: string, password: string): Promise<AuthRespo
 // Sign out
 export async function signOut(): Promise<{ success: boolean; error?: string }> {
   try {
-    const supabase = createClient()
+    console.log('🚪 Starting sign out process...')
     
-    const { error } = await supabase.auth.signOut()
-    
-    if (error) {
-      console.error('Sign out error:', error)
+    // Use API route for sign out to ensure proper cookie clearing
+    const response = await fetch('/api/auth/signout', {
+      method: 'POST',
+      credentials: 'include' // Important: include cookies
+    })
+
+    const data = await response.json()
+
+    if (!response.ok || !data.success) {
+      console.error('❌ Sign out API error:', data.error)
       return {
         success: false,
-        error: error.message
+        error: data.error || 'Sign out failed'
       }
     }
+
+    console.log('✅ Sign out successful')
     
     return {
       success: true
     }
   } catch (error) {
-    console.error('Sign out error:', error)
+    console.error('❌ Sign out error:', error)
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error occurred'

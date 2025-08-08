@@ -3,9 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
+    request: { headers: request.headers },
   })
 
   const supabase = createServerClient(
@@ -17,38 +15,14 @@ export async function middleware(request: NextRequest) {
           return request.cookies.get(name)?.value
         },
         set(name: string, value: string, options: CookieOptions) {
-          request.cookies.set({
-            name,
-            value,
-            ...options,
-          })
-          response = NextResponse.next({
-            request: {
-              headers: request.headers,
-            },
-          })
-          response.cookies.set({
-            name,
-            value,
-            ...options,
-          })
+          request.cookies.set({ name, value, ...options })
+          response = NextResponse.next({ request: { headers: request.headers } })
+          response.cookies.set({ name, value, ...options })
         },
         remove(name: string, options: CookieOptions) {
-          request.cookies.set({
-            name,
-            value: '',
-            ...options,
-          })
-          response = NextResponse.next({
-            request: {
-              headers: request.headers,
-            },
-          })
-          response.cookies.set({
-            name,
-            value: '',
-            ...options,
-          })
+          request.cookies.set({ name, value: '', ...options })
+          response = NextResponse.next({ request: { headers: request.headers } })
+          response.cookies.set({ name, value: '', ...options })
         },
       },
     }
@@ -56,7 +30,15 @@ export async function middleware(request: NextRequest) {
 
   const { pathname } = request.nextUrl
 
-  // Define protected routes
+  const publicRoutes = [
+    '/',
+    '/login',
+    '/client-login',
+    '/first-visit',
+    '/debug-login',
+    '/system-status',
+  ]
+
   const protectedRoutes = [
     '/dashboard',
     '/admin',
@@ -67,92 +49,98 @@ export async function middleware(request: NextRequest) {
     '/packages',
     '/reports',
     '/settings',
-    '/staff-scheduling'
+    '/staff-scheduling',
   ]
 
-  // Define public routes that don't require authentication
-  const publicRoutes = [
-    '/',
-    '/login',
-    '/client-login',
-    '/first-visit',
-    '/locations',
-    '/debug-login',
-    '/system-status'
-  ]
-
-  // Allow API routes and static files to pass through without auth check
-  if (pathname.startsWith('/api/') || 
-      pathname.startsWith('/_next/') || 
-      pathname.includes('.') ||
-      pathname === '/favicon.ico') {
+  // Allow API/static
+  if (
+    pathname.startsWith('/api/') ||
+    pathname.startsWith('/_next/') ||
+    pathname.includes('.') ||
+    pathname === '/favicon.ico'
+  ) {
     return response
   }
 
-  // Check if the current path is protected
+  const isPublicRoute = publicRoutes.some(
+    route => pathname === route || (route !== '/' && pathname.startsWith(route))
+  )
   const isProtectedRoute = protectedRoutes.some(route => pathname.startsWith(route))
-  const isPublicRoute = publicRoutes.some(route => pathname === route || pathname.startsWith(route))
 
-  // If it's a public route, allow access without auth check
-  if (isPublicRoute) {
+  const fetchSite = request.headers.get('sec-fetch-site') // 'same-origin' | 'same-site' | 'cross-site' | null
+  const isCrossSite = fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'same-site'
+
+  console.log('🔍 Middleware check:', { pathname, isProtectedRoute, isPublicRoute, fetchSite, isCrossSite })
+
+  // Dev-only: if running cross-site (iframe preview) and on a protected route,
+  // bypass optimistic cookie checks to unblock preview navigation.
+  // This does NOT weaken production because NODE_ENV !== 'production'.
+  if (process.env.NODE_ENV !== 'production' && isProtectedRoute && isCrossSite) {
+    console.log('🟣 Dev preview bypass: allowing protected route without cookies (secure checks remain server-side)')
+    return response
+  }
+
+  if (isPublicRoute && !isProtectedRoute) {
     console.log('🟢 Public route access:', pathname)
     return response
   }
 
   try {
-    // Only check authentication for protected routes
     if (isProtectedRoute) {
       console.log('🔍 Checking auth for protected route:', pathname)
-      
-      const { data: { user }, error } = await supabase.auth.getUser()
 
-      console.log('🔍 Middleware auth check:', {
-        pathname,
-        hasUser: !!user,
-        userEmail: user?.email,
-        error: error?.message
+      const allCookies = request.cookies.getAll()
+      console.log('🍪 All cookies received:', allCookies.map(c => ({
+        name: c.name,
+        valueLen: c.value?.length || 0,
+      })))
+
+      // Prefer custom cookies
+      const customAuthCookie = request.cookies.get('spa-auth-verified')?.value
+      const userIdCookie = request.cookies.get('spa-user-id')?.value
+      const userRoleCookie = request.cookies.get('spa-user-role')?.value
+
+      console.log('🔍 Custom cookies check:', {
+        hasAuthCookie: !!customAuthCookie,
+        hasUserIdCookie: !!userIdCookie,
+        hasRoleCookie: !!userRoleCookie,
       })
 
-      // If it's a protected route and user is not authenticated, redirect to login
-      if (!user || error) {
-        console.log('🚫 Redirecting to login - protected route without auth')
-        const loginUrl = new URL('/login', request.url)
-        loginUrl.searchParams.set('redirect', pathname)
-        return NextResponse.redirect(loginUrl)
+      if (customAuthCookie === 'true' && userIdCookie) {
+        console.log('✅ Authenticated via custom cookies:', { userId: userIdCookie, role: userRoleCookie })
+        return response
       }
 
-      // If user is authenticated and trying to access login page, redirect to dashboard
-      if (user && !error && pathname === '/login') {
-        console.log('✅ Redirecting to dashboard - already authenticated')
-        return NextResponse.redirect(new URL('/dashboard', request.url))
+      // Fallback to Supabase session
+      const { data: { user }, error } = await supabase.auth.getUser()
+      console.log('🔍 Supabase auth check:', { hasUser: !!user, userEmail: user?.email, error: error?.message })
+
+      if (user && !error) {
+        console.log('✅ Authenticated via Supabase session:', user.email)
+        return response
       }
+
+      console.log('🚫 No valid authentication found, redirecting to login')
+      const loginUrl = new URL('/login', request.url)
+      loginUrl.searchParams.set('redirect', pathname)
+      return NextResponse.redirect(loginUrl)
     }
 
+    console.log('🟡 Unknown route, allowing access:', pathname)
     return response
-
   } catch (middlewareError) {
     console.error('❌ Middleware error:', middlewareError)
-    
-    // If there's an error in middleware and it's a protected route, redirect to login
     if (isProtectedRoute) {
       const loginUrl = new URL('/login', request.url)
       loginUrl.searchParams.set('redirect', pathname)
       return NextResponse.redirect(loginUrl)
     }
-    
     return response
   }
 }
 
 export const config = {
   matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     * - public folder
-     */
     '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 }
