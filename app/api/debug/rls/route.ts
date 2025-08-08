@@ -1,129 +1,125 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { createClient, createServiceRoleClient } from '@/lib/supabase'
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
-    console.log('🔍 DEBUG: Checking RLS status and policies...')
+    console.log('🔍 [DEBUG] Checking RLS policies...')
     
-    // Test with regular client (anon key)
     const anonClient = createClient()
+    const serviceClient = createServiceRoleClient()
     
-    console.log('🔍 Testing with anon client...')
-    const { data: anonData, error: anonError } = await anonClient
-      .from('user_profiles')
-      .select('id, email, role, is_active')
-      .limit(5)
+    const results = {
+      success: true,
+      policies_active: false,
+      tests: {
+        anonClient: {
+          success: false,
+          recordCount: 0,
+          data: [] as any[],
+          error: null as string | null
+        },
+        serviceRoleClient: {
+          success: false,
+          recordCount: 0,
+          data: [] as any[],
+          error: null as string | null
+        }
+      },
+      policies: [] as any[],
+      diagnosis: {
+        issue: 'UNKNOWN',
+        recommendation: 'Unable to determine RLS status'
+      }
+    }
     
-    console.log('Anon client result:', { data: anonData, error: anonError })
-    
-    // Test with service role client
-    let serviceRoleData = null
-    let serviceRoleError = null
-    
+    // Test anonymous client access
     try {
-      const serviceClient = createServiceRoleClient()
-      console.log('🔍 Testing with service role client...')
-      
-      const { data, error } = await serviceClient
+      const { data: anonData, error: anonError } = await anonClient
         .from('user_profiles')
         .select('id, email, role, is_active')
         .limit(5)
       
-      serviceRoleData = data
-      serviceRoleError = error
-      console.log('Service role result:', { data, error })
-    } catch (serviceError) {
-      console.error('Service role client error:', serviceError)
-      serviceRoleError = serviceError
+      if (anonError) {
+        results.tests.anonClient.error = anonError.message
+      } else {
+        results.tests.anonClient.success = true
+        results.tests.anonClient.recordCount = anonData?.length || 0
+        results.tests.anonClient.data = anonData || []
+      }
+    } catch (error) {
+      results.tests.anonClient.error = error instanceof Error ? error.message : 'Unknown error'
     }
     
-    // Check RLS status using service role
-    let rlsStatus = null
-    let policies = null
-    
+    // Test service role client access
     try {
-      const serviceClient = createServiceRoleClient()
+      const { data: serviceData, error: serviceError } = await serviceClient
+        .from('user_profiles')
+        .select('id, email, role, is_active')
+        .limit(5)
       
-      // Check RLS status using raw SQL
-      const { data: rlsData, error: rlsError } = await serviceClient
-        .from('pg_class')
-        .select(`
-          relname,
-          relrowsecurity,
-          relforcerowsecurity
-        `)
-        .eq('relname', 'user_profiles')
-        .single()
-      
-      if (!rlsError) {
-        rlsStatus = rlsData
+      if (serviceError) {
+        results.tests.serviceRoleClient.error = serviceError.message
+      } else {
+        results.tests.serviceRoleClient.success = true
+        results.tests.serviceRoleClient.recordCount = serviceData?.length || 0
+        results.tests.serviceRoleClient.data = serviceData || []
       }
-      
-      // Get policies info
-      const { data: policiesData, error: policiesError } = await serviceClient
+    } catch (error) {
+      results.tests.serviceRoleClient.error = error instanceof Error ? error.message : 'Unknown error'
+    }
+    
+    // Get RLS policies
+    try {
+      const { data: policies, error: policyError } = await serviceClient
         .from('pg_policies')
-        .select('policyname, permissive, roles, cmd')
+        .select('*')
         .eq('tablename', 'user_profiles')
       
-      if (!policiesError) {
-        policies = policiesData
+      if (!policyError && policies) {
+        results.policies = policies
       }
-      
     } catch (error) {
-      console.error('RLS check error:', error)
+      console.warn('Could not fetch RLS policies:', error)
     }
     
-    // Determine the issue
-    let diagnosis = {
-      issue: 'UNKNOWN',
-      recommendation: 'Unable to determine the issue'
-    }
-    
-    if (anonData && anonData.length > 0) {
-      diagnosis = {
-        issue: 'DATA_ACCESSIBLE',
-        recommendation: 'Data is accessible. Authentication should work.'
-      }
-    } else if (serviceRoleData && serviceRoleData.length > 0) {
-      diagnosis = {
-        issue: 'RLS_BLOCKING_ANON',
-        recommendation: 'RLS is blocking anonymous access. Need to create policy for anon role or use service role for authentication.'
+    // Determine RLS status and diagnosis
+    if (results.tests.serviceRoleClient.success && results.tests.serviceRoleClient.recordCount > 0) {
+      results.policies_active = true
+      
+      if (results.tests.anonClient.success && results.tests.anonClient.recordCount > 0) {
+        results.diagnosis = {
+          issue: 'DATA_ACCESSIBLE',
+          recommendation: 'RLS policies are configured to allow anonymous access to user profiles. This is expected for authentication.'
+        }
+      } else {
+        results.diagnosis = {
+          issue: 'RLS_BLOCKING_ANON',
+          recommendation: 'RLS policies are properly blocking anonymous access. Service role can access data.'
+        }
       }
     } else {
-      diagnosis = {
-        issue: 'NO_DATA_OR_CONNECTION_ISSUE',
-        recommendation: 'No data found even with service role. Check if data exists and connection is correct.'
+      results.policies_active = false
+      results.diagnosis = {
+        issue: 'NO_DATA_ACCESS',
+        recommendation: 'Neither anonymous nor service role can access data. Check database connection and table existence.'
       }
     }
     
-    return NextResponse.json({
-      success: true,
-      timestamp: new Date().toISOString(),
-      tests: {
-        anonClient: {
-          success: !anonError,
-          recordCount: anonData?.length || 0,
-          data: anonData,
-          error: anonError?.message
-        },
-        serviceRoleClient: {
-          success: !serviceRoleError,
-          recordCount: serviceRoleData?.length || 0,
-          data: serviceRoleData,
-          error: serviceRoleError?.message || (serviceRoleError ? String(serviceRoleError) : null)
-        }
-      },
-      rlsStatus,
-      policies,
-      diagnosis
+    console.log('✅ [DEBUG] RLS check completed:', {
+      policies_active: results.policies_active,
+      anonRecords: results.tests.anonClient.recordCount,
+      serviceRecords: results.tests.serviceRoleClient.recordCount
     })
     
+    return NextResponse.json(results)
+    
   } catch (error) {
-    console.error('❌ DEBUG: RLS check failed:', error)
+    console.error('❌ [DEBUG] RLS check error:', error)
     return NextResponse.json({
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      policies_active: false,
+      error: error instanceof Error ? error.message : 'Unknown RLS check error',
       details: error
-    })
+    }, { status: 500 })
   }
 }

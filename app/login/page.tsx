@@ -7,8 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Loader2, Eye, EyeOff, CheckCircle } from 'lucide-react'
-import { signIn } from '@/lib/auth'
+import { Loader2, Eye, EyeOff, CheckCircle, AlertCircle } from 'lucide-react'
+import { signIn, getCurrentUser } from '@/lib/auth'
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
@@ -17,11 +17,32 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true)
   const router = useRouter()
   const searchParams = useSearchParams()
 
   // Get redirect URL from query params
   const redirectTo = searchParams.get('redirect') || '/dashboard'
+
+  // Check if user is already authenticated
+  useEffect(() => {
+    checkExistingAuth()
+  }, [])
+
+  const checkExistingAuth = async () => {
+    try {
+      const user = await getCurrentUser()
+      if (user) {
+        console.log('✅ User already authenticated, redirecting...')
+        router.push(redirectTo)
+        return
+      }
+    } catch (error) {
+      console.log('No existing authentication found')
+    } finally {
+      setIsCheckingAuth(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -40,13 +61,11 @@ export default function LoginPage() {
         console.log('✅ Login successful, user:', result.user)
         setSuccess(true)
         
-        // Small delay to show success state
+        // Wait a moment to show success message
         setTimeout(() => {
           console.log('🔄 Redirecting to:', redirectTo)
-          
-          // Force a full page navigation instead of client-side routing
-          window.location.href = redirectTo
-        }, 1000)
+          router.push(redirectTo)
+        }, 1500)
         
       } else {
         console.error('❌ Login failed:', result)
@@ -63,6 +82,18 @@ export default function LoginPage() {
   const fillSampleCredentials = () => {
     setEmail('admin@jsospa.com')
     setPassword('password123')
+  }
+
+  // Show loading while checking existing auth
+  if (isCheckingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
+          <p className="text-gray-600">Checking authentication...</p>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -136,6 +167,7 @@ export default function LoginPage() {
 
               {error && (
                 <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
                   <AlertDescription>
                     {error}
                   </AlertDescription>
