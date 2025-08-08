@@ -5,9 +5,127 @@ export interface ServerAuthResponse {
   success: boolean
   user?: UserProfile
   error?: string
+  step?: string
+  details?: any
+  suggestion?: string
+  debugInfo?: any
 }
 
-// Server-side user profile creation (for admin functions)
+// Server-side authentication debug (uses service role)
+export async function debugAuthentication(email: string, password: string): Promise<ServerAuthResponse> {
+  try {
+    console.log('🔐 [SERVER] Starting server-side authentication debug for:', email.toLowerCase().trim())
+
+    // Step 1: Check if user profile exists using service role client (bypasses RLS)
+    const serviceClient = createServiceRoleClient()
+    
+    console.log('📋 [SERVER] Step 1: Checking user profile with service role...')
+    const { data: profile, error: profileError } = await serviceClient
+      .from('user_profiles')
+      .select('*')
+      .eq('email', email.toLowerCase().trim())
+      .eq('is_active', true)
+      .maybeSingle()
+
+    if (profileError) {
+      console.error('❌ [SERVER] Profile check error:', profileError)
+      return {
+        success: false,
+        error: 'Database error during profile check',
+        step: 'profile_check',
+        details: profileError
+      }
+    }
+
+    if (!profile) {
+      console.log('❌ [SERVER] No user profile found for:', email)
+      
+      // Get all available emails for debugging
+      const { data: allProfiles } = await serviceClient
+        .from('user_profiles')
+        .select('email, is_active, role, full_name')
+        .limit(10)
+
+      console.log('[SERVER] Available profiles:', allProfiles)
+
+      return {
+        success: false,
+        error: 'User profile not found or inactive',
+        step: 'profile_check',
+        debugInfo: {
+          searchedEmail: email.toLowerCase().trim(),
+          totalProfiles: allProfiles?.length || 0,
+          allProfiles: allProfiles || []
+        },
+        suggestion: 'Check if email matches exactly or if user exists and is active in user_profiles table'
+      }
+    }
+
+    console.log('✅ [SERVER] Profile found:', { 
+      id: profile.id, 
+      email: profile.email, 
+      role: profile.role,
+      is_active: profile.is_active 
+    })
+
+    return {
+      success: true,
+      user: profile,
+      step: 'complete',
+      debugInfo: {
+        profileFound: true,
+        userRole: profile.role,
+        isActive: profile.is_active
+      }
+    }
+
+  } catch (error) {
+    console.error('❌ [SERVER] Authentication debug error:', error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown server authentication error',
+      step: 'server_error',
+      details: error
+    }
+  }
+}
+
+// Get all user profiles (server-side only)
+export async function getAllUserProfiles(): Promise<{
+  success: boolean
+  profiles?: UserProfile[]
+  error?: string
+}> {
+  try {
+    const serviceClient = createServiceRoleClient()
+    
+    const { data: profiles, error } = await serviceClient
+      .from('user_profiles')
+      .select('*')
+      .order('created_at', { ascending: false })
+    
+    if (error) {
+      console.error('Get all profiles error:', error)
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      profiles: profiles || []
+    }
+  } catch (error) {
+    console.error('Get all profiles error:', error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred'
+    }
+  }
+}
+
+// Create user profile (server-side)
 export async function createUserProfile(userData: {
   email: string
   full_name: string
@@ -55,7 +173,7 @@ export async function createUserProfile(userData: {
   }
 }
 
-// Server-side user profile update
+// Update user profile (server-side)
 export async function updateUserProfile(
   userId: string,
   updates: Partial<UserProfile>
@@ -94,7 +212,7 @@ export async function updateUserProfile(
   }
 }
 
-// Server-side user deactivation
+// Deactivate user (server-side soft delete)
 export async function deactivateUser(userId: string, deactivatedBy?: string): Promise<{ success: boolean; error?: string }> {
   try {
     const serviceClient = createServiceRoleClient()
@@ -129,7 +247,7 @@ export async function deactivateUser(userId: string, deactivatedBy?: string): Pr
   }
 }
 
-// Server-side user reactivation
+// Reactivate user (server-side)
 export async function reactivateUser(userId: string, reactivatedBy?: string): Promise<{ success: boolean; error?: string }> {
   try {
     const serviceClient = createServiceRoleClient()
@@ -163,29 +281,5 @@ export async function reactivateUser(userId: string, reactivatedBy?: string): Pr
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error occurred'
     }
-  }
-}
-
-// Server-side profile lookup (for debugging)
-export async function getUserProfileByEmail(email: string): Promise<UserProfile | null> {
-  try {
-    const serviceClient = createServiceRoleClient()
-    
-    const { data: profile, error } = await serviceClient
-      .from('user_profiles')
-      .select('*')
-      .eq('email', email.toLowerCase().trim())
-      .eq('is_active', true)
-      .maybeSingle()
-
-    if (error) {
-      console.error('Get user profile error:', error)
-      return null
-    }
-
-    return profile
-  } catch (error) {
-    console.error('Get user profile error:', error)
-    return null
   }
 }
