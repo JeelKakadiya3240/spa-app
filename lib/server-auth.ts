@@ -310,3 +310,19 @@ export async function reactivateUser(userId: string, reactivatedBy?: string): Pr
     }
   }
 }
+
+// Get current authenticated user (server-side)
+export async function getCurrentUser(): Promise<UserProfile | null> {
+  try {
+    const serviceClient = createServiceRoleClient()
+    
+    // In a real app, you'd get the user ID from the session/cookies
+    // For now, we'll return null since we don't have session management
+    // This function would typically check cookies or session storage
+    
+    return null
+  } catch (error) {
+    console.error('Get current user error:', error)
+    return null
+  }
+}

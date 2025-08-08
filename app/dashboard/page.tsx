@@ -1,127 +1,122 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Loader2, CheckCircle, User, LogOut, Settings, Users, Calendar } from 'lucide-react'
-import { getCurrentUser, signOut } from '@/lib/auth'
-import type { UserProfile } from '@/lib/auth'
+import { Separator } from '@/components/ui/separator'
+import { Users, Calendar, MapPin, Package, TrendingUp, Settings, LogOut, User, Clock, DollarSign } from 'lucide-react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+
+interface UserProfile {
+  id: string
+  email: string
+  full_name: string
+  first_name?: string
+  last_name?: string
+  role: string
+  is_active: boolean
+  view_all_locations: boolean
+  created_at: string
+  updated_at: string
+}
 
 export default function DashboardPage() {
   const [user, setUser] = useState<UserProfile | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [stats, setStats] = useState({
+    totalClients: 0,
+    todayAppointments: 0,
+    activeLocations: 0,
+    monthlyRevenue: 0
+  })
   const router = useRouter()
 
   useEffect(() => {
-    loadUser()
-  }, [])
-
-  const loadUser = async () => {
-    try {
-      setIsLoading(true)
-      const currentUser = await getCurrentUser()
-      
-      if (currentUser) {
-        setUser(currentUser)
-        console.log('✅ Dashboard: User loaded:', currentUser)
-      } else {
-        console.log('❌ Dashboard: No user found, redirecting to login')
+    // Get user from localStorage (set during login)
+    const userData = localStorage.getItem('spa_user')
+    if (userData) {
+      try {
+        setUser(JSON.parse(userData))
+      } catch (error) {
+        console.error('Error parsing user data:', error)
         router.push('/login')
+        return
       }
+    } else {
+      router.push('/login')
+      return
+    }
+
+    // Load dashboard stats
+    loadDashboardStats()
+    setLoading(false)
+  }, [router])
+
+  const loadDashboardStats = async () => {
+    try {
+      // In a real app, these would be API calls
+      setStats({
+        totalClients: 1247,
+        todayAppointments: 23,
+        activeLocations: 3,
+        monthlyRevenue: 45680
+      })
     } catch (error) {
-      console.error('❌ Dashboard: Error loading user:', error)
-      setError('Failed to load user information')
-    } finally {
-      setIsLoading(false)
+      console.error('Error loading dashboard stats:', error)
     }
   }
 
   const handleSignOut = async () => {
     try {
-      await signOut()
-      router.push('/login')
+      // Clear local storage
+      localStorage.removeItem('spa_user')
+      localStorage.removeItem('spa_session')
+      
+      // Call sign out API
+      await fetch('/api/auth/signout', { method: 'POST' })
+      
+      // Redirect to login
+      window.location.href = '/login'
     } catch (error) {
       console.error('Sign out error:', error)
-      setError('Failed to sign out')
+      // Force redirect even if API call fails
+      window.location.href = '/login'
     }
   }
 
-  if (isLoading) {
+  if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
           <p className="text-gray-600">Loading dashboard...</p>
         </div>
       </div>
     )
   }
 
-  if (error) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
-          <CardContent className="pt-6">
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-            <Button 
-              onClick={() => router.push('/login')} 
-              className="w-full mt-4"
-            >
-              Go to Login
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
   if (!user) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
-          <CardContent className="pt-6">
-            <Alert>
-              <AlertDescription>
-                No user session found. Please log in.
-              </AlertDescription>
-            </Alert>
-            <Button 
-              onClick={() => router.push('/login')} 
-              className="w-full mt-4"
-            >
-              Go to Login
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    )
+    return null // Will redirect to login
   }
 
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
-      <header className="bg-white shadow">
+      <header className="bg-white shadow-sm border-b">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center py-6">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
-              <p className="text-gray-600">JSO Spa Management System</p>
+          <div className="flex justify-between items-center h-16">
+            <div className="flex items-center">
+              <h1 className="text-xl font-semibold text-gray-900">JSO Spa Management</h1>
             </div>
-            <div className="flex items-center gap-4">
-              <div className="text-right">
-                <p className="text-sm font-medium text-gray-900">{user.full_name}</p>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">{user.role}</Badge>
-                  <span className="text-sm text-gray-500">{user.email}</span>
-                </div>
+            <div className="flex items-center space-x-4">
+              <div className="flex items-center space-x-2">
+                <User className="h-4 w-4 text-gray-500" />
+                <span className="text-sm text-gray-700">{user.full_name}</span>
+                <Badge variant="secondary">{user.role}</Badge>
               </div>
-              <Button variant="outline" onClick={handleSignOut}>
+              <Button variant="outline" size="sm" onClick={handleSignOut}>
                 <LogOut className="h-4 w-4 mr-2" />
                 Sign Out
               </Button>
@@ -131,131 +126,198 @@ export default function DashboardPage() {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
-        <div className="px-4 py-6 sm:px-0">
-          {/* Welcome Message */}
-          <Alert className="mb-6 border-green-200 bg-green-50">
-            <CheckCircle className="h-4 w-4 text-green-600" />
-            <AlertDescription className="text-green-800">
-              <strong>Welcome back, {user.full_name}!</strong> You have successfully logged in to the JSO Spa Management System.
-            </AlertDescription>
-          </Alert>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Welcome Section */}
+        <div className="mb-8">
+          <h2 className="text-2xl font-bold text-gray-900 mb-2">
+            Welcome back, {user.first_name || user.full_name}!
+          </h2>
+          <p className="text-gray-600">
+            Here's what's happening at your spa today.
+          </p>
+        </div>
 
-          {/* User Info Card */}
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <User className="h-5 w-5" />
-                User Information
-              </CardTitle>
-              <CardDescription>
-                Your account details and permissions
-              </CardDescription>
+        {/* Stats Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Total Clients</CardTitle>
+              <Users className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium text-gray-500">Full Name</label>
-                  <p className="text-lg">{user.full_name}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-500">Email</label>
-                  <p className="text-lg">{user.email}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-500">Role</label>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="secondary">{user.role}</Badge>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-500">Status</label>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="default" className="bg-green-100 text-green-800">
-                      Active
-                    </Badge>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-500">View All Locations</label>
-                  <p className="text-lg">{user.view_all_locations ? 'Yes' : 'No'}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-500">Member Since</label>
-                  <p className="text-lg">{new Date(user.created_at).toLocaleDateString()}</p>
-                </div>
+              <div className="text-2xl font-bold">{stats.totalClients.toLocaleString()}</div>
+              <p className="text-xs text-muted-foreground">
+                +12% from last month
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Today's Appointments</CardTitle>
+              <Calendar className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{stats.todayAppointments}</div>
+              <p className="text-xs text-muted-foreground">
+                3 more than yesterday
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Active Locations</CardTitle>
+              <MapPin className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{stats.activeLocations}</div>
+              <p className="text-xs text-muted-foreground">
+                All locations operational
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Monthly Revenue</CardTitle>
+              <DollarSign className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">${stats.monthlyRevenue.toLocaleString()}</div>
+              <p className="text-xs text-muted-foreground">
+                +8% from last month
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Quick Actions */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+          <Card>
+            <CardHeader>
+              <CardTitle>Quick Actions</CardTitle>
+              <CardDescription>
+                Common tasks and shortcuts
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <Link href="/appointments">
+                  <Button variant="outline" className="w-full justify-start">
+                    <Calendar className="h-4 w-4 mr-2" />
+                    Appointments
+                  </Button>
+                </Link>
+                <Link href="/clients">
+                  <Button variant="outline" className="w-full justify-start">
+                    <Users className="h-4 w-4 mr-2" />
+                    Clients
+                  </Button>
+                </Link>
+                <Link href="/treatments">
+                  <Button variant="outline" className="w-full justify-start">
+                    <Package className="h-4 w-4 mr-2" />
+                    Treatments
+                  </Button>
+                </Link>
+                <Link href="/reports">
+                  <Button variant="outline" className="w-full justify-start">
+                    <TrendingUp className="h-4 w-4 mr-2" />
+                    Reports
+                  </Button>
+                </Link>
               </div>
             </CardContent>
           </Card>
 
-          {/* Quick Actions */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/users')}>
-              <CardContent className="p-6">
-                <div className="flex items-center gap-4">
-                  <Users className="h-8 w-8 text-blue-600" />
-                  <div>
-                    <h3 className="font-semibold">User Management</h3>
-                    <p className="text-sm text-gray-600">Manage staff and users</p>
+          <Card>
+            <CardHeader>
+              <CardTitle>Recent Activity</CardTitle>
+              <CardDescription>
+                Latest updates and notifications
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div className="flex items-center space-x-3">
+                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium">New client registered</p>
+                    <p className="text-xs text-gray-500">Sarah Johnson - 2 minutes ago</p>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-
-            <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/clients')}>
-              <CardContent className="p-6">
-                <div className="flex items-center gap-4">
-                  <User className="h-8 w-8 text-green-600" />
-                  <div>
-                    <h3 className="font-semibold">Clients</h3>
-                    <p className="text-sm text-gray-600">Manage client profiles</p>
+                <div className="flex items-center space-x-3">
+                  <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium">Appointment confirmed</p>
+                    <p className="text-xs text-gray-500">Facial treatment - 15 minutes ago</p>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-
-            <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/appointments')}>
-              <CardContent className="p-6">
-                <div className="flex items-center gap-4">
-                  <Calendar className="h-8 w-8 text-purple-600" />
-                  <div>
-                    <h3 className="font-semibold">Appointments</h3>
-                    <p className="text-sm text-gray-600">Schedule and manage</p>
+                <div className="flex items-center space-x-3">
+                  <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium">Low inventory alert</p>
+                    <p className="text-xs text-gray-500">Massage oil - 1 hour ago</p>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-
-            <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/settings')}>
-              <CardContent className="p-6">
-                <div className="flex items-center gap-4">
-                  <Settings className="h-8 w-8 text-gray-600" />
-                  <div>
-                    <h3 className="font-semibold">Settings</h3>
-                    <p className="text-sm text-gray-600">System configuration</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Debug Info (Development Only) */}
-          {process.env.NODE_ENV === 'development' && (
-            <Card className="mt-6 bg-gray-50">
-              <CardHeader>
-                <CardTitle className="text-sm">Debug Information</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <details>
-                  <summary className="cursor-pointer text-sm font-medium">View User Object</summary>
-                  <pre className="mt-2 p-2 bg-white border rounded text-xs overflow-auto">
-                    {JSON.stringify(user, null, 2)}
-                  </pre>
-                </details>
-              </CardContent>
-            </Card>
-          )}
+              </div>
+            </CardContent>
+          </Card>
         </div>
+
+        {/* Navigation Links */}
+        <Card>
+          <CardHeader>
+            <CardTitle>System Management</CardTitle>
+            <CardDescription>
+              Access all system features and settings
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              <Link href="/users">
+                <Button variant="ghost" className="w-full justify-start h-auto p-4">
+                  <div className="text-left">
+                    <Users className="h-5 w-5 mb-2" />
+                    <div className="font-medium">Users</div>
+                    <div className="text-xs text-gray-500">Manage staff</div>
+                  </div>
+                </Button>
+              </Link>
+              
+              <Link href="/admin/locations">
+                <Button variant="ghost" className="w-full justify-start h-auto p-4">
+                  <div className="text-left">
+                    <MapPin className="h-5 w-5 mb-2" />
+                    <div className="font-medium">Locations</div>
+                    <div className="text-xs text-gray-500">Spa locations</div>
+                  </div>
+                </Button>
+              </Link>
+              
+              <Link href="/packages">
+                <Button variant="ghost" className="w-full justify-start h-auto p-4">
+                  <div className="text-left">
+                    <Package className="h-5 w-5 mb-2" />
+                    <div className="font-medium">Packages</div>
+                    <div className="text-xs text-gray-500">Service packages</div>
+                  </div>
+                </Button>
+              </Link>
+              
+              <Link href="/settings">
+                <Button variant="ghost" className="w-full justify-start h-auto p-4">
+                  <div className="text-left">
+                    <Settings className="h-5 w-5 mb-2" />
+                    <div className="font-medium">Settings</div>
+                    <div className="text-xs text-gray-500">System config</div>
+                  </div>
+                </Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
       </main>
     </div>
   )
