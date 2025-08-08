@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,7 +16,6 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false)
 
   const onSubmit = () => {
-    // Only disable the submit button to avoid stripping inputs from form submission
     setSubmitting(true)
   }
 
@@ -58,6 +58,7 @@ export default function LoginPage() {
                   type="email"
                   placeholder="admin@jsospa.com"
                   autoComplete="email"
+                  required
                 />
               </div>
 
@@ -69,6 +70,7 @@ export default function LoginPage() {
                   type="password"
                   placeholder="Enter your password"
                   autoComplete="current-password"
+                  required
                 />
               </div>
 

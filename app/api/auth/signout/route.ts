@@ -1,23 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 
-function clearPartitionedCookie(res: NextResponse, name: string) {
+function clearCookie(res: NextResponse, name: string) {
   res.cookies.set({
     name,
     value: '',
-    maxAge: 0,
+    expires: new Date(0),
     path: '/',
     httpOnly: true,
-    secure: true,
-    sameSite: 'none',
-    // @ts-expect-error Partitioned is supported in serializer
-    partitioned: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
   })
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const response = NextResponse.json({ success: true })
+    const response = NextResponse.json({ success: true, message: "Signed out successfully" })
 
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -39,11 +37,9 @@ export async function POST(request: NextRequest) {
 
     await supabase.auth.signOut()
 
-    // Clear our custom cookies
-    clearPartitionedCookie(response, 'spa-auth-verified')
-    clearPartitionedCookie(response, 'spa-user-id')
-    clearPartitionedCookie(response, 'spa-user-role')
-    clearPartitionedCookie(response, 'spa-session')
+    clearCookie(response, 'spa-auth-verified')
+    clearCookie(response, 'spa-user-id')
+    clearCookie(response, 'spa-user-role')
 
     return response
   } catch (error) {

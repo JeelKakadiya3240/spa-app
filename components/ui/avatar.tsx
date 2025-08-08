@@ -47,21 +47,4 @@ const AvatarFallback = React.forwardRef<
 ))
 AvatarFallback.displayName = AvatarPrimitive.Fallback.displayName
 
-const AvatarInitials = React.forwardRef<
-  HTMLSpanElement,
-  React.HTMLAttributes<HTMLSpanElement>
->(({ className, children, ...props }, ref) => (
-  <span
-    ref={ref}
-    className={cn(
-      "flex h-full w-full items-center justify-center rounded-full bg-blue-500 text-white text-sm font-medium",
-      className
-    )}
-    {...props}
-  >
-    {children}
-  </span>
-))
-AvatarInitials.displayName = "AvatarInitials"
-
-export { Avatar, AvatarImage, AvatarFallback, AvatarInitials }
+export { Avatar, AvatarImage, AvatarFallback }
