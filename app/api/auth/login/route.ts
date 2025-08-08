@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceRoleClient } from '@/lib/supabase/service-role'
+import { isDevelopmentMode, mockAuth } from '@/lib/dev-mode'
 
 export async function GET() {
   return NextResponse.json({
     success: true,
     message: "Use POST /api/auth/login with { email, password } to sign in.",
+    developmentMode: isDevelopmentMode(),
     example: {
-      email: "user@example.com",
-      password: "••••••••"
+      email: "admin@jsospa.com",
+      password: "password123"
     },
     method: "GET"
   })
@@ -25,9 +27,29 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Use mock authentication in development mode
+    if (isDevelopmentMode()) {
+      console.log('🔧 API using mock authentication in development mode')
+      const result = await mockAuth.signIn(email, password)
+      
+      if (!result.success) {
+        return NextResponse.json(
+          { success: false, error: result.error },
+          { status: 401 }
+        )
+      }
+
+      return NextResponse.json({
+        success: true,
+        user: result.user,
+        message: 'Mock login successful',
+        developmentMode: true
+      })
+    }
+
+    // Production authentication with Supabase
     const supabase = createClient()
 
-    // Authenticate with Supabase
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
       email: email.toLowerCase().trim(),
       password: password
@@ -58,12 +80,13 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    console.log('✅ Login successful for:', profile.email)
+    console.log('✅ Production login successful for:', profile.email)
 
     return NextResponse.json({
       success: true,
       user: profile,
-      message: 'Login successful'
+      message: 'Production login successful',
+      developmentMode: false
     })
 
   } catch (error) {

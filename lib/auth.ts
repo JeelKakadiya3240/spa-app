@@ -1,5 +1,7 @@
 'use client'
 
+import { isDevelopmentMode, mockAuth } from './dev-mode'
+
 // This is the type for the user profile data we expect from the session API
 export interface UserProfile {
   id: string
@@ -7,7 +9,8 @@ export interface UserProfile {
   email: string
   role: string
   is_active: boolean
-  // Add other fields from your user_profiles table as needed
+  created_at?: string
+  updated_at?: string
 }
 
 // This is the return type for our auth functions
@@ -17,8 +20,15 @@ interface AuthResponse {
   user?: UserProfile
 }
 
-// Sign-in function
+// Sign-in function with development mode support
 export async function signIn(email: string, password: string): Promise<AuthResponse> {
+  // Use mock auth in development mode
+  if (isDevelopmentMode()) {
+    console.log('🔧 Using mock authentication in development mode')
+    return await mockAuth.signIn(email, password)
+  }
+
+  // Production authentication
   try {
     const response = await fetch('/api/auth/login', {
       method: 'POST',
@@ -35,24 +45,38 @@ export async function signIn(email: string, password: string): Promise<AuthRespo
     return { success: true, user: data.user }
   } catch (error) {
     console.error('signIn fetch error:', error)
-    // This catch block handles network errors or if the response is not valid JSON
     return { success: false, error: 'A network or server error occurred. Please try again.' }
   }
 }
 
-// Sign-out function
+// Sign-out function with development mode support
 export async function signOut(): Promise<void> {
+  // Use mock auth in development mode
+  if (isDevelopmentMode()) {
+    console.log('🔧 Using mock sign out in development mode')
+    await mockAuth.signOut()
+    window.location.href = '/login'
+    return
+  }
+
+  // Production sign out
   try {
     await fetch('/api/auth/signout', { method: 'POST' })
   } catch (error) {
     console.error('signOut error:', error)
   }
-  // Regardless of API success, redirect to login to ensure user is logged out on the client
   window.location.href = '/login'
 }
 
-// Get current user session from the server
+// Get current user session with development mode support
 export async function getCurrentUser(): Promise<AuthResponse> {
+  // Use mock auth in development mode
+  if (isDevelopmentMode()) {
+    console.log('🔧 Using mock session in development mode')
+    return await mockAuth.getCurrentUser()
+  }
+
+  // Production session check
   try {
     const response = await fetch('/api/auth/session')
     

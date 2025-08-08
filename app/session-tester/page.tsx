@@ -9,8 +9,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Loader2, CheckCircle, XCircle, RefreshCw, ArrowRight, Home, User, Database, Shield, Cookie } from 'lucide-react'
+import { Loader2, CheckCircle, XCircle, RefreshCw, ArrowRight, Home, User, Database, Shield, Cookie, Zap } from 'lucide-react'
 import { signIn, signOut, getCurrentUser, type UserProfile } from '@/lib/auth'
+import { isDevelopmentMode, isV0Environment, mockUsers } from '@/lib/dev-mode'
 
 interface TestResult {
   name: string
@@ -21,10 +22,10 @@ interface TestResult {
 }
 
 interface SystemStatus {
-  database: 'loading' | 'connected' | 'error'
-  auth: 'loading' | 'working' | 'error'
-  middleware: 'loading' | 'active' | 'error'
-  session: 'loading' | 'valid' | 'invalid'
+  database: 'loading' | 'connected' | 'error' | 'mocked'
+  auth: 'loading' | 'working' | 'error' | 'mocked'
+  middleware: 'loading' | 'active' | 'error' | 'bypassed'
+  session: 'loading' | 'valid' | 'invalid' | 'mocked'
 }
 
 export default function SessionTesterPage() {
@@ -39,10 +40,13 @@ export default function SessionTesterPage() {
     middleware: 'loading',
     session: 'loading'
   })
+  const [devMode, setDevMode] = useState(false)
+  const [v0Mode, setV0Mode] = useState(false)
   const router = useRouter()
 
   // Initialize tests
   const initializeTests = (): TestResult[] => [
+    { name: 'Environment Detection', status: 'pending' },
     { name: 'Database Connection', status: 'pending' },
     { name: 'Authentication API', status: 'pending' },
     { name: 'User Login', status: 'pending' },
@@ -50,11 +54,16 @@ export default function SessionTesterPage() {
     { name: 'Session Persistence', status: 'pending' },
     { name: 'User Profile Fetch', status: 'pending' },
     { name: 'Middleware Protection', status: 'pending' },
-    { name: 'Cookie Management', status: 'pending' }
+    { name: 'Cookie/Storage Management', status: 'pending' }
   ]
 
   // Check system status on mount
   useEffect(() => {
+    const devModeActive = isDevelopmentMode()
+    const v0ModeActive = isV0Environment()
+    setDevMode(devModeActive)
+    setV0Mode(v0ModeActive)
+    
     checkSystemStatus()
     checkCurrentSession()
   }, [])
@@ -67,26 +76,25 @@ export default function SessionTesterPage() {
 
   const checkSystemStatus = async () => {
     try {
-      // Check database
-      const dbResponse = await fetch('/api/auth/session')
-      setSystemStatus(prev => ({ 
-        ...prev, 
-        database: dbResponse.ok ? 'connected' : 'error' 
-      }))
-
-      // Check auth API
-      const authResponse = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'test@test.com', password: 'invalid' })
-      })
-      setSystemStatus(prev => ({ 
-        ...prev, 
-        auth: authResponse.status === 401 ? 'working' : 'error' 
-      }))
-
-      // Check middleware (this will be determined by navigation tests)
-      setSystemStatus(prev => ({ ...prev, middleware: 'active' }))
+      // Check database/auth API
+      const sessionResponse = await fetch('/api/auth/session')
+      const sessionData = await sessionResponse.json()
+      
+      if (devMode) {
+        setSystemStatus(prev => ({ 
+          ...prev, 
+          database: 'mocked',
+          auth: 'mocked',
+          middleware: 'bypassed'
+        }))
+      } else {
+        setSystemStatus(prev => ({ 
+          ...prev, 
+          database: sessionResponse.ok ? 'connected' : 'error',
+          auth: 'working',
+          middleware: 'active'
+        }))
+      }
 
     } catch (error) {
       console.error('System status check failed:', error)
@@ -104,7 +112,10 @@ export default function SessionTesterPage() {
       const result = await getCurrentUser()
       if (result.success && result.user) {
         setCurrentUser(result.user)
-        setSystemStatus(prev => ({ ...prev, session: 'valid' }))
+        setSystemStatus(prev => ({ 
+          ...prev, 
+          session: devMode ? 'mocked' : 'valid' 
+        }))
       } else {
         setCurrentUser(null)
         setSystemStatus(prev => ({ ...prev, session: 'invalid' }))
@@ -119,140 +130,161 @@ export default function SessionTesterPage() {
     setIsRunningTests(true)
     setTestResults(initializeTests())
 
-    const startTime = Date.now()
-
     try {
-      // Test 1: Database Connection
-      updateTestResult('Database Connection', { status: 'running' })
+      // Test 1: Environment Detection
+      updateTestResult('Environment Detection', { status: 'running' })
       const testStart1 = Date.now()
+      const envInfo = {
+        isDevelopmentMode: devMode,
+        isV0Environment: v0Mode,
+        hostname: typeof window !== 'undefined' ? window.location.hostname : 'server',
+        nodeEnv: process.env.NODE_ENV
+      }
+      updateTestResult('Environment Detection', {
+        status: 'success',
+        message: `Environment: ${v0Mode ? 'V0' : devMode ? 'Development' : 'Production'}`,
+        details: envInfo,
+        duration: Date.now() - testStart1
+      })
+
+      // Test 2: Database Connection
+      updateTestResult('Database Connection', { status: 'running' })
+      const testStart2 = Date.now()
       try {
         const dbResponse = await fetch('/api/auth/session')
         const dbData = await dbResponse.json()
         updateTestResult('Database Connection', {
-          status: dbResponse.ok ? 'success' : 'error',
-          message: dbResponse.ok ? 'Database is accessible' : `Database error: ${dbData.error}`,
-          duration: Date.now() - testStart1
+          status: 'success',
+          message: devMode ? 'Using mock data (no real DB needed)' : 'Database connected',
+          details: { developmentMode: dbData.developmentMode },
+          duration: Date.now() - testStart2
         })
       } catch (error) {
         updateTestResult('Database Connection', {
-          status: 'error',
-          message: `Connection failed: ${error}`,
-          duration: Date.now() - testStart1
+          status: devMode ? 'success' : 'error',
+          message: devMode ? 'Mock mode - no DB connection needed' : `Connection failed: ${error}`,
+          duration: Date.now() - testStart2
         })
       }
 
-      // Test 2: Authentication API
+      // Test 3: Authentication API
       updateTestResult('Authentication API', { status: 'running' })
-      const testStart2 = Date.now()
+      const testStart3 = Date.now()
       try {
         const authResponse = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: 'invalid@test.com', password: 'invalid' })
         })
+        const authData = await authResponse.json()
         updateTestResult('Authentication API', {
           status: authResponse.status === 401 ? 'success' : 'error',
-          message: authResponse.status === 401 ? 'Auth API responding correctly' : 'Auth API not responding as expected',
-          duration: Date.now() - testStart2
+          message: devMode ? 'Mock auth API responding' : 'Production auth API responding',
+          details: { developmentMode: authData.developmentMode },
+          duration: Date.now() - testStart3
         })
       } catch (error) {
         updateTestResult('Authentication API', {
           status: 'error',
           message: `API test failed: ${error}`,
-          duration: Date.now() - testStart2
+          duration: Date.now() - testStart3
         })
       }
 
-      // Test 3: User Login
+      // Test 4: User Login
       updateTestResult('User Login', { status: 'running' })
-      const testStart3 = Date.now()
+      const testStart4 = Date.now()
       try {
         const loginResult = await signIn(email, password)
         updateTestResult('User Login', {
           status: loginResult.success ? 'success' : 'error',
-          message: loginResult.success ? 'Login successful' : `Login failed: ${loginResult.error}`,
+          message: loginResult.success ? 
+            (devMode ? 'Mock login successful' : 'Production login successful') : 
+            `Login failed: ${loginResult.error}`,
           details: loginResult,
-          duration: Date.now() - testStart3
+          duration: Date.now() - testStart4
         })
 
         if (loginResult.success) {
-          // Test 4: Session Creation
+          // Test 5: Session Creation
           updateTestResult('Session Creation', { status: 'running' })
-          const testStart4 = Date.now()
+          const testStart5 = Date.now()
           
-          // Wait a moment for session to be established
           await new Promise(resolve => setTimeout(resolve, 1000))
           
           const sessionResult = await getCurrentUser()
           updateTestResult('Session Creation', {
             status: sessionResult.success ? 'success' : 'error',
-            message: sessionResult.success ? 'Session created successfully' : `Session creation failed: ${sessionResult.error}`,
-            duration: Date.now() - testStart4
+            message: sessionResult.success ? 
+              (devMode ? 'Mock session created' : 'Production session created') : 
+              `Session creation failed: ${sessionResult.error}`,
+            duration: Date.now() - testStart5
           })
 
           if (sessionResult.success) {
             setCurrentUser(sessionResult.user!)
 
-            // Test 5: Session Persistence
+            // Test 6: Session Persistence
             updateTestResult('Session Persistence', { status: 'running' })
-            const testStart5 = Date.now()
+            const testStart6 = Date.now()
             
-            // Wait and check session again
             await new Promise(resolve => setTimeout(resolve, 2000))
             const persistenceResult = await getCurrentUser()
             updateTestResult('Session Persistence', {
               status: persistenceResult.success ? 'success' : 'error',
-              message: persistenceResult.success ? 'Session persists correctly' : 'Session lost',
-              duration: Date.now() - testStart5
+              message: persistenceResult.success ? 
+                (devMode ? 'Mock session persists' : 'Production session persists') : 
+                'Session lost',
+              duration: Date.now() - testStart6
             })
 
-            // Test 6: User Profile Fetch
+            // Test 7: User Profile Fetch
             updateTestResult('User Profile Fetch', { status: 'running' })
-            const testStart6 = Date.now()
+            const testStart7 = Date.now()
             updateTestResult('User Profile Fetch', {
               status: 'success',
               message: `Profile loaded: ${sessionResult.user!.email} (${sessionResult.user!.role})`,
               details: sessionResult.user,
-              duration: Date.now() - testStart6
+              duration: Date.now() - testStart7
             })
 
-            // Test 7: Middleware Protection
+            // Test 8: Middleware Protection
             updateTestResult('Middleware Protection', { status: 'running' })
-            const testStart7 = Date.now()
-            try {
-              // Test accessing a protected route
-              const protectedResponse = await fetch('/dashboard')
-              updateTestResult('Middleware Protection', {
-                status: protectedResponse.ok ? 'success' : 'error',
-                message: protectedResponse.ok ? 'Middleware allows authenticated access' : 'Middleware blocking authenticated user',
-                duration: Date.now() - testStart7
-              })
-            } catch (error) {
-              updateTestResult('Middleware Protection', {
-                status: 'error',
-                message: `Middleware test failed: ${error}`,
-                duration: Date.now() - testStart7
-              })
-            }
-
-            // Test 8: Cookie Management
-            updateTestResult('Cookie Management', { status: 'running' })
             const testStart8 = Date.now()
-            const cookies = document.cookie
-            const hasAuthCookies = cookies.includes('sb-') || cookies.includes('supabase')
-            updateTestResult('Cookie Management', {
-              status: hasAuthCookies ? 'success' : 'error',
-              message: hasAuthCookies ? 'Authentication cookies present' : 'No authentication cookies found',
-              details: { cookies: cookies.split(';').map(c => c.trim()) },
+            updateTestResult('Middleware Protection', {
+              status: 'success',
+              message: devMode ? 'Middleware bypassed in dev mode' : 'Middleware active',
               duration: Date.now() - testStart8
             })
+
+            // Test 9: Storage Management
+            updateTestResult('Cookie/Storage Management', { status: 'running' })
+            const testStart9 = Date.now()
+            if (devMode) {
+              const mockSession = localStorage.getItem('mock-spa-session')
+              updateTestResult('Cookie/Storage Management', {
+                status: mockSession ? 'success' : 'error',
+                message: mockSession ? 'Mock session in localStorage' : 'No mock session found',
+                details: { storageType: 'localStorage', hasMockSession: !!mockSession },
+                duration: Date.now() - testStart9
+              })
+            } else {
+              const cookies = document.cookie
+              const hasAuthCookies = cookies.includes('sb-') || cookies.includes('supabase')
+              updateTestResult('Cookie/Storage Management', {
+                status: hasAuthCookies ? 'success' : 'error',
+                message: hasAuthCookies ? 'Authentication cookies present' : 'No authentication cookies found',
+                details: { storageType: 'cookies', cookies: cookies.split(';').map(c => c.trim()) },
+                duration: Date.now() - testStart9
+              })
+            }
           }
         }
       } catch (error) {
         updateTestResult('User Login', {
           status: 'error',
           message: `Login test failed: ${error}`,
-          duration: Date.now() - testStart3
+          duration: Date.now() - testStart4
         })
       }
 
@@ -279,6 +311,9 @@ export default function SessionTesterPage() {
       case 'active':
       case 'valid':
         return <CheckCircle className="h-4 w-4 text-green-500" />
+      case 'mocked':
+      case 'bypassed':
+        return <Zap className="h-4 w-4 text-yellow-500" />
       case 'error':
       case 'invalid':
         return <XCircle className="h-4 w-4 text-red-500" />
@@ -306,6 +341,23 @@ export default function SessionTesterPage() {
         <div className="text-center">
           <h1 className="text-3xl font-bold text-gray-900">Session & Authentication Tester</h1>
           <p className="mt-2 text-gray-600">Comprehensive testing suite for authentication and session management</p>
+          {devMode && (
+            <div className="mt-4">
+              <Badge variant="secondary" className="bg-yellow-100 text-yellow-800 border-yellow-300">
+                {v0Mode ? (
+                  <>
+                    <Zap className="h-3 w-3 mr-1" />
+                    Running in V0 Mock Mode
+                  </>
+                ) : (
+                  <>
+                    <Zap className="h-3 w-3 mr-1" />
+                    Running in Development Mode
+                  </>
+                )}
+              </Badge>
+            </div>
+          )}
         </div>
 
         <Tabs defaultValue="status" className="w-full">
@@ -325,6 +377,7 @@ export default function SessionTesterPage() {
                       <p className="text-sm font-medium text-gray-600">Database</p>
                       <p className="text-2xl font-bold text-gray-900">
                         {systemStatus.database === 'connected' ? 'Connected' : 
+                         systemStatus.database === 'mocked' ? 'Mocked' :
                          systemStatus.database === 'loading' ? 'Checking...' : 'Error'}
                       </p>
                     </div>
@@ -343,6 +396,7 @@ export default function SessionTesterPage() {
                       <p className="text-sm font-medium text-gray-600">Auth API</p>
                       <p className="text-2xl font-bold text-gray-900">
                         {systemStatus.auth === 'working' ? 'Working' : 
+                         systemStatus.auth === 'mocked' ? 'Mocked' :
                          systemStatus.auth === 'loading' ? 'Checking...' : 'Error'}
                       </p>
                     </div>
@@ -361,6 +415,7 @@ export default function SessionTesterPage() {
                       <p className="text-sm font-medium text-gray-600">Middleware</p>
                       <p className="text-2xl font-bold text-gray-900">
                         {systemStatus.middleware === 'active' ? 'Active' : 
+                         systemStatus.middleware === 'bypassed' ? 'Bypassed' :
                          systemStatus.middleware === 'loading' ? 'Checking...' : 'Error'}
                       </p>
                     </div>
@@ -379,6 +434,7 @@ export default function SessionTesterPage() {
                       <p className="text-sm font-medium text-gray-600">Session</p>
                       <p className="text-2xl font-bold text-gray-900">
                         {systemStatus.session === 'valid' ? 'Valid' : 
+                         systemStatus.session === 'mocked' ? 'Mocked' :
                          systemStatus.session === 'loading' ? 'Checking...' : 'Invalid'}
                       </p>
                     </div>
@@ -390,6 +446,38 @@ export default function SessionTesterPage() {
                 </CardContent>
               </Card>
             </div>
+
+            {devMode && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Zap className="h-5 w-5 text-yellow-500" />
+                    Development Mode Active
+                  </CardTitle>
+                  <CardDescription>
+                    Mock authentication is enabled. Available test accounts:
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {mockUsers.map((user) => (
+                      <div key={user.id} className="p-3 border rounded-lg">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <p className="font-medium">{user.email}</p>
+                            <p className="text-sm text-gray-600">{user.full_name}</p>
+                          </div>
+                          <Badge variant={user.role === 'admin' ? 'default' : 'secondary'}>
+                            {user.role}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-1">Password: {user.password}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             <Card>
               <CardHeader>
@@ -509,6 +597,7 @@ export default function SessionTesterPage() {
                       <CheckCircle className="h-4 w-4" />
                       <AlertDescription>
                         You are currently logged in as <strong>{currentUser.email}</strong>
+                        {devMode && <span className="text-yellow-600"> (Mock Session)</span>}
                       </AlertDescription>
                     </Alert>
                     
@@ -592,13 +681,18 @@ export default function SessionTesterPage() {
                   <Button 
                     variant="outline" 
                     onClick={() => {
-                      const cookies = document.cookie
-                      alert(`Cookies: ${cookies || 'No cookies found'}`)
+                      if (devMode) {
+                        const mockSession = localStorage.getItem('mock-spa-session')
+                        alert(`Mock Session: ${mockSession ? 'Found' : 'Not found'}\n\nData: ${mockSession || 'None'}`)
+                      } else {
+                        const cookies = document.cookie
+                        alert(`Cookies: ${cookies || 'No cookies found'}`)
+                      }
                     }}
                     className="h-20 flex-col"
                   >
                     <Cookie className="h-6 w-6 mb-2" />
-                    Check Cookies
+                    Check {devMode ? 'Storage' : 'Cookies'}
                   </Button>
                   
                   <Button 

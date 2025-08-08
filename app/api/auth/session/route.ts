@@ -1,32 +1,74 @@
-import { type NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceRoleClient } from '@/lib/supabase/service-role'
+import { isDevelopmentMode, mockAuth } from '@/lib/dev-mode'
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
-    const supabase = createClient()
-    const { data: { user: authUser } } = await supabase.auth.getUser()
+    // Use mock session in development mode
+    if (isDevelopmentMode()) {
+      console.log('🔧 API using mock session in development mode')
+      const result = await mockAuth.getCurrentUser()
+      
+      if (!result.success) {
+        return NextResponse.json(
+          { success: false, error: result.error || 'No mock session found' },
+          { status: 401 }
+        )
+      }
 
-    if (!authUser) {
-      return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 })
+      return NextResponse.json({
+        success: true,
+        user: result.user,
+        message: 'Mock session retrieved',
+        developmentMode: true
+      })
     }
 
-    // Use service role to get full profile, bypassing RLS
+    // Production session check with Supabase
+    const supabase = createClient()
+    
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+    
+    if (sessionError || !session?.user) {
+      return NextResponse.json(
+        { success: false, error: 'No active session' },
+        { status: 401 }
+      )
+    }
+
+    // Get user profile using service role client
     const serviceClient = createServiceRoleClient()
     const { data: profile, error: profileError } = await serviceClient
       .from('user_profiles')
       .select('*')
-      .eq('id', authUser.id)
+      .eq('id', session.user.id)
       .eq('is_active', true)
       .single()
 
     if (profileError || !profile) {
-      return NextResponse.json({ success: false, error: 'User profile not found or inactive.' }, { status: 404 })
+      console.error('❌ Profile fetch error:', profileError)
+      return NextResponse.json(
+        { success: false, error: 'User profile not found or inactive' },
+        { status: 404 }
+      )
     }
 
-    return NextResponse.json({ success: true, user: profile })
+    return NextResponse.json({
+      success: true,
+      user: profile,
+      message: 'Production session retrieved',
+      developmentMode: false
+    })
+
   } catch (error) {
-    console.error('❌ Session API Error:', error)
-    return NextResponse.json({ success: false, error: 'An internal server error occurred.' }, { status: 500 })
+    console.error('❌ Session check error:', error)
+    return NextResponse.json(
+      { 
+        success: false, 
+        error: error instanceof Error ? error.message : 'Session check failed'
+      },
+      { status: 500 }
+    )
   }
 }

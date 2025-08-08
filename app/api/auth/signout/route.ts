@@ -1,11 +1,22 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { isDevelopmentMode } from '@/lib/dev-mode'
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
+    // In development mode, just return success (client handles localStorage cleanup)
+    if (isDevelopmentMode()) {
+      console.log('🔧 API using mock sign out in development mode')
+      return NextResponse.json({
+        success: true,
+        message: 'Mock sign out successful',
+        developmentMode: true
+      })
+    }
+
+    // Production sign out with Supabase
     const supabase = createClient()
     
-    // Sign out from Supabase
     const { error } = await supabase.auth.signOut()
     
     if (error) {
@@ -16,11 +27,10 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    console.log('✅ Sign out successful')
-    
     return NextResponse.json({
       success: true,
-      message: 'Signed out successfully'
+      message: 'Production sign out successful',
+      developmentMode: false
     })
 
   } catch (error) {
@@ -28,7 +38,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { 
         success: false, 
-        error: error instanceof Error ? error.message : 'An unexpected error occurred during sign out'
+        error: error instanceof Error ? error.message : 'Sign out failed'
       },
       { status: 500 }
     )
