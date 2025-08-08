@@ -1,33 +1,8 @@
-import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
+// Middleware should do OPTIMISTIC checks only: read from cookies and redirect if missing.
+// Avoid DB or network calls here for performance and to prevent redirect loops. [^1][^2]
 export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({
-    request: { headers: request.headers },
-  })
-
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        get(name: string) {
-          return request.cookies.get(name)?.value
-        },
-        set(name: string, value: string, options: CookieOptions) {
-          request.cookies.set({ name, value, ...options })
-          response = NextResponse.next({ request: { headers: request.headers } })
-          response.cookies.set({ name, value, ...options })
-        },
-        remove(name: string, options: CookieOptions) {
-          request.cookies.set({ name, value: '', ...options })
-          response = NextResponse.next({ request: { headers: request.headers } })
-          response.cookies.set({ name, value: '', ...options })
-        },
-      },
-    }
-  )
-
   const { pathname } = request.nextUrl
 
   const publicRoutes = [
@@ -59,84 +34,36 @@ export async function middleware(request: NextRequest) {
     pathname.includes('.') ||
     pathname === '/favicon.ico'
   ) {
-    return response
+    return NextResponse.next()
   }
 
-  const isPublicRoute = publicRoutes.some(
-    route => pathname === route || (route !== '/' && pathname.startsWith(route))
-  )
-  const isProtectedRoute = protectedRoutes.some(route => pathname.startsWith(route))
-
-  const fetchSite = request.headers.get('sec-fetch-site') // 'same-origin' | 'same-site' | 'cross-site' | null
-  const isCrossSite = fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'same-site'
-
-  console.log('🔍 Middleware check:', { pathname, isProtectedRoute, isPublicRoute, fetchSite, isCrossSite })
-
-  // Dev-only: if running cross-site (iframe preview) and on a protected route,
-  // bypass optimistic cookie checks to unblock preview navigation.
-  // This does NOT weaken production because NODE_ENV !== 'production'.
-  if (process.env.NODE_ENV !== 'production' && isProtectedRoute && isCrossSite) {
-    console.log('🟣 Dev preview bypass: allowing protected route without cookies (secure checks remain server-side)')
-    return response
-  }
+  const isPublicRoute =
+    publicRoutes.some((route) => pathname === route || (route !== '/' && pathname.startsWith(route)))
+  const isProtectedRoute = protectedRoutes.some((route) => pathname.startsWith(route))
 
   if (isPublicRoute && !isProtectedRoute) {
-    console.log('🟢 Public route access:', pathname)
-    return response
+    return NextResponse.next()
   }
 
-  try {
-    if (isProtectedRoute) {
-      console.log('🔍 Checking auth for protected route:', pathname)
+  if (isProtectedRoute) {
+    // Optimistic cookie checks only
+    const cookies = request.cookies
+    const customAuth = cookies.get('spa-auth-verified')?.value === 'true'
+    const customUserId = cookies.get('spa-user-id')?.value
 
-      const allCookies = request.cookies.getAll()
-      console.log('🍪 All cookies received:', allCookies.map(c => ({
-        name: c.name,
-        valueLen: c.value?.length || 0,
-      })))
+    // Also allow if a Supabase sb-*-auth-token cookie exists (optimistic)
+    const hasSbCookie = cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.endsWith('-auth-token'))
 
-      // Prefer custom cookies
-      const customAuthCookie = request.cookies.get('spa-auth-verified')?.value
-      const userIdCookie = request.cookies.get('spa-user-id')?.value
-      const userRoleCookie = request.cookies.get('spa-user-role')?.value
+    const isAuthed = (customAuth && !!customUserId) || hasSbCookie
 
-      console.log('🔍 Custom cookies check:', {
-        hasAuthCookie: !!customAuthCookie,
-        hasUserIdCookie: !!userIdCookie,
-        hasRoleCookie: !!userRoleCookie,
-      })
-
-      if (customAuthCookie === 'true' && userIdCookie) {
-        console.log('✅ Authenticated via custom cookies:', { userId: userIdCookie, role: userRoleCookie })
-        return response
-      }
-
-      // Fallback to Supabase session
-      const { data: { user }, error } = await supabase.auth.getUser()
-      console.log('🔍 Supabase auth check:', { hasUser: !!user, userEmail: user?.email, error: error?.message })
-
-      if (user && !error) {
-        console.log('✅ Authenticated via Supabase session:', user.email)
-        return response
-      }
-
-      console.log('🚫 No valid authentication found, redirecting to login')
+    if (!isAuthed) {
       const loginUrl = new URL('/login', request.url)
       loginUrl.searchParams.set('redirect', pathname)
       return NextResponse.redirect(loginUrl)
     }
-
-    console.log('🟡 Unknown route, allowing access:', pathname)
-    return response
-  } catch (middlewareError) {
-    console.error('❌ Middleware error:', middlewareError)
-    if (isProtectedRoute) {
-      const loginUrl = new URL('/login', request.url)
-      loginUrl.searchParams.set('redirect', pathname)
-      return NextResponse.redirect(loginUrl)
-    }
-    return response
   }
+
+  return NextResponse.next()
 }
 
 export const config = {
