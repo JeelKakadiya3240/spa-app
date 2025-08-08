@@ -15,7 +15,8 @@ export async function GET() {
       return NextResponse.json({
         status: 'error',
         message: 'Database connection failed',
-        details: connectionError.message
+        error: connectionError.message,
+        details: connectionError
       })
     }
 
@@ -32,34 +33,36 @@ export async function GET() {
 
         tableResults.push({
           table,
-          status: error ? 'error' : 'ok',
-          error: error?.message
+          status: error ? 'error' : 'success',
+          error: error?.message,
+          hasData: data && data.length > 0
         })
       } catch (err) {
         tableResults.push({
           table,
           status: 'error',
-          error: 'Table access failed'
+          error: err instanceof Error ? err.message : 'Unknown error'
         })
       }
     }
 
-    const hasErrors = tableResults.some(result => result.status === 'error')
+    const allTablesWorking = tableResults.every(result => result.status === 'success')
 
     return NextResponse.json({
-      status: hasErrors ? 'error' : 'success',
-      message: hasErrors ? 'Some database issues detected' : 'Database is working properly',
-      details: {
-        connection: 'ok',
-        tables: tableResults
-      }
+      status: allTablesWorking ? 'success' : 'warning',
+      message: allTablesWorking ? 'Database is working properly' : 'Some database issues detected',
+      connection: 'Connected',
+      tables: tableResults,
+      timestamp: new Date().toISOString()
     })
 
   } catch (error) {
+    console.error('Database debug error:', error)
     return NextResponse.json({
       status: 'error',
       message: 'Database check failed',
-      details: error instanceof Error ? error.message : 'Unknown error'
+      error: error instanceof Error ? error.message : 'Unknown error',
+      timestamp: new Date().toISOString()
     })
   }
 }

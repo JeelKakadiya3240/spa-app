@@ -11,24 +11,20 @@ export async function POST(request: NextRequest) {
     if (error) {
       console.error('Sign out error:', error)
       return NextResponse.json(
-        { error: 'Failed to sign out' },
+        { success: false, error: 'Failed to sign out' },
         { status: 500 }
       )
     }
 
-    // Create response
-    const response = NextResponse.json({ success: true })
-
-    // Clear session cookies
-    response.cookies.delete('sb-access-token')
-    response.cookies.delete('sb-refresh-token')
-
-    return response
+    return NextResponse.json({
+      success: true,
+      message: 'Signed out successfully'
+    })
 
   } catch (error) {
     console.error('Sign out error:', error)
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { success: false, error: 'Internal server error' },
       { status: 500 }
     )
   }

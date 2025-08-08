@@ -4,81 +4,92 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Avatar, AvatarFallback, AvatarInitials } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Users, Calendar, Package, TrendingUp, Settings, LogOut, MapPin, Clock, DollarSign } from 'lucide-react'
 
-interface User {
+interface UserProfile {
   id: string
   email: string
-  profile: {
-    full_name: string
-    role: string
-    location_id?: string
-  }
+  full_name: string
+  role: string
+  is_active: boolean
+  view_all_locations: boolean
+  created_at: string
 }
 
 export default function Dashboard() {
-  const [user, setUser] = useState<User | null>(null)
+  const [user, setUser] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const router = useRouter()
 
   useEffect(() => {
-    checkAuth()
-  }, [])
-
-  const checkAuth = async () => {
-    try {
-      const response = await fetch('/api/auth/session')
-      if (response.ok) {
-        const data = await response.json()
-        setUser(data.user)
-      } else {
+    // Get user from localStorage (set during login)
+    const userData = localStorage.getItem('spa_user')
+    if (userData) {
+      try {
+        const parsedUser = JSON.parse(userData)
+        setUser(parsedUser)
+        setLoading(false)
+      } catch (error) {
+        console.error('Error parsing user data:', error)
+        localStorage.removeItem('spa_user')
         router.push('/login')
       }
-    } catch (error) {
-      console.error('Auth check failed:', error)
+    } else {
       router.push('/login')
-    } finally {
-      setLoading(false)
     }
-  }
+  }, [router])
 
   const handleSignOut = async () => {
     try {
+      // Clear localStorage
+      localStorage.removeItem('spa_user')
+      localStorage.removeItem('spa_session')
+      
+      // Call sign out API
       await fetch('/api/auth/signout', { method: 'POST' })
-      localStorage.removeItem('user')
-      router.push('/login')
+      
+      // Redirect to login
+      window.location.href = '/login'
     } catch (error) {
-      console.error('Sign out failed:', error)
+      console.error('Sign out error:', error)
+      // Force redirect even if API call fails
+      window.location.href = '/login'
     }
   }
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-blue-600"></div>
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading dashboard...</p>
+        </div>
       </div>
     )
   }
 
   if (!user) {
-    return null
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <p className="text-gray-600 mb-4">No user data found</p>
+          <Button onClick={() => router.push('/login')}>
+            Go to Login
+          </Button>
+        </div>
+      </div>
+    )
   }
 
-  const stats = [
-    { title: 'Total Clients', value: '1,234', icon: Users, change: '+12%' },
-    { title: 'Today\'s Appointments', value: '23', icon: Calendar, change: '+5%' },
-    { title: 'Active Packages', value: '89', icon: Package, change: '+8%' },
-    { title: 'Revenue (Month)', value: '$12,450', icon: DollarSign, change: '+15%' }
-  ]
-
-  const quickActions = [
-    { title: 'Manage Clients', href: '/clients', icon: Users },
-    { title: 'View Appointments', href: '/appointments', icon: Calendar },
-    { title: 'Package Management', href: '/packages', icon: Package },
-    { title: 'System Settings', href: '/settings', icon: Settings }
-  ]
+  const getRoleColor = (role: string) => {
+    switch (role.toLowerCase()) {
+      case 'admin': return 'bg-red-100 text-red-800'
+      case 'manager': return 'bg-blue-100 text-blue-800'
+      case 'staff': return 'bg-green-100 text-green-800'
+      default: return 'bg-gray-100 text-gray-800'
+    }
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -87,27 +98,36 @@ export default function Dashboard() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center">
-              <h1 className="text-2xl font-bold text-gray-900">JSO Spa Dashboard</h1>
+              <h1 className="text-xl font-semibold text-gray-900">
+                JSO Spa Management
+              </h1>
             </div>
             
             <div className="flex items-center space-x-4">
               <div className="flex items-center space-x-3">
-                <Avatar>
-                  <AvatarInitials name={user.profile.full_name} />
-                  <AvatarFallback>
-                    {user.profile.full_name.split(' ').map(n => n[0]).join('')}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="hidden md:block">
-                  <p className="text-sm font-medium text-gray-900">{user.profile.full_name}</p>
-                  <p className="text-xs text-gray-500">{user.email}</p>
+                <div className="flex items-center space-x-2">
+                  <div className="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-white text-sm font-medium">
+                    {user.full_name ? user.full_name.split(' ').map(n => n[0]).join('').toUpperCase() : user.email.substring(0, 2).toUpperCase()}
+                  </div>
+                  <div className="hidden sm:block">
+                    <p className="text-sm font-medium text-gray-900">
+                      {user.full_name || user.email}
+                    </p>
+                    <Badge className={`text-xs ${getRoleColor(user.role)}`}>
+                      {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+                    </Badge>
+                  </div>
                 </div>
-                <Badge variant="secondary">{user.profile.role}</Badge>
               </div>
               
-              <Button variant="outline" size="sm" onClick={handleSignOut}>
-                <LogOut className="h-4 w-4 mr-2" />
-                Sign Out
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleSignOut}
+                className="text-gray-500 hover:text-gray-700"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline ml-2">Sign Out</span>
               </Button>
             </div>
           </div>
@@ -118,61 +138,150 @@ export default function Dashboard() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Welcome Section */}
         <div className="mb-8">
-          <h2 className="text-3xl font-bold text-gray-900 mb-2">
-            Welcome back, {user.profile.full_name.split(' ')[0]}!
+          <h2 className="text-2xl font-bold text-gray-900 mb-2">
+            Welcome back, {user.full_name || 'User'}!
           </h2>
           <p className="text-gray-600">
             Here's what's happening at your spa today.
           </p>
         </div>
 
-        {/* Stats Grid */}
+        {/* User Info Card */}
+        <Card className="mb-8">
+          <CardHeader>
+            <CardTitle>Your Account</CardTitle>
+            <CardDescription>Account information and status</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="text-sm font-medium text-gray-500">Email</label>
+                <p className="text-lg">{user.email}</p>
+              </div>
+              <div>
+                <label className="text-sm font-medium text-gray-500">Full Name</label>
+                <p className="text-lg">{user.full_name || 'Not set'}</p>
+              </div>
+              <div>
+                <label className="text-sm font-medium text-gray-500">Role</label>
+                <div className="flex items-center gap-2">
+                  <Badge className={getRoleColor(user.role)}>
+                    {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+                  </Badge>
+                </div>
+              </div>
+              <div>
+                <label className="text-sm font-medium text-gray-500">Status</label>
+                <div className="flex items-center gap-2">
+                  <Badge variant={user.is_active ? 'default' : 'secondary'}>
+                    {user.is_active ? 'Active' : 'Inactive'}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          {stats.map((stat, index) => (
-            <Card key={index}>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-gray-600">
-                  {stat.title}
-                </CardTitle>
-                <stat.icon className="h-4 w-4 text-gray-400" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold text-gray-900">{stat.value}</div>
-                <p className="text-xs text-green-600 mt-1">
-                  {stat.change} from last month
-                </p>
-              </CardContent>
-            </Card>
-          ))}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Today's Appointments</CardTitle>
+              <Calendar className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">12</div>
+              <p className="text-xs text-muted-foreground">
+                +2 from yesterday
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Active Clients</CardTitle>
+              <Users className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">248</div>
+              <p className="text-xs text-muted-foreground">
+                +12% from last month
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Revenue Today</CardTitle>
+              <DollarSign className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">$2,450</div>
+              <p className="text-xs text-muted-foreground">
+                +8% from yesterday
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Packages Sold</CardTitle>
+              <Package className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">8</div>
+              <p className="text-xs text-muted-foreground">
+                +3 from yesterday
+              </p>
+            </CardContent>
+          </Card>
         </div>
 
         {/* Quick Actions */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
           <Card>
             <CardHeader>
               <CardTitle>Quick Actions</CardTitle>
               <CardDescription>
-                Common tasks and navigation shortcuts
+                Common tasks and shortcuts
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-4">
-                {quickActions.map((action, index) => (
-                  <Button
-                    key={index}
-                    variant="outline"
-                    className="h-20 flex flex-col items-center justify-center space-y-2"
-                    onClick={() => router.push(action.href)}
-                  >
-                    <action.icon className="h-6 w-6" />
-                    <span className="text-sm">{action.title}</span>
-                  </Button>
-                ))}
-              </div>
+            <CardContent className="space-y-3">
+              <Button 
+                className="w-full justify-start" 
+                variant="outline"
+                onClick={() => router.push('/appointments')}
+              >
+                <Calendar className="mr-2 h-4 w-4" />
+                View Today's Appointments
+              </Button>
+              <Button 
+                className="w-full justify-start" 
+                variant="outline"
+                onClick={() => router.push('/clients')}
+              >
+                <Users className="mr-2 h-4 w-4" />
+                Manage Clients
+              </Button>
+              <Button 
+                className="w-full justify-start" 
+                variant="outline"
+                onClick={() => router.push('/treatments')}
+              >
+                <Package className="mr-2 h-4 w-4" />
+                Treatment Management
+              </Button>
+              <Button 
+                className="w-full justify-start" 
+                variant="outline"
+                onClick={() => router.push('/reports')}
+              >
+                <TrendingUp className="mr-2 h-4 w-4" />
+                View Reports
+              </Button>
             </CardContent>
           </Card>
 
-          {/* Recent Activity */}
           <Card>
             <CardHeader>
               <CardTitle>Recent Activity</CardTitle>
@@ -185,63 +294,108 @@ export default function Dashboard() {
                 <div className="flex items-center space-x-3">
                   <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                   <div className="flex-1">
-                    <p className="text-sm font-medium">New client registered</p>
-                    <p className="text-xs text-gray-500">2 minutes ago</p>
+                    <p className="text-sm font-medium">New appointment booked</p>
+                    <p className="text-xs text-gray-500">Sarah Johnson - Facial Treatment</p>
                   </div>
+                  <span className="text-xs text-gray-400">2m ago</span>
                 </div>
+                
                 <div className="flex items-center space-x-3">
                   <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
                   <div className="flex-1">
-                    <p className="text-sm font-medium">Appointment scheduled</p>
-                    <p className="text-xs text-gray-500">15 minutes ago</p>
+                    <p className="text-sm font-medium">Payment received</p>
+                    <p className="text-xs text-gray-500">$150 - Massage Package</p>
                   </div>
+                  <span className="text-xs text-gray-400">15m ago</span>
                 </div>
+                
                 <div className="flex items-center space-x-3">
-                  <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
+                  <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
                   <div className="flex-1">
-                    <p className="text-sm font-medium">Package purchased</p>
-                    <p className="text-xs text-gray-500">1 hour ago</p>
+                    <p className="text-sm font-medium">Staff schedule updated</p>
+                    <p className="text-xs text-gray-500">Emma Wilson - Tomorrow</p>
                   </div>
+                  <span className="text-xs text-gray-400">1h ago</span>
                 </div>
               </div>
             </CardContent>
           </Card>
         </div>
 
-        {/* System Status */}
-        <Card className="mt-8">
-          <CardHeader>
-            <CardTitle>System Status</CardTitle>
-            <CardDescription>
-              Current system health and performance
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="flex items-center space-x-3">
-                <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-                <div>
-                  <p className="text-sm font-medium">Database</p>
-                  <p className="text-xs text-gray-500">All systems operational</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-3">
-                <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-                <div>
-                  <p className="text-sm font-medium">Authentication</p>
-                  <p className="text-xs text-gray-500">Working normally</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-3">
-                <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-                <div>
-                  <p className="text-sm font-medium">Booking System</p>
-                  <p className="text-xs text-gray-500">Online and ready</p>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        {/* Navigation Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/users')}>
+            <CardHeader>
+              <CardTitle className="flex items-center">
+                <Users className="mr-2 h-5 w-5" />
+                User Management
+              </CardTitle>
+              <CardDescription>
+                Manage staff accounts and permissions
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/admin/locations')}>
+            <CardHeader>
+              <CardTitle className="flex items-center">
+                <MapPin className="mr-2 h-5 w-5" />
+                Locations
+              </CardTitle>
+              <CardDescription>
+                Manage spa locations and settings
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/staff-scheduling')}>
+            <CardHeader>
+              <CardTitle className="flex items-center">
+                <Clock className="mr-2 h-5 w-5" />
+                Staff Scheduling
+              </CardTitle>
+              <CardDescription>
+                Manage staff schedules and availability
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/packages')}>
+            <CardHeader>
+              <CardTitle className="flex items-center">
+                <Package className="mr-2 h-5 w-5" />
+                Packages
+              </CardTitle>
+              <CardDescription>
+                Manage treatment packages and pricing
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/reports')}>
+            <CardHeader>
+              <CardTitle className="flex items-center">
+                <TrendingUp className="mr-2 h-5 w-5" />
+                Reports
+              </CardTitle>
+              <CardDescription>
+                View analytics and business reports
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => router.push('/settings')}>
+            <CardHeader>
+              <CardTitle className="flex items-center">
+                <Settings className="mr-2 h-5 w-5" />
+                Settings
+              </CardTitle>
+              <CardDescription>
+                System settings and configuration
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        </div>
       </main>
     </div>
   )
