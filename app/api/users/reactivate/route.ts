@@ -1,12 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-})
+import { createServiceRoleClient, createClient } from "@/lib/supabase"
 
 // Helper function to check admin access
 async function checkAdminAccess(request: NextRequest) {
@@ -17,17 +10,23 @@ async function checkAdminAccess(request: NextRequest) {
     }
 
     const token = authHeader.substring(7)
-
+    
+    // Use regular client to verify user token (not service role)
+    const regularSupabase = createClient()
+    
     // Verify the JWT token and get user
     const {
       data: { user },
       error: userError,
-    } = await supabase.auth.getUser(token)
+    } = await regularSupabase.auth.getUser(token)
 
     if (userError || !user) {
       return { hasAccess: false, error: "Invalid token" }
     }
 
+    // Use service role client for database operations
+    const supabase = createServiceRoleClient()
+    
     // Get user profile to check role
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
@@ -45,6 +44,7 @@ async function checkAdminAccess(request: NextRequest) {
 
     return { hasAccess: true, userId: user.id }
   } catch (error) {
+    console.error("❌ [API] Access verification error:", error)
     return { hasAccess: false, error: "Access verification failed" }
   }
 }
@@ -54,48 +54,54 @@ export async function POST(request: NextRequest) {
     console.log("🔄 [API] POST /api/users/reactivate - Reactivating user...")
 
     // Check admin access first
-    const { hasAccess, error: accessError, userId: currentUserId } = await checkAdminAccess(request)
+    const { hasAccess, error: accessError } = await checkAdminAccess(request)
 
     if (!hasAccess) {
       console.log("❌ [API] Access denied:", accessError)
       return NextResponse.json({ error: accessError }, { status: 403 })
     }
 
+    const supabase = createServiceRoleClient()
     const body = await request.json()
-    const { userId, locationIds = [] } = body
+    const { userId, location_ids = [] } = body
 
     if (!userId) {
       return NextResponse.json({ error: "User ID is required" }, { status: 400 })
     }
 
-    console.log("📝 [API] Reactivating user:", { userId, locationCount: locationIds.length })
+    console.log("📝 [API] Reactivating user:", { userId, location_count: location_ids.length })
 
-    // Step 1: Get user profile to check current status
-    const { data: userProfile, error: profileError } = await supabase
+    // Step 1: Reactivate user profile
+    const { data: reactivatedUser, error: profileError } = await supabase
       .from("user_profiles")
-      .select("*")
+      .update({
+        is_active: true,
+        reactivated_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        deactivated_at: null,
+        deactivated_by: null,
+      })
       .eq("id", userId)
+      .select()
       .single()
 
     if (profileError) {
-      console.error("❌ [API] Error fetching user profile:", profileError)
-      return NextResponse.json({ error: "User not found" }, { status: 404 })
+      console.error("❌ [API] Error reactivating user profile:", profileError)
+      return NextResponse.json({ error: profileError.message }, { status: 500 })
     }
 
-    if (userProfile.is_active) {
-      return NextResponse.json({ error: "User is already active" }, { status: 400 })
-    }
+    console.log("✅ [API] User profile reactivated")
 
-    // Step 2: Validate location IDs if provided (skip for admin users)
-    if (userProfile.role !== "admin" && locationIds.length === 0) {
-      return NextResponse.json({ error: "Location assignments required for non-admin users" }, { status: 400 })
-    }
+    // Step 2: Create location assignments if provided (skip for admins)
+    let locationAssignments: any[] = []
+    if (location_ids && location_ids.length > 0 && reactivatedUser.role !== "admin") {
+      console.log("📍 [API] Creating location assignments for reactivated user:", location_ids)
 
-    if (locationIds.length > 0) {
+      // Validate location IDs exist and are active
       const { data: validLocations, error: locationValidationError } = await supabase
         .from("locations")
         .select("id, name")
-        .in("id", locationIds)
+        .in("id", location_ids)
         .eq("is_active", true)
 
       if (locationValidationError) {
@@ -104,42 +110,15 @@ export async function POST(request: NextRequest) {
       }
 
       const validLocationIds = validLocations?.map((loc) => loc.id) || []
-      const invalidLocationIds = locationIds.filter((id: string) => !validLocationIds.includes(id))
+      const invalidLocationIds = location_ids.filter((id: string) => !validLocationIds.includes(id))
 
       if (invalidLocationIds.length > 0) {
+        console.error("❌ [API] Invalid location IDs:", invalidLocationIds)
         return NextResponse.json({ error: `Invalid location IDs: ${invalidLocationIds.join(", ")}` }, { status: 400 })
       }
-    }
-
-    // Step 3: Reactivate user profile
-    const { data: reactivatedUser, error: reactivateError } = await supabase
-      .from("user_profiles")
-      .update({
-        is_active: true,
-        reactivated_at: new Date().toISOString(),
-        reactivated_by: currentUserId,
-        deactivated_at: null,
-        deactivated_by: null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", userId)
-      .select()
-      .single()
-
-    if (reactivateError) {
-      console.error("❌ [API] Error reactivating user profile:", reactivateError)
-      return NextResponse.json({ error: reactivateError.message }, { status: 500 })
-    }
-
-    console.log("✅ [API] User profile reactivated")
-
-    // Step 4: Create location assignments if provided
-    let locationAssignments: any[] = []
-    if (locationIds.length > 0) {
-      console.log("📍 [API] Creating location assignments...")
 
       // Handle each location assignment individually to avoid duplicate key errors
-      for (const locationId of locationIds) {
+      for (const locationId of validLocationIds) {
         // Check if an assignment already exists (active or inactive)
         const { data: existingAssignment, error: checkError } = await supabase
           .from("user_location_assignments")
@@ -157,7 +136,7 @@ export async function POST(request: NextRequest) {
           if (!existingAssignment.is_active) {
             // Reactivate existing inactive assignment
             console.log("🔄 [API] Reactivating existing assignment for location:", locationId)
-            const { error: reactivateAssignmentError } = await supabase
+            const { error: reactivateError } = await supabase
               .from("user_location_assignments")
               .update({
                 is_active: true,
@@ -166,8 +145,8 @@ export async function POST(request: NextRequest) {
               })
               .eq("id", existingAssignment.id)
 
-            if (reactivateAssignmentError) {
-              console.error("❌ [API] Error reactivating assignment:", reactivateAssignmentError)
+            if (reactivateError) {
+              console.error("❌ [API] Error reactivating assignment:", reactivateError)
             }
           }
           // If already active, skip
@@ -196,7 +175,9 @@ export async function POST(request: NextRequest) {
         .eq("user_id", userId)
         .eq("is_active", true)
 
-      if (!assignmentError && updatedAssignments && updatedAssignments.length > 0) {
+      if (assignmentError) {
+        console.error("❌ [API] Error fetching updated assignments:", assignmentError)
+      } else if (updatedAssignments && updatedAssignments.length > 0) {
         // Get location details
         const assignmentLocationIds = updatedAssignments.map((a) => a.location_id)
         const { data: locationDetails, error: locationDetailsError } = await supabase
@@ -220,7 +201,7 @@ export async function POST(request: NextRequest) {
       console.log("✅ [API] Location assignments created:", locationAssignments.length)
     }
 
-    // Step 5: Update auth user metadata to reflect reactivation
+    // Step 3: Update auth user metadata to reflect reactivation
     try {
       await supabase.auth.admin.updateUserById(userId, {
         user_metadata: {
@@ -233,14 +214,14 @@ export async function POST(request: NextRequest) {
       console.warn("⚠️ [API] Failed to update auth user for reactivation:", authUpdateError)
     }
 
-    // Return reactivated user with assignments
+    // Return the complete reactivated user with assignments
     const completeUser = {
       ...reactivatedUser,
       user_location_assignments: locationAssignments,
     }
 
-    console.log("🎉 [API] User reactivated successfully")
-    return NextResponse.json(completeUser)
+    console.log("🎉 [API] User reactivated successfully:", completeUser.email)
+    return NextResponse.json({ success: true, user: completeUser }, { status: 200 })
   } catch (error) {
     console.error("❌ [API] Unexpected error in POST /api/users/reactivate:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

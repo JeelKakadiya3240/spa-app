@@ -1,50 +1,75 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
+import { createServiceRoleClient } from "@/lib/supabase"
+import { createServerClient, type CookieOptions } from '@supabase/ssr'
 
-const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-})
+// Helper function to create server client from request
+function createServerSupabaseClient(request: NextRequest) {
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        get(name: string) {
+          return request.cookies.get(name)?.value
+        },
+        set(name: string, value: string, options: CookieOptions) {
+          // No-op for API routes
+        },
+        remove(name: string, options: CookieOptions) {
+          // No-op for API routes
+        },
+      },
+    }
+  )
+}
 
-// Add this helper function at the top of the file
+// Helper function to check admin access
 async function checkAdminAccess(request: NextRequest) {
   try {
-    const authHeader = request.headers.get("authorization")
-    if (!authHeader?.startsWith("Bearer ")) {
-      return { hasAccess: false, error: "No authorization token" }
-    }
-
-    const token = authHeader.substring(7)
-
-    // Verify the JWT token and get user
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser(token)
+    console.log("🔍 [API] Checking admin access...")
+    
+    // Create server client from request (handles cookies/session)
+    const supabase = createServerSupabaseClient(request)
+    
+    // Get current user from session
+    const { data: { user }, error: userError } = await supabase.auth.getUser()
 
     if (userError || !user) {
-      return { hasAccess: false, error: "Invalid token" }
+      console.error("❌ [API] No authenticated user:", userError?.message)
+      return { hasAccess: false, error: "Authentication required" }
     }
 
-    // Get user profile to check role
-    const { data: profile, error: profileError } = await supabase
+    console.log("✅ [API] User authenticated:", user.id)
+    
+    // Now use service role client for database operations
+    const serviceRoleSupabase = createServiceRoleClient()
+    
+    // Get user profile to check role using the service role client
+    const { data: profile, error: profileError } = await serviceRoleSupabase
       .from("user_profiles")
-      .select("role")
+      .select("role, is_active")
       .eq("id", user.id)
       .single()
 
     if (profileError || !profile) {
+      console.error("❌ [API] Profile fetch failed:", profileError?.message)
       return { hasAccess: false, error: "User profile not found" }
     }
 
+    if (!profile.is_active) {
+      console.log("❌ [API] User account is deactivated")
+      return { hasAccess: false, error: "Account deactivated" }
+    }
+
     if (profile.role !== "admin") {
+      console.log("❌ [API] User is not admin, role:", profile.role)
       return { hasAccess: false, error: "Admin access required" }
     }
 
+    console.log("✅ [API] Admin access verified")
     return { hasAccess: true, userId: user.id }
   } catch (error) {
+    console.error("❌ [API] Access verification error:", error)
     return { hasAccess: false, error: "Access verification failed" }
   }
 }
@@ -61,6 +86,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: accessError }, { status: 403 })
     }
 
+    const supabase = createServiceRoleClient()
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get("id")
 
@@ -124,7 +150,7 @@ export async function GET(request: NextRequest) {
       }
 
       console.log("✅ [API] User fetched successfully")
-      return NextResponse.json(userWithAssignments)
+      return NextResponse.json({ success: true, user: userWithAssignments })
     }
 
     // Get all users
@@ -193,7 +219,7 @@ export async function GET(request: NextRequest) {
     })
 
     console.log("✅ [API] Users fetched successfully:", usersWithAssignments.length)
-    return NextResponse.json(usersWithAssignments)
+    return NextResponse.json({ success: true, users: usersWithAssignments })
   } catch (error) {
     console.error("❌ [API] Unexpected error in GET /api/users:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -212,6 +238,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: accessError }, { status: 403 })
     }
 
+    const supabase = createServiceRoleClient()
     const body = await request.json()
     const { email, first_name, last_name, role, location_ids = [], password = "temppass123", phone } = body
 
@@ -372,7 +399,7 @@ export async function POST(request: NextRequest) {
       }
 
       console.log("🎉 [API] User created successfully:", completeUser.email)
-      return NextResponse.json(completeUser, { status: 201 })
+      return NextResponse.json({ success: true, user: completeUser }, { status: 201 })
     } catch (error) {
       console.error("❌ [API] Error in user creation process:", error)
       // Cleanup auth user
@@ -397,6 +424,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: accessError }, { status: 403 })
     }
 
+    const supabase = createServiceRoleClient()
     const body = await request.json()
     const { id, email, first_name, last_name, phone, role, location_ids, is_active, view_all_locations } = body
 
@@ -630,7 +658,7 @@ export async function PUT(request: NextRequest) {
     }
 
     console.log("✅ [API] User updated successfully")
-    return NextResponse.json(completeUser)
+    return NextResponse.json({ success: true, user: completeUser })
   } catch (error) {
     console.error("❌ [API] Unexpected error in PUT /api/users:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -649,6 +677,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: accessError }, { status: 403 })
     }
 
+    const supabase = createServiceRoleClient()
     const { searchParams } = new URL(request.url)
     const id = searchParams.get("id")
 
@@ -704,7 +733,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     console.log("✅ [API] User deactivated successfully")
-    return NextResponse.json({ message: "User deactivated successfully" })
+    return NextResponse.json({ success: true, message: "User deactivated successfully" })
   } catch (error) {
     console.error("❌ [API] Unexpected error in DELETE /api/users:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

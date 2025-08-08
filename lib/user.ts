@@ -262,15 +262,25 @@ export async function getAllUsers(): Promise<{
   try {
     console.log("🔍 [DEBUG] getAllUsers called")
 
-    const response = await fetch("/api/users")
-    const data = await response.json()
+    const headers = await getAuthHeaders()
+    console.log("🔍 [DEBUG] Making API request to /api/users")
+
+    const response = await fetch("/api/users", {
+      method: "GET",
+      headers,
+    })
+
+    console.log("📡 [DEBUG] API response status:", response.status)
 
     if (!response.ok) {
-      console.error("❌ [DEBUG] API error:", data.error)
-      return { success: false, error: `API error: ${response.status} ${data.error || ""}` }
+      const errorData = await response.json().catch(() => ({ error: "Unknown error" }))
+      console.error("❌ [DEBUG] API error:", errorData)
+      return { success: false, error: `API error: ${response.status} ${errorData.error || response.statusText}` }
     }
 
-    console.log("📥 [DEBUG] Users loaded:", data)
+    const data = await response.json()
+    console.log("📥 [DEBUG] Users loaded:", data.users?.length || 0)
+    
     return { success: data.success, users: data.users, error: data.error }
   } catch (error) {
     console.error("❌ [DEBUG] Error in getAllUsers:", error)
@@ -283,20 +293,31 @@ export async function getAllUsers(): Promise<{
 
 // Get authentication headers for API calls - Updated for new auth system
 async function getAuthHeaders() {
-  const supabase = createClient()
-  const {
-    data: { session },
-    error,
-  } = await supabase.auth.getSession()
+  try {
+    const supabase = createClient()
+    const {
+      data: { session },
+      error,
+    } = await supabase.auth.getSession()
 
-  if (error || !session?.access_token) {
-    console.error("❌ [DEBUG] No valid session found:", error)
-    throw new Error("Authentication required")
-  }
+    if (error) {
+      console.error("❌ [DEBUG] Session error:", error)
+      throw new Error(`Session error: ${error.message}`)
+    }
 
-  return {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${session.access_token}`,
+    if (!session?.access_token) {
+      console.error("❌ [DEBUG] No valid session found")
+      throw new Error("Authentication required - no valid session")
+    }
+
+    console.log("✅ [DEBUG] Got auth headers with token length:", session.access_token.length)
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+    }
+  } catch (error) {
+    console.error("❌ [DEBUG] Error getting auth headers:", error)
+    throw error
   }
 }
 
@@ -606,6 +627,8 @@ export async function createUser(userData: CreateUserData): Promise<{
         last_name: userData.last_name,
         role: userData.role,
         password: userData.password,
+        phone: userData.phone,
+        location_ids: userData.location_ids,
         is_active: true,
       }),
     })
@@ -618,23 +641,7 @@ export async function createUser(userData: CreateUserData): Promise<{
     }
 
     console.log("✅ [DEBUG] User created via API:", data.user.id)
-
-    // Handle location assignments if provided
-    if (userData.location_ids && userData.location_ids.length > 0) {
-      console.log("🔄 [DEBUG] Assigning locations to new user:", userData.location_ids)
-
-      for (const locationId of userData.location_ids) {
-        const assignResult = await assignUserToLocation(data.user.id, locationId)
-        if (!assignResult.success) {
-          console.error("❌ [DEBUG] Failed to assign location:", locationId, assignResult.error)
-        }
-      }
-
-      console.log("✅ [DEBUG] Location assignments completed")
-    }
-
-    console.log("✅ [DEBUG] User created successfully")
-    return { success: true, user: data.user }
+    return { success: data.success, user: data.user }
   } catch (error) {
     console.error("❌ [DEBUG] Error in createUser:", error)
     return {
@@ -656,66 +663,14 @@ export async function updateUser(
   try {
     console.log("🔍 [DEBUG] updateUser called:", { userId, updates })
 
-    // Handle location assignments first if provided
-    if (updates.location_ids !== undefined) {
-      console.log("🔄 [DEBUG] Handling location assignments:", updates.location_ids)
-
-      // Get current assignments
-      const currentAssignments = await getUserLocationAssignments(userId)
-      const currentActiveLocationIds =
-        currentAssignments.assignments?.filter((a) => a.is_active).map((a) => a.location_id) || []
-
-      // Determine which locations to add and remove
-      const locationsToAdd = updates.location_ids.filter((id) => !currentActiveLocationIds.includes(id))
-      const locationsToRemove = currentActiveLocationIds.filter((id) => !updates.location_ids!.includes(id))
-
-      console.log(
-        `📝 [DEBUG] Adding ${locationsToAdd.length} locations, removing ${locationsToRemove.length} locations`,
-      )
-
-      // Add new assignments
-      for (const locationId of locationsToAdd) {
-        const result = await assignUserToLocation(userId, locationId)
-        if (!result.success) {
-          console.error("❌ [DEBUG] Failed to assign location:", locationId, result.error)
-        }
-      }
-
-      // Remove old assignments
-      for (const locationId of locationsToRemove) {
-        const result = await removeUserFromLocation(userId, locationId)
-        if (!result.success) {
-          console.error("❌ [DEBUG] Failed to remove location:", locationId, result.error)
-        }
-      }
-    }
-
-    // Prepare profile updates (exclude location_ids as it's handled above)
-    const { location_ids, ...profileUpdates } = updates
-
-    // Calculate full_name from first_name and last_name if provided
-    if (profileUpdates.first_name || profileUpdates.last_name) {
-      const supabase = createClient()
-      const { data: currentUser } = await supabase
-        .from("user_profiles")
-        .select("first_name, last_name")
-        .eq("id", userId)
-        .single()
-
-      const firstName = profileUpdates.first_name || currentUser?.first_name || ""
-      const lastName = profileUpdates.last_name || currentUser?.last_name || ""
-      profileUpdates.full_name = `${firstName} ${lastName}`.trim()
-    }
-
-    // Update user profile via API
     const headers = await getAuthHeaders()
 
     const response = await fetch("/api/users", {
       method: "PUT",
       headers,
       body: JSON.stringify({
-        userId,
-        ...profileUpdates,
+        id: userId, // Changed from userId to id to match API expectation
+        ...updates,
       }),
     })
 
@@ -726,14 +681,8 @@ export async function updateUser(
       return { success: false, error: data.error }
     }
 
-    // Get the updated user with location data
-    const updatedUserProfile = await getUserProfileWithLocations(userId)
-    if (!updatedUserProfile) {
-      return { success: false, error: "Failed to fetch updated user profile" }
-    }
-
     console.log("✅ [DEBUG] User updated successfully")
-    return { success: true, user: updatedUserProfile as UserWithLocations }
+    return { success: data.success, user: data.user }
   } catch (error) {
     console.error("❌ [DEBUG] Error in updateUser:", error)
     return {
