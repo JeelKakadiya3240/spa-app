@@ -1,5 +1,3 @@
-import { createServiceRoleClient, testDatabaseConnection } from './supabase'
-
 export interface TreatmentAddon {
   id: string
   name: string
@@ -102,104 +100,27 @@ export async function getTreatmentAddons(): Promise<{
   source: 'database' | 'mock' | 'error'
   error?: string
 }> {
-  console.log('🔍 [LIB] getTreatmentAddons called')
+  console.log('🔍 [LIB] getTreatmentAddons called - using API')
   
   try {
-    // Test database connection first
-    const connectionTest = await testDatabaseConnection()
+    const response = await fetch('/api/treatment-addons', {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    })
     
-    if (!connectionTest.success) {
-      console.warn('⚠️ Database unavailable, using mock treatment addons')
-      return {
-        success: true,
-        addons: mockTreatmentAddons,
-        source: 'mock',
-        error: connectionTest.error
-      }
+    if (!response.ok) {
+      throw new Error(`API request failed: ${response.status}`)
     }
     
-    const supabase = createServiceRoleClient()
+    const result = await response.json()
+    console.log('✅ [LIB] Got treatment addons from API:', result.addons?.length)
     
-    // First, try to get addons without assignments to see if basic table exists
-    const { data: basicAddons, error: basicError } = await supabase
-      .from('treatment_addons')
-      .select('*')
-      .order('name')
-    
-    if (basicError) {
-      console.error('❌ Database error fetching basic treatment addons:', basicError)
-      return {
-        success: true,
-        addons: mockTreatmentAddons,
-        source: 'mock',
-        error: basicError.message
-      }
-    }
-    
-    // Now try to get assignments separately
-    let addonsWithAssignments = basicAddons || []
-    
-    try {
-      // Get all assignments with treatment details
-      const { data: assignments, error: assignmentError } = await supabase
-        .from('treatment_addon_assignments')
-        .select(`
-          addon_id,
-          treatment_id,
-          custom_price,
-          is_available,
-          treatments (
-            id,
-            name
-          )
-        `)
-      
-      if (!assignmentError && assignments) {
-        // Group assignments by addon_id
-        const assignmentsByAddon: { [key: string]: any[] } = {}
-        assignments.forEach(assignment => {
-          if (!assignmentsByAddon[assignment.addon_id]) {
-            assignmentsByAddon[assignment.addon_id] = []
-          }
-          assignmentsByAddon[assignment.addon_id].push({
-            treatment_id: assignment.treatment_id,
-            treatment_name: assignment.treatments?.name,
-            custom_price: assignment.custom_price,
-            is_available: assignment.is_available
-          })
-        })
-        
-        // Add assignments to addons
-        addonsWithAssignments = addonsWithAssignments.map(addon => ({
-          ...addon,
-          assigned_treatments: assignmentsByAddon[addon.id] || []
-        }))
-        
-        console.log(`✅ Loaded ${addonsWithAssignments.length} treatment addons with assignments from database`)
-      } else {
-        console.warn('⚠️ Could not load assignments, using addons without assignments:', assignmentError?.message)
-        // Add empty assignments array
-        addonsWithAssignments = addonsWithAssignments.map(addon => ({
-          ...addon,
-          assigned_treatments: []
-        }))
-      }
-    } catch (assignmentErr) {
-      console.warn('⚠️ Error loading assignments, using addons without assignments:', assignmentErr)
-      addonsWithAssignments = addonsWithAssignments.map(addon => ({
-        ...addon,
-        assigned_treatments: []
-      }))
-    }
-    
-    return {
-      success: true,
-      addons: addonsWithAssignments,
-      source: 'database'
-    }
+    return result
     
   } catch (error) {
-    console.error('❌ Error in getTreatmentAddons:', error)
+    console.error('❌ [LIB] Error fetching treatment addons via API:', error)
     
     return {
       success: true,
@@ -216,86 +137,36 @@ export async function getTreatmentAddonById(id: string): Promise<{
   source: 'database' | 'mock' | 'error'
   error?: string
 }> {
-  console.log('🔍 [LIB] getTreatmentAddonById called:', id)
+  console.log('🔍 [LIB] getTreatmentAddonById called - using API:', id)
   
   try {
-    // Test database connection first
-    const connectionTest = await testDatabaseConnection()
+    const response = await fetch(`/api/treatment-addons/${id}`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    })
     
-    if (!connectionTest.success) {
-      console.warn('⚠️ Database unavailable, using mock treatment addon')
-      const mockAddon = mockTreatmentAddons.find(addon => addon.id === id)
-      return {
-        success: !!mockAddon,
-        addon: mockAddon,
-        source: 'mock',
-        error: connectionTest.error
+    if (!response.ok) {
+      if (response.status === 404) {
+        const mockAddon = mockTreatmentAddons.find(addon => addon.id === id)
+        return {
+          success: !!mockAddon,
+          addon: mockAddon,
+          source: 'mock',
+          error: 'Addon not found in database'
+        }
       }
+      throw new Error(`API request failed: ${response.status}`)
     }
     
-    const supabase = createServiceRoleClient()
+    const result = await response.json()
+    console.log('✅ [LIB] Got treatment addon from API:', result.addon?.id)
     
-    // Get the basic addon first
-    const { data: addon, error } = await supabase
-      .from('treatment_addons')
-      .select('*')
-      .eq('id', id)
-      .single()
-    
-    if (error) {
-      console.error('❌ Database error fetching treatment addon:', error)
-      const mockAddon = mockTreatmentAddons.find(addon => addon.id === id)
-      return {
-        success: !!mockAddon,
-        addon: mockAddon,
-        source: 'mock',
-        error: error.message
-      }
-    }
-    
-    // Try to get assignments
-    let assigned_treatments: any[] = []
-    try {
-      const { data: assignments, error: assignmentError } = await supabase
-        .from('treatment_addon_assignments')
-        .select(`
-          treatment_id,
-          custom_price,
-          is_available,
-          treatments (
-            id,
-            name
-          )
-        `)
-        .eq('addon_id', id)
-      
-      if (!assignmentError && assignments) {
-        assigned_treatments = assignments.map(assignment => ({
-          treatment_id: assignment.treatment_id,
-          treatment_name: assignment.treatments?.name,
-          custom_price: assignment.custom_price,
-          is_available: assignment.is_available
-        }))
-      }
-    } catch (assignmentErr) {
-      console.warn('⚠️ Could not load assignments for addon:', assignmentErr)
-    }
-    
-    const transformedAddon = {
-      ...addon,
-      assigned_treatments
-    }
-    
-    console.log('✅ Loaded treatment addon from database:', addon?.id)
-    
-    return {
-      success: true,
-      addon: transformedAddon,
-      source: 'database'
-    }
+    return result
     
   } catch (error) {
-    console.error('❌ Error in getTreatmentAddonById:', error)
+    console.error('❌ [LIB] Error fetching treatment addon via API:', error)
     
     const mockAddon = mockTreatmentAddons.find(addon => addon.id === id)
     return {
@@ -330,7 +201,7 @@ export async function getActiveTreatmentAddons(): Promise<{
     }
     
   } catch (error) {
-    console.error('❌ Error in getActiveTreatmentAddons:', error)
+    console.error('❌ [LIB] Error in getActiveTreatmentAddons:', error)
     
     return {
       success: true,
@@ -347,58 +218,29 @@ export async function createTreatmentAddon(addonData: Partial<TreatmentAddon>): 
   source: 'database' | 'mock' | 'error'
   error?: string
 }> {
-  console.log('🔍 [LIB] createTreatmentAddon called:', addonData)
+  console.log('🔍 [LIB] createTreatmentAddon called - using API:', addonData)
   
   try {
-    const connectionTest = await testDatabaseConnection()
+    const response = await fetch('/api/treatment-addons', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(addonData),
+    })
     
-    if (!connectionTest.success) {
-      return {
-        success: false,
-        source: 'error',
-        error: 'Database connection unavailable'
-      }
+    if (!response.ok) {
+      const errorData = await response.json()
+      throw new Error(errorData.error || `API request failed: ${response.status}`)
     }
     
-    const supabase = createServiceRoleClient()
+    const result = await response.json()
+    console.log('✅ [LIB] Created treatment addon via API:', result.addon?.id)
     
-    const insertData = {
-      name: addonData.name,
-      description: addonData.description || '',
-      price: addonData.price,
-      duration: addonData.duration || 0,
-      is_active: addonData.is_active !== undefined ? addonData.is_active : true,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    }
-    
-    console.log('📝 [LIB] Inserting addon data:', insertData)
-    
-    const { data, error } = await supabase
-      .from('treatment_addons')
-      .insert(insertData)
-      .select()
-      .single()
-    
-    if (error) {
-      console.error('❌ Database error creating treatment addon:', error)
-      return {
-        success: false,
-        source: 'error',
-        error: error.message
-      }
-    }
-    
-    console.log('✅ Treatment addon created successfully:', data?.id)
-    
-    return {
-      success: true,
-      addon: { ...data, assigned_treatments: [] },
-      source: 'database'
-    }
+    return result
     
   } catch (error) {
-    console.error('❌ Error in createTreatmentAddon:', error)
+    console.error('❌ [LIB] Error creating treatment addon via API:', error)
     
     return {
       success: false,
@@ -414,63 +256,29 @@ export async function updateTreatmentAddon(id: string, updates: Partial<Treatmen
   source: 'database' | 'mock' | 'error'
   error?: string
 }> {
-  console.log('🔍 [LIB] updateTreatmentAddon called:', id, updates)
+  console.log('🔍 [LIB] updateTreatmentAddon called - using API:', id, updates)
   
   try {
-    const connectionTest = await testDatabaseConnection()
+    const response = await fetch(`/api/treatment-addons/${id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(updates),
+    })
     
-    if (!connectionTest.success) {
-      return {
-        success: false,
-        source: 'error',
-        error: 'Database connection unavailable'
-      }
+    if (!response.ok) {
+      const errorData = await response.json()
+      throw new Error(errorData.error || `API request failed: ${response.status}`)
     }
     
-    const supabase = createServiceRoleClient()
+    const result = await response.json()
+    console.log('✅ [LIB] Updated treatment addon via API:', result.addon?.id)
     
-    // Only include fields that exist in the database table
-    const updateData: any = {
-      updated_at: new Date().toISOString()
-    }
-    
-    if (updates.name !== undefined) updateData.name = updates.name
-    if (updates.description !== undefined) updateData.description = updates.description
-    if (updates.price !== undefined) updateData.price = updates.price
-    if (updates.duration !== undefined) updateData.duration = updates.duration
-    if (updates.is_active !== undefined) updateData.is_active = updates.is_active
-    
-    console.log('📝 [LIB] Updating addon data:', updateData)
-    
-    const { data, error } = await supabase
-      .from('treatment_addons')
-      .update(updateData)
-      .eq('id', id)
-      .select()
-      .single()
-    
-    if (error) {
-      console.error('❌ Database error updating treatment addon:', error)
-      return {
-        success: false,
-        source: 'error',
-        error: error.message
-      }
-    }
-    
-    console.log('✅ Treatment addon updated successfully:', data?.id)
-    
-    // Get the updated addon with assignments
-    const updatedAddonResult = await getTreatmentAddonById(id)
-    
-    return {
-      success: true,
-      addon: updatedAddonResult.addon || data,
-      source: 'database'
-    }
+    return result
     
   } catch (error) {
-    console.error('❌ Error in updateTreatmentAddon:', error)
+    console.error('❌ [LIB] Error updating treatment addon via API:', error)
     
     return {
       success: false,
@@ -485,173 +293,28 @@ export async function deleteTreatmentAddon(id: string): Promise<{
   source: 'database' | 'mock' | 'error'
   error?: string
 }> {
-  console.log('🔍 [LIB] deleteTreatmentAddon called:', id)
+  console.log('🔍 [LIB] deleteTreatmentAddon called - using API:', id)
   
   try {
-    const connectionTest = await testDatabaseConnection()
+    const response = await fetch(`/api/treatment-addons/${id}`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    })
     
-    if (!connectionTest.success) {
-      return {
-        success: false,
-        source: 'error',
-        error: 'Database connection unavailable'
-      }
+    if (!response.ok) {
+      const errorData = await response.json()
+      throw new Error(errorData.error || `API request failed: ${response.status}`)
     }
     
-    const supabase = createServiceRoleClient()
+    const result = await response.json()
+    console.log('✅ [LIB] Deleted treatment addon via API:', id)
     
-    // Soft delete by setting is_active = false
-    const { error } = await supabase
-      .from('treatment_addons')
-      .update({ 
-        is_active: false,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', id)
-    
-    if (error) {
-      console.error('❌ Database error deleting treatment addon:', error)
-      return {
-        success: false,
-        source: 'error',
-        error: error.message
-      }
-    }
-    
-    console.log('✅ Treatment addon deleted successfully:', id)
-    
-    return {
-      success: true,
-      source: 'database'
-    }
+    return result
     
   } catch (error) {
-    console.error('❌ Error in deleteTreatmentAddon:', error)
-    
-    return {
-      success: false,
-      source: 'error',
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
-  }
-}
-
-export async function assignAddonToTreatment(
-  addonId: string, 
-  treatmentId: string, 
-  options?: {
-    customPrice?: number
-    isAvailable?: boolean
-  }
-): Promise<{
-  success: boolean
-  source: 'database' | 'mock' | 'error'
-  error?: string
-}> {
-  console.log('🔍 [LIB] assignAddonToTreatment called:', { addonId, treatmentId, options })
-  
-  try {
-    const connectionTest = await testDatabaseConnection()
-    
-    if (!connectionTest.success) {
-      return {
-        success: false,
-        source: 'error',
-        error: 'Database connection unavailable'
-      }
-    }
-    
-    const supabase = createServiceRoleClient()
-    
-    const assignmentData = {
-      addon_id: addonId,
-      treatment_id: treatmentId,
-      custom_price: options?.customPrice || null,
-      is_available: options?.isAvailable !== undefined ? options.isAvailable : true,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    }
-    
-    const { error } = await supabase
-      .from('treatment_addon_assignments')
-      .upsert(assignmentData, {
-        onConflict: 'addon_id,treatment_id'
-      })
-    
-    if (error) {
-      console.error('❌ Database error assigning addon to treatment:', error)
-      return {
-        success: false,
-        source: 'error',
-        error: error.message
-      }
-    }
-    
-    console.log('✅ Addon assigned to treatment successfully')
-    
-    return {
-      success: true,
-      source: 'database'
-    }
-    
-  } catch (error) {
-    console.error('❌ Error in assignAddonToTreatment:', error)
-    
-    return {
-      success: false,
-      source: 'error',
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
-  }
-}
-
-export async function unassignAddonFromTreatment(
-  addonId: string, 
-  treatmentId: string
-): Promise<{
-  success: boolean
-  source: 'database' | 'mock' | 'error'
-  error?: string
-}> {
-  console.log('🔍 [LIB] unassignAddonFromTreatment called:', { addonId, treatmentId })
-  
-  try {
-    const connectionTest = await testDatabaseConnection()
-    
-    if (!connectionTest.success) {
-      return {
-        success: false,
-        source: 'error',
-        error: 'Database connection unavailable'
-      }
-    }
-    
-    const supabase = createServiceRoleClient()
-    
-    const { error } = await supabase
-      .from('treatment_addon_assignments')
-      .delete()
-      .eq('addon_id', addonId)
-      .eq('treatment_id', treatmentId)
-    
-    if (error) {
-      console.error('❌ Database error unassigning addon from treatment:', error)
-      return {
-        success: false,
-        source: 'error',
-        error: error.message
-      }
-    }
-    
-    console.log('✅ Addon unassigned from treatment successfully')
-    
-    return {
-      success: true,
-      source: 'database'
-    }
-    
-  } catch (error) {
-    console.error('❌ Error in unassignAddonFromTreatment:', error)
+    console.error('❌ [LIB] Error deleting treatment addon via API:', error)
     
     return {
       success: false,
@@ -673,70 +336,29 @@ export async function updateAddonTreatmentAssignments(
   source: 'database' | 'mock' | 'error'
   error?: string
 }> {
-  console.log('🔍 [LIB] updateAddonTreatmentAssignments called:', { addonId, assignments })
+  console.log('🔍 [LIB] updateAddonTreatmentAssignments called - using API:', { addonId, assignments })
   
   try {
-    const connectionTest = await testDatabaseConnection()
+    const response = await fetch(`/api/treatment-addons/${addonId}/assignments`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ assignments }),
+    })
     
-    if (!connectionTest.success) {
-      return {
-        success: false,
-        source: 'error',
-        error: 'Database connection unavailable'
-      }
+    if (!response.ok) {
+      const errorData = await response.json()
+      throw new Error(errorData.error || `API request failed: ${response.status}`)
     }
     
-    const supabase = createServiceRoleClient()
+    const result = await response.json()
+    console.log('✅ [LIB] Updated addon treatment assignments via API')
     
-    // First, delete all existing assignments for this addon
-    const { error: deleteError } = await supabase
-      .from('treatment_addon_assignments')
-      .delete()
-      .eq('addon_id', addonId)
-    
-    if (deleteError) {
-      console.error('❌ Database error deleting existing assignments:', deleteError)
-      return {
-        success: false,
-        source: 'error',
-        error: deleteError.message
-      }
-    }
-    
-    // Then, insert the new assignments
-    if (assignments.length > 0) {
-      const assignmentData = assignments.map(assignment => ({
-        addon_id: addonId,
-        treatment_id: assignment.treatment_id,
-        custom_price: assignment.custom_price || null,
-        is_available: assignment.is_available,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      }))
-      
-      const { error: insertError } = await supabase
-        .from('treatment_addon_assignments')
-        .insert(assignmentData)
-      
-      if (insertError) {
-        console.error('❌ Database error inserting new assignments:', insertError)
-        return {
-          success: false,
-          source: 'error',
-          error: insertError.message
-        }
-      }
-    }
-    
-    console.log('✅ Addon treatment assignments updated successfully')
-    
-    return {
-      success: true,
-      source: 'database'
-    }
+    return result
     
   } catch (error) {
-    console.error('❌ Error in updateAddonTreatmentAssignments:', error)
+    console.error('❌ [LIB] Error updating addon treatment assignments via API:', error)
     
     return {
       success: false,
@@ -744,4 +366,54 @@ export async function updateAddonTreatmentAssignments(
       error: error instanceof Error ? error.message : 'Unknown error'
     }
   }
+}
+
+// Legacy functions for backward compatibility
+export async function assignAddonToTreatment(
+  addonId: string, 
+  treatmentId: string, 
+  options?: {
+    customPrice?: number
+    isAvailable?: boolean
+  }
+): Promise<{
+  success: boolean
+  source: 'database' | 'mock' | 'error'
+  error?: string
+}> {
+  return updateAddonTreatmentAssignments(addonId, [{
+    treatment_id: treatmentId,
+    custom_price: options?.customPrice,
+    is_available: options?.isAvailable !== undefined ? options.isAvailable : true
+  }])
+}
+
+export async function unassignAddonFromTreatment(
+  addonId: string, 
+  treatmentId: string
+): Promise<{
+  success: boolean
+  source: 'database' | 'mock' | 'error'
+  error?: string
+}> {
+  // Get current assignments and remove the specified one
+  const addonResult = await getTreatmentAddonById(addonId)
+  if (!addonResult.success || !addonResult.addon) {
+    return {
+      success: false,
+      source: 'error',
+      error: 'Addon not found'
+    }
+  }
+  
+  const currentAssignments = addonResult.addon.assigned_treatments || []
+  const newAssignments = currentAssignments
+    .filter(assignment => assignment.treatment_id !== treatmentId)
+    .map(assignment => ({
+      treatment_id: assignment.treatment_id,
+      custom_price: assignment.custom_price,
+      is_available: assignment.is_available
+    }))
+  
+  return updateAddonTreatmentAssignments(addonId, newAssignments)
 }

@@ -1,5 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { updateAddonTreatmentAssignments } from '@/lib/treatment-addons'
+import { createClient } from '@supabase/supabase-js'
+
+// Create service role client directly in API route
+function createServiceRoleClient() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+  if (!supabaseUrl || !supabaseServiceKey) {
+    throw new Error('Missing Supabase environment variables')
+  }
+
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false
+    }
+  })
+}
 
 export async function PUT(
   request: NextRequest,
@@ -21,23 +38,57 @@ export async function PUT(
       )
     }
 
-    const result = await updateAddonTreatmentAssignments(params.id, body.assignments)
+    const supabase = createServiceRoleClient()
     
-    if (!result.success) {
+    // First, delete all existing assignments for this addon
+    const { error: deleteError } = await supabase
+      .from('treatment_addon_assignments')
+      .delete()
+      .eq('addon_id', params.id)
+    
+    if (deleteError) {
+      console.error('❌ Database error deleting existing assignments:', deleteError)
       return NextResponse.json(
         { 
           success: false,
-          error: result.error || 'Failed to update treatment assignments'
+          error: deleteError.message
         },
         { status: 500 }
       )
     }
-
+    
+    // Then, insert the new assignments
+    if (body.assignments.length > 0) {
+      const assignmentData = body.assignments.map((assignment: any) => ({
+        addon_id: params.id,
+        treatment_id: assignment.treatment_id,
+        custom_price: assignment.custom_price || null,
+        is_available: assignment.is_available,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }))
+      
+      const { error: insertError } = await supabase
+        .from('treatment_addon_assignments')
+        .insert(assignmentData)
+      
+      if (insertError) {
+        console.error('❌ Database error inserting new assignments:', insertError)
+        return NextResponse.json(
+          { 
+            success: false,
+            error: insertError.message
+          },
+          { status: 500 }
+        )
+      }
+    }
+    
     console.log('✅ [API] Treatment assignments updated successfully')
     return NextResponse.json({
       success: true,
       message: 'Treatment assignments updated successfully',
-      source: result.source
+      source: 'database'
     })
   } catch (error) {
     console.error('❌ [API] Error updating treatment assignments:', error)
