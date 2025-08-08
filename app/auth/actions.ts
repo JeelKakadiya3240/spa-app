@@ -2,26 +2,47 @@
 
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceRoleClient } from '@/lib/supabase/service-role'
 
-export async function login(formData: FormData) {
-  const email = formData.get('email') as string
-  const password = formData.get('password') as string
+export async function login(email: string, password: string) {
   const supabase = createClient()
 
-  const { error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
+  const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+    email: email.toLowerCase().trim(),
+    password: password
   })
 
-  if (error) {
-    return { success: false, error: 'Could not authenticate user. Please check your credentials.' }
+  if (authError || !authData.user) {
+    return {
+      success: false,
+      error: authError?.message || 'Invalid credentials'
+    }
   }
 
-  return { success: true }
+  // Get user profile
+  const serviceClient = createServiceRoleClient()
+  const { data: profile, error: profileError } = await serviceClient
+    .from('user_profiles')
+    .select('*')
+    .eq('id', authData.user.id)
+    .eq('is_active', true)
+    .single()
+
+  if (profileError || !profile) {
+    return {
+      success: false,
+      error: 'User profile not found or inactive'
+    }
+  }
+
+  return {
+    success: true,
+    user: profile
+  }
 }
 
 export async function logout() {
   const supabase = createClient()
   await supabase.auth.signOut()
-  return redirect('/login')
+  redirect('/login')
 }

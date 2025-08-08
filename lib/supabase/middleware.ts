@@ -39,11 +39,6 @@ export function createClient(request: NextRequest) {
           response.cookies.set({ name, value: '', ...options })
         },
       },
-      cookieOptions: {
-        path: '/',
-        sameSite: 'none',
-        secure: true,
-      },
     }
   )
 

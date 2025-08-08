@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import 'server-only'
 
+// For Route Handlers and Server Components
 export function createClient() {
   const cookieStore = cookies()
 
@@ -29,11 +30,6 @@ export function createClient() {
             // This can be ignored if you have middleware refreshing sessions.
           }
         },
-      },
-      cookieOptions: {
-        path: '/',
-        sameSite: 'none',
-        secure: true,
       },
     }
   )

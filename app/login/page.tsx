@@ -2,90 +2,99 @@
 
 import { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { login } from '@/app/auth/actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Loader2 } from 'lucide-react'
+import { Loader2, AlertCircle } from 'lucide-react'
+import { login } from '@/app/auth/actions'
 
 export default function LoginPage() {
+  const [email, setEmail] = useState('admin@jsospa.com')
+  const [password, setPassword] = useState('password123')
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  
   const router = useRouter()
   const searchParams = useSearchParams()
-  const initialError = searchParams.get('error')
+  const redirectTo = searchParams.get('redirect') || '/dashboard'
 
-  const [error, setError] = useState<string | null>(initialError)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setIsSubmitting(true)
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setIsLoading(true)
     setError(null)
 
-    const formData = new FormData(event.currentTarget)
-    const result = await login(formData)
-
-    if (result.success) {
-      // On success, redirect to the dashboard.
-      // The middleware will handle any pre-login redirect targets.
-      router.push('/dashboard')
-    } else {
-      setError(result.error || 'An unexpected error occurred.')
-      setIsSubmitting(false)
+    try {
+      const result = await login(email, password)
+      
+      if (result.success) {
+        // Successful login - redirect to intended destination
+        router.push(redirectTo)
+      } else {
+        setError(result.error || 'Login failed')
+      }
+    } catch (error) {
+      setError('An unexpected error occurred. Please try again.')
+      console.error('Login error:', error)
+    } finally {
+      setIsLoading(false)
     }
   }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8">
-        <div className="text-center">
-          <h2 className="mt-6 text-3xl font-extrabold text-gray-900">
-            Sign in to JSO Spa
-          </h2>
-          <p className="mt-2 text-sm text-gray-600">
-            Enter your credentials to access the management system
-          </p>
-        </div>
-
         <Card>
-          <CardHeader>
-            <CardTitle>Login</CardTitle>
-            <CardDescription>Sign in with your email and password</CardDescription>
+          <CardHeader className="space-y-1">
+            <CardTitle className="text-2xl text-center">Sign in to your account</CardTitle>
+            <CardDescription className="text-center">
+              Enter your email and password to access the spa management system
+            </CardDescription>
           </CardHeader>
           <CardContent>
-            {error && (
-              <Alert variant="destructive" className="mb-4">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
             <form onSubmit={handleSubmit} className="space-y-4">
+              {error && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+              
               <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
+                <Label htmlFor="email">Email address</Label>
                 <Input
                   id="email"
                   name="email"
                   type="email"
-                  placeholder="admin@jsospa.com"
                   autoComplete="email"
                   required
-                  disabled={isSubmitting}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@jsospa.com"
                 />
               </div>
+              
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
                 <Input
                   id="password"
                   name="password"
                   type="password"
-                  placeholder="Enter your password"
                   autoComplete="current-password"
                   required
-                  disabled={isSubmitting}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="password123"
                 />
               </div>
-              <Button type="submit" className="w-full" disabled={isSubmitting} aria-busy={isSubmitting}>
-                {isSubmitting ? (
+
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={isLoading}
+              >
+                {isLoading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     Signing in...
@@ -94,10 +103,17 @@ export default function LoginPage() {
                   'Sign in'
                 )}
               </Button>
-              <p className="text-center text-xs text-gray-500">
-                Demo: admin@jsospa.com / password123
-              </p>
             </form>
+
+            <div className="mt-6 text-center">
+              <Button
+                variant="link"
+                onClick={() => router.push('/session-tester')}
+                className="text-sm"
+              >
+                Need help? Try the Session Tester
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
