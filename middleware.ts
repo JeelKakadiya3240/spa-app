@@ -1,73 +1,43 @@
-import { NextResponse, type NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
-// Middleware should do OPTIMISTIC checks only: read from cookies and redirect if missing.
-// Avoid DB or network calls here for performance and to prevent redirect loops. [^1][^2]
-export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl
+// 1) Public and protected routes
+const protectedRoutes = ['/dashboard', '/admin', '/appointments', '/users', '/packages', '/reports']
+const publicRoutes = ['/', '/login', '/first-visit']
 
-  const publicRoutes = [
-    '/',
-    '/login',
-    '/client-login',
-    '/first-visit',
-    '/debug-login',
-    '/system-status',
-  ]
+// Helper: detect any Supabase auth token cookie (sb-*-auth-token)
+function hasSupabaseAuthCookie(req: NextRequest) {
+  const cookies = req.cookies.getAll()
+  return cookies.some((c) => c.name.startsWith('sb-') && c.name.endsWith('-auth-token'))
+}
 
-  const protectedRoutes = [
-    '/dashboard',
-    '/admin',
-    '/users',
-    '/clients',
-    '/appointments',
-    '/treatments',
-    '/packages',
-    '/reports',
-    '/settings',
-    '/staff-scheduling',
-  ]
+export default function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl
 
-  // Allow API/static
-  if (
-    pathname.startsWith('/api/') ||
-    pathname.startsWith('/_next/') ||
-    pathname.includes('.') ||
-    pathname === '/favicon.ico'
-  ) {
-    return NextResponse.next()
+  // Only run for app routes (matcher below excludes /api and static)
+  const isProtected = protectedRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))
+  const isPublic = publicRoutes.includes(pathname)
+
+  // Read optimistic auth cookies (no DB calls here) [^1][^2]
+  const hasCustomAuth = req.cookies.get('spa-auth-verified')?.value === 'true'
+  const hasSbAuth = hasSupabaseAuthCookie(req)
+  const isAuthed = hasCustomAuth || hasSbAuth
+
+  // Protected route without auth -> redirect to /login
+  if (isProtected && !isAuthed) {
+    const url = new URL('/login', req.url)
+    url.searchParams.set('redirect', pathname)
+    return NextResponse.redirect(url)
   }
 
-  const isPublicRoute =
-    publicRoutes.some((route) => pathname === route || (route !== '/' && pathname.startsWith(route)))
-  const isProtectedRoute = protectedRoutes.some((route) => pathname.startsWith(route))
-
-  if (isPublicRoute && !isProtectedRoute) {
-    return NextResponse.next()
-  }
-
-  if (isProtectedRoute) {
-    // Optimistic cookie checks only
-    const cookies = request.cookies
-    const customAuth = cookies.get('spa-auth-verified')?.value === 'true'
-    const customUserId = cookies.get('spa-user-id')?.value
-
-    // Also allow if a Supabase sb-*-auth-token cookie exists (optimistic)
-    const hasSbCookie = cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.endsWith('-auth-token'))
-
-    const isAuthed = (customAuth && !!customUserId) || hasSbCookie
-
-    if (!isAuthed) {
-      const loginUrl = new URL('/login', request.url)
-      loginUrl.searchParams.set('redirect', pathname)
-      return NextResponse.redirect(loginUrl)
-    }
+  // Authenticated user visiting public route -> send to dashboard
+  if (isPublic && isAuthed && !pathname.startsWith('/dashboard')) {
+    return NextResponse.redirect(new URL('/dashboard', req.url))
   }
 
   return NextResponse.next()
 }
 
+// 2) Do not run on api and static assets (per Next.js guidance) [^1][^2]
 export const config = {
-  matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
-  ],
+  matcher: ['/((?!api|_next/static|_next/image|.*\\.(?:png|jpg|jpeg|gif|svg|ico|css|js|map)$).*)'],
 }

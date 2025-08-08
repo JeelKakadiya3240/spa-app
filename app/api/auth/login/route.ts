@@ -1,68 +1,112 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
+import { cookies } from 'next/headers'
 import { createServiceRoleClient } from '@/lib/supabase'
 
-// Helper to set our custom cookie with safe defaults for production.
-// Omit "domain" so the cookie is host-only and always first-party for the current host.
-function setAuthCookies(res: NextResponse, profile: any) {
+// Copy any cookies collected in 'from' into the 'to' response
+function copyCookies(from: NextResponse, to: NextResponse) {
+  for (const c of from.cookies.getAll()) {
+    to.cookies.set({
+      name: c.name,
+      value: c.value,
+      httpOnly: c.httpOnly,
+      sameSite: c.sameSite as CookieOptions['sameSite'],
+      path: c.path,
+      secure: c.secure,
+      expires: c.expires,
+      maxAge: c.maxAge,
+    })
+  }
+}
+
+// Set app cookies used for optimistic checks in Middleware
+function setAppAuthCookies(res: NextResponse, profile: { id: string; role: string }) {
   const base: CookieOptions = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production', // HTTPS in prod
-    sameSite: 'lax', // good default for first-party auth flows
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
     path: '/',
     maxAge: 60 * 60 * 24 * 7, // 7 days
   }
-
   res.cookies.set('spa-auth-verified', 'true', base)
   res.cookies.set('spa-user-id', profile.id, base)
   res.cookies.set('spa-user-role', profile.role, base)
 }
 
+// Determine auth state using next/headers cookies() to avoid undefined request.cookies
+function isAuthedViaCookieStore() {
+  const store = cookies()
+  const hasCustom =
+    store.get('spa-auth-verified')?.value === 'true' && Boolean(store.get('spa-user-id')?.value)
+  const hasSb = store
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') && c.name.endsWith('-auth-token'))
+  return hasCustom || hasSb
+}
+
+// GET: If authenticated and a redirect is provided, redirect there. Otherwise return helper JSON.
+export async function GET(request: NextRequest) {
+  const url = new URL(request.url)
+  const redirect = url.searchParams.get('redirect') ?? undefined
+
+  if (redirect && isAuthedViaCookieStore()) {
+    return NextResponse.redirect(new URL(redirect, request.url))
+  }
+
+  return NextResponse.json({
+    success: true,
+    message: 'Use POST /api/auth/login with { email, password } to sign in.',
+    example: { email: 'user@example.com', password: '••••••••' },
+  })
+}
+
+// POST: Sign in with Supabase, set cookies, then redirect to the target page.
 export async function POST(request: NextRequest) {
   try {
-    // Accept both application/json and form submissions
+    const url = new URL(request.url)
+    const redirectParam = url.searchParams.get('redirect') || '/dashboard'
+
+    // Accept JSON or form data
+    const contentType = request.headers.get('content-type') || ''
     let email = ''
     let password = ''
-    const contentType = request.headers.get('content-type') || ''
 
     if (contentType.includes('application/json')) {
       const body = await request.json()
       email = String(body.email || '')
       password = String(body.password || '')
     } else {
-      const formData = await request.formData()
-      email = String(formData.get('email') || '')
-      password = String(formData.get('password') || '')
+      const form = await request.formData()
+      email = String(form.get('email') || '')
+      password = String(form.get('password') || '')
     }
 
-    const redirectParam = new URL(request.url).searchParams.get('redirect') || '/dashboard'
-
     if (!email || !password) {
-      const url = new URL('/login', request.url)
-      url.searchParams.set('error', 'Email and password are required')
-      if (redirectParam) url.searchParams.set('redirect', redirectParam)
-      return NextResponse.redirect(url)
+      const back = new URL('/login', request.url)
+      back.searchParams.set('error', 'Email and password are required')
+      back.searchParams.set('redirect', redirectParam)
+      return NextResponse.redirect(back)
     }
 
     const normalizedEmail = email.toLowerCase().trim()
     console.log('🔐 Login attempt for:', normalizedEmail)
 
-    // Use a temp response to collect cookies created by Supabase
-    let tempResponse = NextResponse.next()
+    // Collect cookies set by Supabase during auth in a temporary response
+    const temp = new NextResponse(null)
+    const cookieStore = cookies()
 
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       {
         cookies: {
-          get(name: string) {
-            return request.cookies.get(name)?.value
+          // Use next/headers cookie store for robust reads
+          get: (name: string) => cookieStore.get(name)?.value,
+          set: (name: string, value: string, options: CookieOptions) => {
+            temp.cookies.set({ name, value, ...options })
           },
-          set(name: string, value: string, options: CookieOptions) {
-            tempResponse.cookies.set({ name, value, ...options })
-          },
-          remove(name: string, options: CookieOptions) {
-            tempResponse.cookies.set({ name, value: '', ...options })
+          remove: (name: string, options: CookieOptions) => {
+            temp.cookies.set({ name, value: '', ...options })
           },
         },
       }
@@ -71,27 +115,21 @@ export async function POST(request: NextRequest) {
     // 1) Supabase Auth
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
       email: normalizedEmail,
-      password: password,
+      password: String(password),
     })
 
-    if (authError || !authData.user) {
-      const url = new URL('/login', request.url)
-      url.searchParams.set('error', authError?.message || 'Invalid credentials')
-      if (redirectParam) url.searchParams.set('redirect', redirectParam)
-      // Return redirect with any cookies Supabase might have set
-      const redirectRes = NextResponse.redirect(url)
-      for (const c of tempResponse.cookies.getAll()) {
-        redirectRes.cookies.set(c)
-      }
-      return redirectRes
+    if (authError || !authData?.user) {
+      const back = new URL('/login', request.url)
+      back.searchParams.set('error', authError?.message || 'Invalid credentials')
+      back.searchParams.set('redirect', redirectParam)
+      const res = NextResponse.redirect(back)
+      copyCookies(temp, res)
+      return res
     }
 
-    console.log('✅ Auth successful:', {
-      authUserId: authData.user.id,
-      authEmail: authData.user.email,
-    })
+    console.log('✅ Auth successful:', { authUserId: authData.user.id, authEmail: authData.user.email })
 
-    // 2) Real profile from DB using server-only client (no mock data)
+    // 2) Fetch user profile using server-only client (no mock data)
     const service = createServiceRoleClient()
     const { data: profile, error: profileError } = await service
       .from('user_profiles')
@@ -101,14 +139,12 @@ export async function POST(request: NextRequest) {
       .maybeSingle()
 
     if (profileError || !profile) {
-      const url = new URL('/login', request.url)
-      url.searchParams.set('error', 'User profile not found or inactive')
-      if (redirectParam) url.searchParams.set('redirect', redirectParam)
-      const redirectRes = NextResponse.redirect(url)
-      for (const c of tempResponse.cookies.getAll()) {
-        redirectRes.cookies.set(c)
-      }
-      return redirectRes
+      const back = new URL('/login', request.url)
+      back.searchParams.set('error', 'User profile not found or inactive')
+      back.searchParams.set('redirect', redirectParam)
+      const res = NextResponse.redirect(back)
+      copyCookies(temp, res)
+      return res
     }
 
     console.log('✅ Profile found:', {
@@ -118,18 +154,16 @@ export async function POST(request: NextRequest) {
       is_active: profile.is_active,
     })
 
-    // 3) Set our own auth cookies that middleware can read
+    // 3) Redirect to target with Supabase cookies + our app cookies set
     const finalRes = NextResponse.redirect(new URL(redirectParam, request.url))
-    for (const c of tempResponse.cookies.getAll()) {
-      finalRes.cookies.set(c)
-    }
-    setAuthCookies(finalRes, profile)
+    copyCookies(temp, finalRes)
+    setAppAuthCookies(finalRes, { id: profile.id, role: profile.role })
     console.log('✅ Cookies set and redirecting to:', redirectParam)
     return finalRes
-  } catch (err) {
-    console.error('❌ Login route error:', err)
-    const url = new URL('/login', request.url)
-    url.searchParams.set('error', 'Unexpected error, please try again')
-    return NextResponse.redirect(url)
+  } catch (error) {
+    console.error('❌ Login route error:', error)
+    const back = new URL('/login', request.url)
+    back.searchParams.set('error', 'Unexpected error, please try again')
+    return NextResponse.redirect(back)
   }
 }
