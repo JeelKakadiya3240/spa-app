@@ -3,34 +3,9 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 // Environment variables - only access client-safe ones on client side
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
 
 // Server-side only - check if we're on server
 const isServer = typeof window === 'undefined'
-const supabaseServiceRoleKey = isServer ? supabaseServiceKey : null
-
-// Validate environment variables
-function validateEnvironmentVariables() {
-  const missing = []
-  
-  if (!supabaseUrl) missing.push('NEXT_PUBLIC_SUPABASE_URL')
-  if (!supabaseAnonKey) missing.push('NEXT_PUBLIC_SUPABASE_ANON_KEY')
-  
-  if (missing.length > 0) {
-    console.error('❌ [SUPABASE] Missing environment variables:', missing)
-    return { isValid: false, missing }
-  }
-  
-  // Validate URL format
-  try {
-    new URL(supabaseUrl)
-  } catch (error) {
-    console.error('❌ [SUPABASE] Invalid SUPABASE_URL format:', supabaseUrl)
-    return { isValid: false, missing: ['NEXT_PUBLIC_SUPABASE_URL (invalid format)'] }
-  }
-  
-  return { isValid: true, missing: [] }
-}
 
 // Create a Supabase client for client-side operations
 export function createClient() {
@@ -43,7 +18,7 @@ export function createServiceRoleClient() {
     throw new Error('Service role client should only be used on the server side')
   }
   
-  const serviceRoleKey = supabaseServiceKey
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!serviceRoleKey) {
     throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for server-side operations')
   }
@@ -99,7 +74,7 @@ export function validateEnvironment(): {
   ]
   
   const optional = [
-    { key: 'SUPABASE_SERVICE_ROLE_KEY', value: isServer ? supabaseServiceRoleKey : 'N/A (client-side)' }
+    { key: 'SUPABASE_SERVICE_ROLE_KEY', value: isServer ? process.env.SUPABASE_SERVICE_ROLE_KEY : 'N/A (client-side)' }
   ]
   
   const missing = required.filter(env => !env.value).map(env => env.key)
@@ -126,7 +101,17 @@ export async function getDatabaseInfo(): Promise<{
   }
   
   try {
-    const client = createServiceRoleClient()
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+    if (!serviceRoleKey) {
+      throw new Error('SUPABASE_SERVICE_ROLE_KEY is required')
+    }
+    
+    const client = createSupabaseClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false
+      }
+    })
     
     // Get basic table info
     const { data, error } = await client
@@ -147,7 +132,7 @@ export async function getDatabaseInfo(): Promise<{
       info: {
         tables: data || [],
         url: supabaseUrl,
-        hasServiceRole: !!supabaseServiceRoleKey
+        hasServiceRole: !!serviceRoleKey
       }
     }
     

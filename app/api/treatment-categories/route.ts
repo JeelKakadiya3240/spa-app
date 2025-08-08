@@ -1,5 +1,54 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServiceRoleClient, testDatabaseConnection } from '@/lib/supabase'
+import { createClient } from '@supabase/supabase-js'
+
+// Use environment variables directly for server-side API routes
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
+
+// Create service role client for server-side operations
+function createServiceRoleClient() {
+  if (!supabaseUrl || !supabaseServiceKey) {
+    throw new Error('Missing Supabase environment variables')
+  }
+  
+  return createClient(supabaseUrl, supabaseServiceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false
+    }
+  })
+}
+
+// Test database connection
+async function testDatabaseConnection(): Promise<{
+  success: boolean
+  error?: string
+}> {
+  try {
+    const supabase = createServiceRoleClient()
+    
+    const { data, error } = await supabase
+      .from('locations')
+      .select('count')
+      .limit(1)
+    
+    if (error) {
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
 
 // Mock categories with proper UUIDs for fallback
 const mockCategories = [
