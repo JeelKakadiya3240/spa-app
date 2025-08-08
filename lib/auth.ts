@@ -1,79 +1,80 @@
-import { createClient } from './supabase'
-import { User } from '@supabase/supabase-js'
+import { createClient } from '@/lib/supabase'
+import type { User } from '@supabase/supabase-js'
 
 export interface UserProfile {
   id: string
   email: string
   full_name: string
-  role: 'admin' | 'manager' | 'staff' | 'therapist'
-  location_id?: string
+  role: 'admin' | 'manager' | 'staff' | 'client'
   is_active: boolean
   created_at: string
   updated_at: string
+  last_login?: string
 }
 
-export interface AuthResult {
+export interface AuthResponse {
   success: boolean
-  user?: User
-  profile?: UserProfile
+  user?: UserProfile
   error?: string
 }
 
 // Sign in with email and password
-export async function signIn(email: string, password: string): Promise<AuthResult> {
+export async function signIn(email: string, password: string): Promise<AuthResponse> {
   try {
     const supabase = createClient()
     
-    const { data, error } = await supabase.auth.signInWithPassword({
+    // Authenticate with Supabase Auth
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
       email: email.toLowerCase().trim(),
       password
     })
     
-    if (error) {
+    if (authError) {
+      console.error('Authentication error:', authError)
       return {
         success: false,
-        error: error.message
+        error: authError.message
       }
     }
     
-    if (!data.user) {
+    if (!authData.user) {
       return {
         success: false,
-        error: 'No user returned from authentication'
+        error: 'No user data returned'
       }
     }
     
-    // Get user profile
+    // Get user profile from our custom table
     const { data: profile, error: profileError } = await supabase
       .from('user_profiles')
       .select('*')
-      .eq('id', data.user.id)
+      .eq('email', email.toLowerCase().trim())
+      .eq('is_active', true)
       .single()
     
     if (profileError) {
+      console.error('Profile fetch error:', profileError)
       return {
         success: false,
-        error: 'User profile not found. Please contact an administrator.'
+        error: 'User profile not found or inactive'
       }
     }
     
-    if (!profile.is_active) {
-      await supabase.auth.signOut()
-      return {
-        success: false,
-        error: 'Your account has been deactivated. Please contact an administrator.'
-      }
-    }
+    // Update last login
+    await supabase
+      .from('user_profiles')
+      .update({ last_login: new Date().toISOString() })
+      .eq('id', profile.id)
     
     return {
       success: true,
-      user: data.user,
-      profile
+      user: profile
     }
   } catch (error) {
+    console.error('Sign in error:', error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unexpected error occurred'
+      error: error instanceof Error ? error.message : 'Unknown error occurred'
     }
   }
 }
@@ -86,6 +87,7 @@ export async function signOut(): Promise<{ success: boolean; error?: string }> {
     const { error } = await supabase.auth.signOut()
     
     if (error) {
+      console.error('Sign out error:', error)
       return {
         success: false,
         error: error.message
@@ -96,76 +98,54 @@ export async function signOut(): Promise<{ success: boolean; error?: string }> {
       success: true
     }
   } catch (error) {
+    console.error('Sign out error:', error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unexpected error occurred'
+      error: error instanceof Error ? error.message : 'Unknown error occurred'
     }
   }
 }
 
 // Get current user
-export async function getCurrentUser(): Promise<{
-  success: boolean
-  user?: User
-  profile?: UserProfile
-  error?: string
-}> {
+export async function getCurrentUser(): Promise<UserProfile | null> {
   try {
     const supabase = createClient()
     
-    const { data: { user }, error } = await supabase.auth.getUser()
+    // Get current auth user
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser()
     
-    if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-    
-    if (!user) {
-      return {
-        success: true,
-        user: undefined,
-        profile: undefined
-      }
+    if (authError || !authUser) {
+      console.error('Auth user error:', authError)
+      return null
     }
     
     // Get user profile
     const { data: profile, error: profileError } = await supabase
       .from('user_profiles')
       .select('*')
-      .eq('id', user.id)
+      .eq('email', authUser.email?.toLowerCase())
+      .eq('is_active', true)
       .single()
     
     if (profileError) {
-      return {
-        success: false,
-        error: 'User profile not found'
-      }
+      console.error('Profile fetch error:', profileError)
+      return null
     }
     
-    return {
-      success: true,
-      user,
-      profile
-    }
+    return profile
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'An unexpected error occurred'
-    }
+    console.error('Get current user error:', error)
+    return null
   }
 }
 
 // Check if user is authenticated
 export async function isAuthenticated(): Promise<boolean> {
   try {
-    const supabase = createClient()
-    
-    const { data: { user } } = await supabase.auth.getUser()
-    
-    return !!user
+    const user = await getCurrentUser()
+    return user !== null
   } catch (error) {
+    console.error('Authentication check error:', error)
     return false
   }
 }
@@ -178,11 +158,13 @@ export async function getSession() {
     const { data: { session }, error } = await supabase.auth.getSession()
     
     if (error) {
+      console.error('Session error:', error)
       return null
     }
     
     return session
   } catch (error) {
+    console.error('Get session error:', error)
     return null
   }
 }
@@ -192,9 +174,65 @@ export async function refreshSession() {
   try {
     const supabase = createClient()
     
-    const { data, error } = await supabase.auth.refreshSession()
+    const { data: { session }, error } = await supabase.auth.refreshSession()
     
     if (error) {
+      console.error('Refresh session error:', error)
+      return null
+    }
+    
+    return session
+  } catch (error) {
+    console.error('Refresh session error:', error)
+    return null
+  }
+}
+
+// Check user role
+export function hasRole(user: UserProfile | null, roles: string[]): boolean {
+  if (!user) return false
+  return roles.includes(user.role)
+}
+
+// Check if user is admin
+export function isAdmin(user: UserProfile | null): boolean {
+  return hasRole(user, ['admin'])
+}
+
+// Check if user is manager or admin
+export function isManagerOrAdmin(user: UserProfile | null): boolean {
+  return hasRole(user, ['admin', 'manager'])
+}
+
+// Check if user is staff, manager, or admin
+export function isStaffOrAbove(user: UserProfile | null): boolean {
+  return hasRole(user, ['admin', 'manager', 'staff'])
+}
+
+// Create user profile (for registration)
+export async function createUserProfile(userData: {
+  email: string
+  full_name: string
+  role?: 'admin' | 'manager' | 'staff' | 'client'
+}): Promise<AuthResponse> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('user_profiles')
+      .insert([{
+        email: userData.email.toLowerCase().trim(),
+        full_name: userData.full_name.trim(),
+        role: userData.role || 'client',
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }])
+      .select()
+      .single()
+    
+    if (error) {
+      console.error('Create user profile error:', error)
       return {
         success: false,
         error: error.message
@@ -203,38 +241,85 @@ export async function refreshSession() {
     
     return {
       success: true,
-      session: data.session
+      user: data
     }
   } catch (error) {
+    console.error('Create user profile error:', error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'An unexpected error occurred'
+      error: error instanceof Error ? error.message : 'Unknown error occurred'
     }
   }
 }
 
-// Check user permissions
-export function hasPermission(userRole: string, requiredRole: string): boolean {
-  const roleHierarchy = {
-    'admin': 4,
-    'manager': 3,
-    'staff': 2,
-    'therapist': 1
+// Update user profile
+export async function updateUserProfile(
+  userId: string,
+  updates: Partial<UserProfile>
+): Promise<AuthResponse> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('user_profiles')
+      .update({
+        ...updates,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', userId)
+      .select()
+      .single()
+    
+    if (error) {
+      console.error('Update user profile error:', error)
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true,
+      user: data
+    }
+  } catch (error) {
+    console.error('Update user profile error:', error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred'
+    }
   }
-  
-  const userLevel = roleHierarchy[userRole as keyof typeof roleHierarchy] || 0
-  const requiredLevel = roleHierarchy[requiredRole as keyof typeof roleHierarchy] || 0
-  
-  return userLevel >= requiredLevel
 }
 
-// Check if user can access location
-export function canAccessLocation(userProfile: UserProfile, locationId: string): boolean {
-  // Admins can access all locations
-  if (userProfile.role === 'admin') {
-    return true
+// Deactivate user (soft delete)
+export async function deactivateUser(userId: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const supabase = createClient()
+    
+    const { error } = await supabase
+      .from('user_profiles')
+      .update({
+        is_active: false,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', userId)
+    
+    if (error) {
+      console.error('Deactivate user error:', error)
+      return {
+        success: false,
+        error: error.message
+      }
+    }
+    
+    return {
+      success: true
+    }
+  } catch (error) {
+    console.error('Deactivate user error:', error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred'
+    }
   }
-  
-  // Other users can only access their assigned location
-  return userProfile.location_id === locationId
 }

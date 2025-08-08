@@ -1,4 +1,4 @@
-import { createClient, createServiceRoleClient } from './supabase'
+import { createClient } from '@/lib/supabase'
 
 export interface Treatment {
   id: string
@@ -13,18 +13,8 @@ export interface Treatment {
   category?: {
     id: string
     name: string
-    description?: string
+    color?: string
   }
-  location_settings?: TreatmentLocationSetting[]
-}
-
-export interface TreatmentCategory {
-  id: string
-  name: string
-  description?: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
 }
 
 export interface TreatmentAddon {
@@ -38,28 +28,21 @@ export interface TreatmentAddon {
   updated_at: string
 }
 
-export interface TreatmentLocationSetting {
-  id: string
-  treatment_id: string
-  location_id: string
-  custom_price?: number
-  is_available: boolean
-  created_at: string
-  updated_at: string
-}
-
-export interface Client {
+export interface ClientProfile {
   id: string
   email: string
   first_name: string
   last_name: string
   phone?: string
   date_of_birth?: string
-  emergency_contact?: string
+  emergency_contact_name?: string
+  emergency_contact_phone?: string
   medical_conditions?: string
   allergies?: string
-  preferred_therapist?: string
+  medications?: string
+  preferred_location_id?: string
   membership_type?: string
+  membership_status?: string
   created_at: string
   updated_at: string
 }
@@ -68,38 +51,17 @@ export interface FirstVisitForm {
   id: string
   client_id: string
   location_id: string
-  treatment_id: string
-  preferred_date: string
-  preferred_time: string
-  notes?: string
-  status: 'pending' | 'confirmed' | 'completed' | 'cancelled'
+  medical_history?: Record<string, any>
+  lifestyle_info?: Record<string, any>
+  treatment_goals?: string
+  consent_forms?: Record<string, any>
+  staff_notes?: string
+  completed_at: string
   created_at: string
-  updated_at: string
 }
 
-export interface CreateTreatmentData {
-  name: string
-  description?: string
-  duration: number
-  base_price: number
-  category_id?: string
-}
-
-export interface UpdateTreatmentData {
-  name?: string
-  description?: string
-  duration?: number
-  base_price?: number
-  category_id?: string
-  is_active?: boolean
-}
-
-// Get all treatments with categories and location settings
-export async function getTreatments(): Promise<{
-  success: boolean
-  data?: Treatment[]
-  error?: string
-}> {
+// Get all treatments
+export async function getTreatments(): Promise<Treatment[]> {
   try {
     const supabase = createClient()
     
@@ -107,53 +69,28 @@ export async function getTreatments(): Promise<{
       .from('treatments')
       .select(`
         *,
-        category:treatment_categories(id, name, description),
-        location_settings:treatment_location_settings(
-          id,
-          location_id,
-          custom_price,
-          is_available
-        )
+        category:treatment_categories(id, name, color)
       `)
       .eq('is_active', true)
       .order('name')
     
     if (error) {
       console.error('Error fetching treatments:', error)
-      return {
-        success: false,
-        error: error.message
-      }
+      throw error
     }
     
-    return {
-      success: true,
-      data: data || []
-    }
+    return data || []
   } catch (error) {
-    console.error('Unexpected error fetching treatments:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to fetch treatments:', error)
+    throw error
   }
 }
 
-// Alias for getTreatments
-export async function getAllTreatments(): Promise<{
-  success: boolean
-  data?: Treatment[]
-  error?: string
-}> {
-  return getTreatments()
-}
+// Alias for getAllTreatments
+export const getAllTreatments = getTreatments
 
-// Get treatments by category
-export async function getTreatmentsByCategory(categoryId: string): Promise<{
-  success: boolean
-  data?: Treatment[]
-  error?: string
-}> {
+// Get treatment by ID
+export async function getTreatmentById(id: string): Promise<Treatment | null> {
   try {
     const supabase = createClient()
     
@@ -161,341 +98,109 @@ export async function getTreatmentsByCategory(categoryId: string): Promise<{
       .from('treatments')
       .select(`
         *,
-        category:treatment_categories(id, name, description),
-        location_settings:treatment_location_settings(
-          id,
-          location_id,
-          custom_price,
-          is_available
-        )
-      `)
-      .eq('category_id', categoryId)
-      .eq('is_active', true)
-      .order('name')
-    
-    if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-    
-    return {
-      success: true,
-      data: data || []
-    }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
-  }
-}
-
-// Get treatments by location
-export async function getTreatmentsByLocation(locationId: string): Promise<{
-  success: boolean
-  data?: Treatment[]
-  error?: string
-}> {
-  try {
-    const supabase = createClient()
-    
-    const { data, error } = await supabase
-      .from('treatments')
-      .select(`
-        *,
-        category:treatment_categories(id, name, description),
-        location_settings:treatment_location_settings!inner(
-          id,
-          location_id,
-          custom_price,
-          is_available
-        )
-      `)
-      .eq('is_active', true)
-      .eq('location_settings.location_id', locationId)
-      .eq('location_settings.is_available', true)
-      .order('name')
-    
-    if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-    
-    return {
-      success: true,
-      data: data || []
-    }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
-  }
-}
-
-// Get single treatment by ID
-export async function getTreatmentById(id: string): Promise<{
-  success: boolean
-  data?: Treatment
-  error?: string
-}> {
-  try {
-    const supabase = createClient()
-    
-    const { data, error } = await supabase
-      .from('treatments')
-      .select(`
-        *,
-        category:treatment_categories(id, name, description),
-        location_settings:treatment_location_settings(
-          id,
-          location_id,
-          custom_price,
-          is_available
-        )
+        category:treatment_categories(id, name, color)
       `)
       .eq('id', id)
       .single()
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Error fetching treatment:', error)
+      return null
     }
     
-    return {
-      success: true,
-      data
-    }
+    return data
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to fetch treatment:', error)
+    return null
   }
 }
 
-// Create new treatment
-export async function createTreatment(treatmentData: CreateTreatmentData): Promise<{
-  success: boolean
-  data?: Treatment
-  error?: string
-}> {
+// Create treatment
+export async function createTreatment(treatmentData: Partial<Treatment>): Promise<Treatment> {
   try {
     const supabase = createClient()
-    
-    // Validate required fields
-    if (!treatmentData.name || !treatmentData.duration || !treatmentData.base_price) {
-      return {
-        success: false,
-        error: 'Name, duration, and base price are required'
-      }
-    }
-    
-    if (treatmentData.duration <= 0) {
-      return {
-        success: false,
-        error: 'Duration must be greater than 0'
-      }
-    }
-    
-    if (treatmentData.base_price < 0) {
-      return {
-        success: false,
-        error: 'Base price cannot be negative'
-      }
-    }
     
     const { data, error } = await supabase
       .from('treatments')
       .insert([{
-        name: treatmentData.name.trim(),
-        description: treatmentData.description?.trim(),
-        duration: treatmentData.duration,
-        base_price: treatmentData.base_price,
-        category_id: treatmentData.category_id,
-        is_active: true
+        ...treatmentData,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
       }])
       .select(`
         *,
-        category:treatment_categories(id, name, description)
+        category:treatment_categories(id, name, color)
       `)
       .single()
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Error creating treatment:', error)
+      throw error
     }
     
-    return {
-      success: true,
-      data
-    }
+    return data
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to create treatment:', error)
+    throw error
   }
 }
 
 // Update treatment
-export async function updateTreatment(id: string, treatmentData: UpdateTreatmentData): Promise<{
-  success: boolean
-  data?: Treatment
-  error?: string
-}> {
+export async function updateTreatment(id: string, updates: Partial<Treatment>): Promise<Treatment> {
   try {
     const supabase = createClient()
     
-    // Validate data if provided
-    if (treatmentData.duration !== undefined && treatmentData.duration <= 0) {
-      return {
-        success: false,
-        error: 'Duration must be greater than 0'
-      }
-    }
-    
-    if (treatmentData.base_price !== undefined && treatmentData.base_price < 0) {
-      return {
-        success: false,
-        error: 'Base price cannot be negative'
-      }
-    }
-    
-    const updateData: any = {
-      updated_at: new Date().toISOString()
-    }
-    
-    if (treatmentData.name !== undefined) {
-      updateData.name = treatmentData.name.trim()
-    }
-    if (treatmentData.description !== undefined) {
-      updateData.description = treatmentData.description?.trim()
-    }
-    if (treatmentData.duration !== undefined) {
-      updateData.duration = treatmentData.duration
-    }
-    if (treatmentData.base_price !== undefined) {
-      updateData.base_price = treatmentData.base_price
-    }
-    if (treatmentData.category_id !== undefined) {
-      updateData.category_id = treatmentData.category_id
-    }
-    if (treatmentData.is_active !== undefined) {
-      updateData.is_active = treatmentData.is_active
-    }
-    
     const { data, error } = await supabase
       .from('treatments')
-      .update(updateData)
+      .update({
+        ...updates,
+        updated_at: new Date().toISOString()
+      })
       .eq('id', id)
       .select(`
         *,
-        category:treatment_categories(id, name, description)
+        category:treatment_categories(id, name, color)
       `)
       .single()
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Error updating treatment:', error)
+      throw error
     }
     
-    return {
-      success: true,
-      data
-    }
+    return data
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to update treatment:', error)
+    throw error
   }
 }
 
-// Soft delete treatment (set is_active to false)
-export async function deleteTreatment(id: string): Promise<{
-  success: boolean
-  error?: string
-}> {
+// Soft delete treatment
+export async function deleteTreatment(id: string): Promise<void> {
   try {
     const supabase = createClient()
     
     const { error } = await supabase
       .from('treatments')
-      .update({ 
+      .update({
         is_active: false,
         updated_at: new Date().toISOString()
       })
       .eq('id', id)
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-    
-    return {
-      success: true
+      console.error('Error deleting treatment:', error)
+      throw error
     }
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
-  }
-}
-
-// Get all treatment categories
-export async function getTreatmentCategories(): Promise<{
-  success: boolean
-  data?: TreatmentCategory[]
-  error?: string
-}> {
-  try {
-    const supabase = createClient()
-    
-    const { data, error } = await supabase
-      .from('treatment_categories')
-      .select('*')
-      .eq('is_active', true)
-      .order('name')
-    
-    if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-    
-    return {
-      success: true,
-      data: data || []
-    }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to delete treatment:', error)
+    throw error
   }
 }
 
 // Get all treatment addons
-export async function getTreatmentAddons(): Promise<{
-  success: boolean
-  data?: TreatmentAddon[]
-  error?: string
-}> {
+export async function getTreatmentAddons(): Promise<TreatmentAddon[]> {
   try {
     const supabase = createClient()
     
@@ -506,180 +211,77 @@ export async function getTreatmentAddons(): Promise<{
       .order('name')
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Error fetching treatment addons:', error)
+      throw error
     }
     
-    return {
-      success: true,
-      data: data || []
-    }
+    return data || []
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to fetch treatment addons:', error)
+    throw error
   }
 }
 
-// Alias for getTreatmentAddons
-export async function getAllTreatmentAddons(): Promise<{
-  success: boolean
-  data?: TreatmentAddon[]
-  error?: string
-}> {
-  return getTreatmentAddons()
-}
+// Alias for getAllTreatmentAddons
+export const getAllTreatmentAddons = getTreatmentAddons
 
-// Create treatment category
-export async function createTreatmentCategory(categoryData: {
-  name: string
-  description?: string
-}): Promise<{
-  success: boolean
-  data?: TreatmentCategory
-  error?: string
-}> {
+// Create treatment addon
+export async function createTreatmentAddon(addonData: Partial<TreatmentAddon>): Promise<TreatmentAddon> {
   try {
     const supabase = createClient()
     
-    if (!categoryData.name) {
-      return {
-        success: false,
-        error: 'Category name is required'
-      }
-    }
-    
     const { data, error } = await supabase
-      .from('treatment_categories')
+      .from('treatment_addons')
       .insert([{
-        name: categoryData.name.trim(),
-        description: categoryData.description?.trim(),
-        is_active: true
+        ...addonData,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
       }])
       .select()
       .single()
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Error creating treatment addon:', error)
+      throw error
     }
     
-    return {
-      success: true,
-      data
-    }
+    return data
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to create treatment addon:', error)
+    throw error
   }
 }
 
-// Update treatment location settings
-export async function updateTreatmentLocationSettings(
-  treatmentId: string,
-  locationId: string,
-  settings: {
-    custom_price?: number
-    is_available?: boolean
-  }
-): Promise<{
-  success: boolean
-  data?: TreatmentLocationSetting
-  error?: string
-}> {
+// Update treatment addon
+export async function updateTreatmentAddon(id: string, updates: Partial<TreatmentAddon>): Promise<TreatmentAddon> {
   try {
     const supabase = createClient()
     
     const { data, error } = await supabase
-      .from('treatment_location_settings')
-      .upsert({
-        treatment_id: treatmentId,
-        location_id: locationId,
-        custom_price: settings.custom_price,
-        is_available: settings.is_available ?? true,
+      .from('treatment_addons')
+      .update({
+        ...updates,
         updated_at: new Date().toISOString()
       })
+      .eq('id', id)
       .select()
       .single()
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Error updating treatment addon:', error)
+      throw error
     }
     
-    return {
-      success: true,
-      data
-    }
+    return data
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
-  }
-}
-
-// Get treatment price for specific location
-export async function getTreatmentPrice(treatmentId: string, locationId: string): Promise<{
-  success: boolean
-  price?: number
-  error?: string
-}> {
-  try {
-    const supabase = createClient()
-    
-    // First get the treatment base price
-    const { data: treatment, error: treatmentError } = await supabase
-      .from('treatments')
-      .select('base_price')
-      .eq('id', treatmentId)
-      .single()
-    
-    if (treatmentError || !treatment) {
-      return {
-        success: false,
-        error: 'Treatment not found'
-      }
-    }
-    
-    // Check for location-specific pricing
-    const { data: locationSetting, error: settingError } = await supabase
-      .from('treatment_location_settings')
-      .select('custom_price')
-      .eq('treatment_id', treatmentId)
-      .eq('location_id', locationId)
-      .single()
-    
-    // If there's a custom price for this location, use it
-    const finalPrice = locationSetting?.custom_price ?? treatment.base_price
-    
-    return {
-      success: true,
-      price: finalPrice
-    }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to update treatment addon:', error)
+    throw error
   }
 }
 
 // Find client by email
-export async function findClient(email: string): Promise<{
-  success: boolean
-  data?: Client
-  error?: string
-}> {
+export async function findClient(email: string): Promise<ClientProfile | null> {
   try {
     const supabase = createClient()
     
@@ -689,31 +291,20 @@ export async function findClient(email: string): Promise<{
       .eq('email', email.toLowerCase())
       .single()
     
-    if (error && error.code !== 'PGRST116') { // PGRST116 is "not found"
-      return {
-        success: false,
-        error: error.message
-      }
+    if (error && error.code !== 'PGRST116') {
+      console.error('Error finding client:', error)
+      throw error
     }
     
-    return {
-      success: true,
-      data: data || undefined
-    }
+    return data || null
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to find client:', error)
+    return null
   }
 }
 
-// Create new client
-export async function createClient(clientData: Partial<Client>): Promise<{
-  success: boolean
-  data?: Client
-  error?: string
-}> {
+// Create client profile
+export async function createClient(clientData: Partial<ClientProfile>): Promise<ClientProfile> {
   try {
     const supabase = createClient()
     
@@ -729,30 +320,19 @@ export async function createClient(clientData: Partial<Client>): Promise<{
       .single()
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Error creating client:', error)
+      throw error
     }
     
-    return {
-      success: true,
-      data: data
-    }
+    return data
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to create client:', error)
+    throw error
   }
 }
 
 // Create first visit form
-export async function createFirstVisitForm(formData: Partial<FirstVisitForm>): Promise<{
-  success: boolean
-  data?: FirstVisitForm
-  error?: string
-}> {
+export async function createFirstVisitForm(formData: Partial<FirstVisitForm>): Promise<FirstVisitForm> {
   try {
     const supabase = createClient()
     
@@ -760,110 +340,188 @@ export async function createFirstVisitForm(formData: Partial<FirstVisitForm>): P
       .from('first_visit_forms')
       .insert([{
         ...formData,
-        status: 'pending',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
+        completed_at: new Date().toISOString(),
+        created_at: new Date().toISOString()
       }])
       .select()
       .single()
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      console.error('Error creating first visit form:', error)
+      throw error
     }
     
-    return {
-      success: true,
-      data: data
-    }
+    return data
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to create first visit form:', error)
+    throw error
   }
 }
 
 // Create location-specific first visit form
 export async function createLocationFirstVisitForm(
-  locationId: string, 
-  formData: Partial<FirstVisitForm>
-): Promise<{
-  success: boolean
-  data?: FirstVisitForm
-  error?: string
-}> {
+  locationId: string,
+  clientId: string,
+  formData: Record<string, any>
+): Promise<FirstVisitForm> {
   try {
-    const supabase = createClient()
+    const firstVisitForm = await createFirstVisitForm({
+      client_id: clientId,
+      location_id: locationId,
+      medical_history: formData.medical_history,
+      lifestyle_info: formData.lifestyle_info,
+      treatment_goals: formData.treatment_goals,
+      consent_forms: formData.consent_forms,
+      staff_notes: formData.staff_notes
+    })
     
-    const { data, error } = await supabase
-      .from('first_visit_forms')
-      .insert([{
-        ...formData,
-        location_id: locationId,
-        status: 'pending',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      }])
-      .select()
-      .single()
-    
-    if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-    
-    return {
-      success: true,
-      data: data
-    }
+    return firstVisitForm
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
+    console.error('Failed to create location first visit form:', error)
+    throw error
   }
 }
 
 // Track form analytics
 export async function trackFormAnalytics(
-  formId: string, 
-  event: string, 
-  metadata?: any
-): Promise<{
-  success: boolean
-  error?: string
-}> {
+  eventType: string,
+  formId: string,
+  locationId?: string,
+  metadata?: Record<string, any>
+): Promise<void> {
   try {
     const supabase = createClient()
     
     const { error } = await supabase
       .from('form_analytics')
       .insert([{
+        event_type: eventType,
         form_id: formId,
-        event,
-        metadata,
+        location_id: locationId,
+        metadata: metadata,
         created_at: new Date().toISOString()
       }])
     
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-    
-    return {
-      success: true
+      console.error('Error tracking form analytics:', error)
+      // Don't throw error for analytics - it's not critical
     }
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
+    console.error('Failed to track form analytics:', error)
+    // Don't throw error for analytics - it's not critical
+  }
+}
+
+// Get treatment categories
+export async function getTreatmentCategories(): Promise<Array<{
+  id: string
+  name: string
+  color?: string
+  description?: string
+}>> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('treatment_categories')
+      .select('*')
+      .eq('is_active', true)
+      .order('name')
+    
+    if (error) {
+      console.error('Error fetching treatment categories:', error)
+      throw error
     }
+    
+    return data || []
+  } catch (error) {
+    console.error('Failed to fetch treatment categories:', error)
+    throw error
+  }
+}
+
+// Create treatment category
+export async function createTreatmentCategory(categoryData: {
+  name: string
+  color?: string
+  description?: string
+}): Promise<{
+  id: string
+  name: string
+  color?: string
+  description?: string
+}> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('treatment_categories')
+      .insert([{
+        ...categoryData,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }])
+      .select()
+      .single()
+    
+    if (error) {
+      console.error('Error creating treatment category:', error)
+      throw error
+    }
+    
+    return data
+  } catch (error) {
+    console.error('Failed to create treatment category:', error)
+    throw error
+  }
+}
+
+// Get clients
+export async function getClients(): Promise<ClientProfile[]> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('client_profiles')
+      .select('*')
+      .order('created_at', { ascending: false })
+    
+    if (error) {
+      console.error('Error fetching clients:', error)
+      throw error
+    }
+    
+    return data || []
+  } catch (error) {
+    console.error('Failed to fetch clients:', error)
+    throw error
+  }
+}
+
+// Update client
+export async function updateClient(id: string, updates: Partial<ClientProfile>): Promise<ClientProfile> {
+  try {
+    const supabase = createClient()
+    
+    const { data, error } = await supabase
+      .from('client_profiles')
+      .update({
+        ...updates,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .select()
+      .single()
+    
+    if (error) {
+      console.error('Error updating client:', error)
+      throw error
+    }
+    
+    return data
+  } catch (error) {
+    console.error('Failed to update client:', error)
+    throw error
   }
 }
