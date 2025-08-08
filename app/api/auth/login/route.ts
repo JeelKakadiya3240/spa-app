@@ -3,7 +3,6 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { createServiceRoleClient } from '@/lib/supabase'
 
-// Copy cookies collected in one response into another response
 function copyCookies(from: NextResponse, to: NextResponse) {
   for (const c of from.cookies.getAll()) {
     to.cookies.set({
@@ -19,21 +18,19 @@ function copyCookies(from: NextResponse, to: NextResponse) {
   }
 }
 
-// Set app cookies that Middleware can read for optimistic auth checks
 function setAppAuthCookies(res: NextResponse, profile: { id: string; role: string }) {
   const base: CookieOptions = {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: 60 * 60 * 24 * 7, // 7 days
+    maxAge: 60 * 60 * 24 * 7,
   }
   res.cookies.set('spa-auth-verified', 'true', base)
   res.cookies.set('spa-user-id', profile.id, base)
   res.cookies.set('spa-user-role', profile.role, base)
 }
 
-// Determine auth state using next/headers cookies() in a Route Handler
 function isAuthedViaCookieStore() {
   const store = cookies()
   const hasCustom =
@@ -42,8 +39,6 @@ function isAuthedViaCookieStore() {
   return hasCustom || hasSupabase
 }
 
-// GET is called when you open /api/auth/login in a browser.
-// We return helpful JSON, or redirect if already authenticated and a redirect target is provided.
 export async function GET(request: NextRequest) {
   const url = new URL(request.url)
   const redirect = url.searchParams.get('redirect') ?? undefined
@@ -60,7 +55,6 @@ export async function GET(request: NextRequest) {
   })
 }
 
-// POST performs Supabase auth, sets cookies, and redirects to the target page (default: /dashboard)
 export async function POST(request: NextRequest) {
   try {
     const url = new URL(request.url)
@@ -91,7 +85,7 @@ export async function POST(request: NextRequest) {
     const normalizedEmail = email.toLowerCase().trim()
     console.log('🔐 Login attempt for:', normalizedEmail)
 
-    // Use a temp response to collect cookies set by Supabase's auth flows
+    // Collect Supabase cookies during auth
     const temp = new NextResponse(null)
     const cookieStore = cookies()
 
@@ -111,7 +105,7 @@ export async function POST(request: NextRequest) {
       }
     )
 
-    // 1) Supabase email/password auth
+    // 1) Supabase Auth
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
       email: normalizedEmail,
       password: String(password),
@@ -128,7 +122,7 @@ export async function POST(request: NextRequest) {
 
     console.log('✅ Auth successful:', { authUserId: authData.user.id, authEmail: authData.user.email })
 
-    // 2) Fetch real user profile with server-only service role client (no mock data)
+    // 2) Real profile using server-only service role client (no mock data)
     const service = createServiceRoleClient()
     const { data: profile, error: profileError } = await service
       .from('user_profiles')
@@ -153,7 +147,7 @@ export async function POST(request: NextRequest) {
       is_active: profile.is_active,
     })
 
-    // 3) Set cookies and redirect to the target page so the next request includes cookies
+    // 3) Redirect with all cookies set
     const finalRes = NextResponse.redirect(new URL(redirectParam, request.url))
     copyCookies(temp, finalRes)
     setAppAuthCookies(finalRes, { id: profile.id, role: profile.role })

@@ -6,19 +6,18 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 
 export default function LoginPage() {
   const searchParams = useSearchParams()
   const redirectTo = searchParams.get('redirect') || '/dashboard'
-  const error = searchParams.get('error')
+  const error = searchParams.get('error') || ''
   const [submitting, setSubmitting] = useState(false)
 
-  // We submit a native form directly to the API route.
-  // The API route will set cookies and respond with a redirect to /dashboard.
-  // Browser navigation triggered by the redirect guarantees cookies are included on the /dashboard request.
-  const onSubmit = () => setSubmitting(true)
+  const onSubmit = () => {
+    // Only disable the submit button to avoid stripping inputs from form submission
+    setSubmitting(true)
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
@@ -43,11 +42,13 @@ export default function LoginPage() {
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
+
             <form
               action={`/api/auth/login?redirect=${encodeURIComponent(redirectTo)}`}
               method="POST"
               onSubmit={onSubmit}
               className="space-y-4"
+              noValidate
             >
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
@@ -56,8 +57,7 @@ export default function LoginPage() {
                   name="email"
                   type="email"
                   placeholder="admin@jsospa.com"
-                  required
-                  disabled={submitting}
+                  autoComplete="email"
                 />
               </div>
 
@@ -68,12 +68,11 @@ export default function LoginPage() {
                   name="password"
                   type="password"
                   placeholder="Enter your password"
-                  required
-                  disabled={submitting}
+                  autoComplete="current-password"
                 />
               </div>
 
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" className="w-full" disabled={submitting} aria-busy={submitting}>
                 {submitting ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
