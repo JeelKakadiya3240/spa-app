@@ -1,91 +1,68 @@
 import { NextResponse } from 'next/server'
-import { createServiceRoleClient } from '@/lib/supabase'
+import { createClient } from '@/lib/supabase'
 
 export async function GET() {
   try {
-    console.log('🔍 Testing authentication system...')
-    
-    const supabase = createServiceRoleClient()
-    
-    // Test 1: Check if we can access user profiles
-    const { data: profiles, error: profilesError } = await supabase
-      .from('user_profiles')
-      .select('id, email, role, is_active')
-      .eq('is_active', true)
-      .limit(10)
-    
-    if (profilesError) {
-      console.error('❌ User profiles access failed:', profilesError)
-      return NextResponse.json({
-        success: false,
-        error: 'Cannot access user profiles',
-        details: profilesError.message,
-        step: 'user_profiles_access'
-      })
-    }
+    const supabase = createClient()
 
-    // Test 2: Check if admin user exists
-    const { data: adminUser, error: adminError } = await supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('email', 'admin@jsospa.com')
-      .eq('is_active', true)
-      .maybeSingle()
-    
-    if (adminError) {
-      console.error('❌ Admin user check failed:', adminError)
-      return NextResponse.json({
-        success: false,
-        error: 'Admin user check failed',
-        details: adminError.message,
-        step: 'admin_user_check'
-      })
-    }
+    // Test authentication system
+    const authTests = []
 
-    // Test 3: Check Supabase Auth connection
-    let authConnectionTest = { success: false, error: null }
+    // Test session retrieval
     try {
-      const { data: authData, error: authError } = await supabase.auth.getUser()
-      authConnectionTest = {
-        success: !authError,
-        error: authError?.message || null
-      }
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+      
+      authTests.push({
+        test: 'session_check',
+        status: sessionError ? 'error' : 'ok',
+        details: session ? 'Active session found' : 'No active session',
+        error: sessionError?.message
+      })
     } catch (err) {
-      authConnectionTest = {
-        success: false,
-        error: err instanceof Error ? err.message : 'Unknown auth error'
-      }
+      authTests.push({
+        test: 'session_check',
+        status: 'error',
+        details: 'Session check failed',
+        error: err instanceof Error ? err.message : 'Unknown error'
+      })
     }
 
-    const results = {
-      userProfilesAccess: !profilesError,
-      userProfilesCount: profiles?.length || 0,
-      adminUserExists: !!adminUser,
-      adminUserDetails: adminUser ? {
-        id: adminUser.id,
-        email: adminUser.email,
-        role: adminUser.role,
-        is_active: adminUser.is_active
-      } : null,
-      authConnection: authConnectionTest.success,
-      authError: authConnectionTest.error
+    // Test user profile access
+    try {
+      const { data: profiles, error: profileError } = await supabase
+        .from('user_profiles')
+        .select('id, email, full_name, role')
+        .limit(1)
+
+      authTests.push({
+        test: 'profile_access',
+        status: profileError ? 'error' : 'ok',
+        details: profiles && profiles.length > 0 ? 'User profiles accessible' : 'No user profiles found',
+        error: profileError?.message
+      })
+    } catch (err) {
+      authTests.push({
+        test: 'profile_access',
+        status: 'error',
+        details: 'Profile access failed',
+        error: err instanceof Error ? err.message : 'Unknown error'
+      })
     }
 
-    const allTestsPassed = results.userProfilesAccess && results.adminUserExists && results.authConnection
-
-    console.log('✅ Auth check completed:', results)
+    const hasErrors = authTests.some(test => test.status === 'error')
 
     return NextResponse.json({
-      success: allTestsPassed,
-      message: allTestsPassed ? 'Authentication system working correctly' : 'Authentication system has issues',
-      details: results
+      status: hasErrors ? 'error' : 'success',
+      message: hasErrors ? 'Authentication issues detected' : 'Authentication system is working properly',
+      details: {
+        tests: authTests
+      }
     })
 
   } catch (error) {
-    console.error('❌ Auth check error:', error)
     return NextResponse.json({
-      success: false,
-      error: 'Authentication check failed',
+      status: 'error',
+      message: 'Authentication check failed',
       details: error instanceof Error ? error.message : 'Unknown error'
     })
   }

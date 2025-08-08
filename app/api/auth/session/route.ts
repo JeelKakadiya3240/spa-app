@@ -1,51 +1,50 @@
-import { createServerClient } from "@supabase/ssr"
-import { type NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase'
 
-export async function POST(request: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
-    const { access_token, refresh_token } = await request.json()
+    const supabase = createClient()
 
-    if (!access_token || !refresh_token) {
-      return NextResponse.json({ error: "Missing tokens" }, { status: 400 })
+    // Get current session
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+
+    if (sessionError || !session) {
+      return NextResponse.json(
+        { error: 'No active session' },
+        { status: 401 }
+      )
     }
 
-    const response = NextResponse.json({ success: true })
+    // Get user profile
+    const { data: profile, error: profileError } = await supabase
+      .from('user_profiles')
+      .select('*')
+      .eq('id', session.user.id)
+      .single()
 
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          get() {
-            return undefined
-          },
-          set(name: string, value: string, options: any) {
-            response.cookies.set({
-              name,
-              value,
-              ...options,
-            })
-          },
-          remove(name: string, options: any) {
-            response.cookies.set({
-              name,
-              value: "",
-              ...options,
-            })
-          },
-        },
+    if (profileError) {
+      console.error('Profile error:', profileError)
+      return NextResponse.json(
+        { error: 'User profile not found' },
+        { status: 404 }
+      )
+    }
+
+    return NextResponse.json({
+      success: true,
+      user: {
+        id: session.user.id,
+        email: session.user.email,
+        profile: profile
       },
-    )
-
-    // Set the session using the tokens
-    await supabase.auth.setSession({
-      access_token,
-      refresh_token,
+      session: session
     })
 
-    return response
   } catch (error) {
-    console.error("❌ Error setting session:", error)
-    return NextResponse.json({ error: "Failed to set session" }, { status: 500 })
+    console.error('Session check error:', error)
+    return NextResponse.json(
+      { error: 'Internal server error' },
+      { status: 500 }
+    )
   }
 }
