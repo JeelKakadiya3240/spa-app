@@ -1,7 +1,7 @@
 'use client'
 
-import { useSearchParams } from 'next/navigation'
-import { useFormStatus } from 'react-dom'
+import { useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { login } from '@/app/auth/actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,26 +10,31 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2 } from 'lucide-react'
 
-function SubmitButton() {
-  const { pending } = useFormStatus()
-
-  return (
-    <Button type="submit" className="w-full" disabled={pending} aria-busy={pending}>
-      {pending ? (
-        <>
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Signing in...
-        </>
-      ) : (
-        'Sign in'
-      )}
-    </Button>
-  )
-}
-
 export default function LoginPage() {
+  const router = useRouter()
   const searchParams = useSearchParams()
-  const error = searchParams.has('error')
+  const initialError = searchParams.get('error')
+
+  const [error, setError] = useState<string | null>(initialError)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setIsSubmitting(true)
+    setError(null)
+
+    const formData = new FormData(event.currentTarget)
+    const result = await login(formData)
+
+    if (result.success) {
+      // On success, redirect to the dashboard.
+      // The middleware will handle any pre-login redirect targets.
+      router.push('/dashboard')
+    } else {
+      setError(result.error || 'An unexpected error occurred.')
+      setIsSubmitting(false)
+    }
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
@@ -51,12 +56,10 @@ export default function LoginPage() {
           <CardContent>
             {error && (
               <Alert variant="destructive" className="mb-4">
-                <AlertDescription>
-                  Could not authenticate user. Please check your email and password.
-                </AlertDescription>
+                <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
-            <form action={login} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
                 <Input
@@ -66,6 +69,7 @@ export default function LoginPage() {
                   placeholder="admin@jsospa.com"
                   autoComplete="email"
                   required
+                  disabled={isSubmitting}
                 />
               </div>
               <div className="space-y-2">
@@ -77,9 +81,19 @@ export default function LoginPage() {
                   placeholder="Enter your password"
                   autoComplete="current-password"
                   required
+                  disabled={isSubmitting}
                 />
               </div>
-              <SubmitButton />
+              <Button type="submit" className="w-full" disabled={isSubmitting} aria-busy={isSubmitting}>
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Signing in...
+                  </>
+                ) : (
+                  'Sign in'
+                )}
+              </Button>
               <p className="text-center text-xs text-gray-500">
                 Demo: admin@jsospa.com / password123
               </p>

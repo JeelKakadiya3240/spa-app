@@ -2,7 +2,6 @@
 
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { headers } from 'next/headers'
 
 export async function login(formData: FormData) {
   const email = formData.get('email') as string
@@ -15,15 +14,10 @@ export async function login(formData: FormData) {
   })
 
   if (error) {
-    // To keep the URL clean, we're not passing the error as a query param anymore.
-    // The login page will just show a generic error message.
-    // A more advanced implementation could use `useFormState` to show specific errors.
-    return redirect('/login?error=true')
+    return { success: false, error: 'Could not authenticate user. Please check your credentials.' }
   }
 
-  // The middleware will handle redirecting to the intended page.
-  // Redirecting to /dashboard is a safe default.
-  return redirect('/dashboard')
+  return { success: true }
 }
 
 export async function logout() {
