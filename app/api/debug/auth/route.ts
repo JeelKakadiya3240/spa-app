@@ -28,47 +28,99 @@ export async function POST(request: NextRequest) {
     
     console.log('✅ DEBUG: Supabase connection successful')
     
-    // Step 2: Check if user exists in user_profiles
-    console.log('🔍 DEBUG: Checking user profile...')
+    // Step 2: Check database schema
+    console.log('🔍 DEBUG: Checking database schema...')
+    const { data: schemaTest, error: schemaError } = await supabase
+      .from('user_profiles')
+      .select('id, email, full_name, first_name, last_name, role, is_active, created_at')
+      .limit(1)
+    
+    if (schemaError) {
+      console.error('❌ DEBUG: Schema check failed:', schemaError)
+      return NextResponse.json({
+        success: false,
+        step: 'schema_check',
+        error: schemaError.message,
+        details: schemaError
+      })
+    }
+    
+    console.log('✅ DEBUG: Schema check successful')
+    
+    // Step 3: List all profiles for debugging
+    console.log('🔍 DEBUG: Fetching all user profiles...')
+    const { data: allProfiles, error: allProfilesError } = await supabase
+      .from('user_profiles')
+      .select('id, email, full_name, first_name, last_name, role, is_active')
+      .limit(10)
+    
+    console.log('🔍 DEBUG: All profiles in database:', allProfiles)
+    
+    // Step 4: Check if specific user exists
+    console.log('🔍 DEBUG: Checking for specific user profile...')
     const { data: userProfile, error: profileError } = await supabase
       .from('user_profiles')
       .select('*')
-      .eq('email', email.toLowerCase())
-      .single()
+      .eq('email', email.toLowerCase().trim())
+      .maybeSingle()
     
     if (profileError) {
-      console.error('❌ DEBUG: User profile not found:', profileError)
+      console.error('❌ DEBUG: User profile query error:', profileError)
+      return NextResponse.json({
+        success: false,
+        step: 'profile_check',
+        error: 'User profile query failed',
+        details: profileError,
+        allProfiles: allProfiles,
+        searchedEmail: email.toLowerCase().trim()
+      })
+    }
+    
+    if (!userProfile) {
+      console.error('❌ DEBUG: User profile not found for email:', email.toLowerCase().trim())
       return NextResponse.json({
         success: false,
         step: 'profile_check',
         error: 'User profile not found',
-        details: profileError,
-        suggestion: 'User may not exist in user_profiles table'
+        details: {
+          searchedEmail: email.toLowerCase().trim(),
+          availableEmails: allProfiles?.map(p => p.email) || []
+        },
+        allProfiles: allProfiles,
+        suggestion: 'Check if email matches exactly or if user exists in user_profiles table'
       })
     }
     
     console.log('✅ DEBUG: User profile found:', {
       id: userProfile.id,
       email: userProfile.email,
+      full_name: userProfile.full_name,
       role: userProfile.role,
       is_active: userProfile.is_active
     })
     
-    // Step 3: Check if user is active
+    // Step 5: Check if user is active
     if (!userProfile.is_active) {
       console.warn('⚠️ DEBUG: User account is inactive')
       return NextResponse.json({
         success: false,
         step: 'active_check',
         error: 'User account is inactive',
-        userProfile: userProfile
+        userProfile: {
+          id: userProfile.id,
+          email: userProfile.email,
+          full_name: userProfile.full_name,
+          role: userProfile.role,
+          is_active: userProfile.is_active,
+          deactivated_at: userProfile.deactivated_at
+        }
       })
     }
     
-    // Step 4: Test Supabase Auth
+    // Step 6: Test Supabase Auth
     console.log('🔍 DEBUG: Testing Supabase Auth...')
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: email.toLowerCase(),
+      email: email.toLowerCase().trim(),
       password: password
     })
     
@@ -79,8 +131,14 @@ export async function POST(request: NextRequest) {
         step: 'auth',
         error: authError.message,
         details: authError,
-        userProfile: userProfile,
-        suggestion: 'Check if user exists in Supabase Auth or password is correct'
+        userProfile: {
+          id: userProfile.id,
+          email: userProfile.email,
+          full_name: userProfile.full_name,
+          role: userProfile.role,
+          is_active: userProfile.is_active
+        },
+        suggestion: 'User profile exists but Supabase Auth failed. Check if user exists in Supabase Auth or password is correct'
       })
     }
     
@@ -89,7 +147,7 @@ export async function POST(request: NextRequest) {
       email: authData.user?.email
     })
     
-    // Step 5: Check session
+    // Step 7: Check session
     console.log('🔍 DEBUG: Checking session...')
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
     
@@ -110,14 +168,24 @@ export async function POST(request: NextRequest) {
     
     return NextResponse.json({
       success: true,
-      message: 'All authentication steps passed',
-      userProfile: userProfile,
+      message: 'All authentication steps passed successfully!',
+      userProfile: {
+        id: userProfile.id,
+        email: userProfile.email,
+        full_name: userProfile.full_name,
+        first_name: userProfile.first_name,
+        last_name: userProfile.last_name,
+        role: userProfile.role,
+        is_active: userProfile.is_active,
+        view_all_locations: userProfile.view_all_locations
+      },
       authUser: {
         id: authData.user?.id,
         email: authData.user?.email
       },
       steps: [
         '✅ Supabase connection',
+        '✅ Database schema check',
         '✅ User profile found',
         '✅ User is active',
         '✅ Supabase Auth successful',
