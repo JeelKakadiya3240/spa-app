@@ -53,7 +53,10 @@ const AvatarInitials = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <span
     ref={ref}
-    className={cn("text-sm font-medium text-muted-foreground", className)}
+    className={cn(
+      "flex h-full w-full items-center justify-center rounded-full bg-blue-500 text-white text-sm font-medium",
+      className
+    )}
     {...props}
   >
     {children}

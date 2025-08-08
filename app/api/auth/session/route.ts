@@ -3,36 +3,73 @@ import { createClient } from '@/lib/supabase'
 
 export async function GET(request: NextRequest) {
   try {
+    console.log('🔍 Session check request')
+    
     const supabase = createClient()
     
-    // Get current auth user
-    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser()
+    // Get current session
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
     
-    if (authError || !authUser) {
-      return NextResponse.json({ user: null, session: null })
+    if (sessionError) {
+      console.error('❌ Session error:', sessionError)
+      return NextResponse.json(
+        { success: false, error: sessionError.message },
+        { status: 401 }
+      )
+    }
+    
+    if (!session || !session.user) {
+      console.log('❌ No active session')
+      return NextResponse.json(
+        { success: false, error: 'No active session' },
+        { status: 401 }
+      )
     }
     
     // Get user profile
     const { data: profile, error: profileError } = await supabase
       .from('user_profiles')
       .select('*')
-      .eq('email', authUser.email?.toLowerCase())
+      .eq('email', session.user.email?.toLowerCase())
       .eq('is_active', true)
       .maybeSingle()
-
-    if (profileError || !profile) {
-      return NextResponse.json({ user: null, session: null })
+    
+    if (profileError) {
+      console.error('❌ Profile fetch error:', profileError)
+      return NextResponse.json(
+        { success: false, error: 'Failed to fetch user profile' },
+        { status: 500 }
+      )
     }
     
-    // Get session
-    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+    if (!profile) {
+      console.log('❌ No user profile found')
+      return NextResponse.json(
+        { success: false, error: 'User profile not found or inactive' },
+        { status: 404 }
+      )
+    }
     
-    return NextResponse.json({ 
-      user: profile, 
-      session: sessionError ? null : session 
+    console.log('✅ Session valid:', { 
+      userId: profile.id, 
+      email: profile.email, 
+      role: profile.role 
     })
+    
+    return NextResponse.json({
+      success: true,
+      user: profile,
+      session: {
+        access_token: session.access_token,
+        expires_at: session.expires_at
+      }
+    })
+    
   } catch (error) {
-    console.error('Session error:', error)
-    return NextResponse.json({ user: null, session: null })
+    console.error('❌ Session API error:', error)
+    return NextResponse.json(
+      { success: false, error: 'Internal server error' },
+      { status: 500 }
+    )
   }
 }
