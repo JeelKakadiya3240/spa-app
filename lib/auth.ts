@@ -1,119 +1,88 @@
-import { createClient } from '@/lib/supabase'
+'use client'
 
+// This is the type for the user profile data we expect from the session API
 export interface UserProfile {
   id: string
-  email: string
-  role: 'admin' | 'manager' | 'staff' | 'aesthetician' | 'consultant'
-  first_name: string | null
-  last_name: string | null
   full_name: string | null
-  created_at: string
-  updated_at: string
-  current_location_id: string | null
-  view_all_locations: boolean
+  email: string
+  role: string
   is_active: boolean
-  primary_location_id: string | null
-  phone: string | null
-  location_ids: string[] | null
-  deactivated_at: string | null
-  deactivated_by: string | null
-  reactivated_at: string | null
-  reactivated_by: string | null
+  // Add other fields from your user_profiles table as needed
 }
 
-export interface AuthResponse {
+// This is the return type for our auth functions
+interface AuthResponse {
   success: boolean
-  user?: UserProfile
   error?: string
-  step?: string
-  details?: any
-  suggestion?: string
+  user?: UserProfile
 }
 
-// NOTE: This function is for client-side programmatic login.
-// The current /login page uses a standard form POST, which is handled by /api/auth/login directly.
+// Sign-in function
 export async function signIn(email: string, password: string): Promise<AuthResponse> {
   try {
     const response = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email.toLowerCase().trim(), password }),
+      body: JSON.stringify({ email, password }),
     })
 
-    if (response.redirected) {
-      window.location.href = response.url
-      return { success: true }
-    }
-    
     const data = await response.json()
+
     if (!response.ok || !data.success) {
-      return { success: false, error: data.error || 'Login failed' }
+      return { success: false, error: data.error || 'Login failed due to an unknown server issue.' }
     }
-    
+
     return { success: true, user: data.user }
   } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown auth error' }
+    console.error('signIn fetch error:', error)
+    // This catch block handles network errors or if the response is not valid JSON
+    return { success: false, error: 'A network or server error occurred. Please try again.' }
   }
 }
 
-// Centralized sign out function
-export async function signOut(): Promise<{ success: boolean; error?: string }> {
+// Sign-out function
+export async function signOut(): Promise<void> {
   try {
-    const response = await fetch('/api/auth/signout', { method: 'POST' })
-    if (!response.ok) {
-      throw new Error('Sign out failed')
-    }
-    window.location.href = '/login' // Hard redirect to clear state
-    return { success: true }
+    await fetch('/api/auth/signout', { method: 'POST' })
   } catch (error) {
-    console.error('❌ Sign out error:', error)
-    window.location.href = '/login' // Force redirect
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' }
+    console.error('signOut error:', error)
   }
+  // Regardless of API success, redirect to login to ensure user is logged out on the client
+  window.location.href = '/login'
 }
 
-// Get current user (client-side) - The single source of truth.
-export async function getCurrentUser(): Promise<UserProfile | null> {
+// Get current user session from the server
+export async function getCurrentUser(): Promise<AuthResponse> {
   try {
     const response = await fetch('/api/auth/session')
-    if (!response.ok) return null
+    
+    if (!response.ok) {
+      return { success: false, error: `Server responded with ${response.status}` }
+    }
+
     const data = await response.json()
-    return data.success && data.user ? data.user : null
+
+    if (!data.success) {
+      return { success: false, error: data.error || 'Not authenticated' }
+    }
+
+    return { success: true, user: data.user }
   } catch (error) {
-    console.error('Get current user error:', error)
-    return null
+    console.error('getCurrentUser error:', error)
+    return { success: false, error: 'Failed to fetch session due to a network error.' }
   }
 }
 
-// Check if user is authenticated
-export async function isAuthenticated(): Promise<boolean> {
-  const user = await getCurrentUser()
-  return user !== null
-}
-
-// Get user session from Supabase client
-export async function getSession() {
-  const supabase = createClient()
-  const { data: { session }, error } = await supabase.auth.getSession()
-  if (error) {
-    console.error('Get Supabase session error:', error)
-    return null
-  }
-  return session
-}
-
-// Check user role
+// Helper functions for role checks
 export function hasRole(user: UserProfile | null, roles: string[]): boolean {
   if (!user) return false
   return roles.includes(user.role)
 }
 
-// Check if user is admin
 export function isAdmin(user: UserProfile | null): boolean {
   return hasRole(user, ['admin'])
 }
 
-// Check if user is manager or admin
 export function isManagerOrAdmin(user: UserProfile | null): boolean {
   return hasRole(user, ['admin', 'manager'])
 }

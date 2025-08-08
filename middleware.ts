@@ -1,43 +1,51 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
+import { createClient } from '@/lib/supabase/middleware'
 
-// 1) Public and protected routes
-const protectedRoutes = ['/dashboard', '/admin', '/appointments', '/users', '/packages', '/reports']
-const publicRoutes = ['/', '/login', '/first-visit']
+export async function middleware(request: NextRequest) {
+  // This creates a client and a response object that will be updated with cookies.
+  const { supabase, response } = createClient(request)
 
-// Helper: detect any Supabase auth token cookie (sb-*-auth-token)
-function hasSupabaseAuthCookie(req: NextRequest) {
-  const cookies = req.cookies.getAll()
-  return cookies.some((c) => c.name.startsWith('sb-') && c.name.endsWith('-auth-token'))
-}
+  // This refreshes the session and updates the cookies in the `response` object.
+  const { data: { session } } = await supabase.auth.getSession()
 
-export default function middleware(req: NextRequest) {
-  const { pathname } = req.nextUrl
+  const { pathname } = request.nextUrl
 
-  // Only run for app routes (matcher below excludes /api and static)
-  const isProtected = protectedRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))
-  const isPublic = publicRoutes.includes(pathname)
+  const isAuthRoute = pathname === '/login'
 
-  // Read optimistic auth cookies (no DB calls here) [^1][^2]
-  const hasCustomAuth = req.cookies.get('spa-auth-verified')?.value === 'true'
-  const hasSbAuth = hasSupabaseAuthCookie(req)
-  const isAuthed = hasCustomAuth || hasSbAuth
+  // If the user is logged in and tries to access an auth route like /login, redirect them to the dashboard.
+  if (session && isAuthRoute) {
+    return NextResponse.redirect(new URL('/dashboard', request.url))
+  }
 
-  // Protected route without auth -> redirect to /login
-  if (isProtected && !isAuthed) {
-    const url = new URL('/login', req.url)
+  // If the user is not logged in and is trying to access any route other than an auth route, redirect them to login.
+  if (!session && !isAuthRoute) {
+    // Allow access to the root page if it's a public landing page.
+    // And other public pages like first-visit.
+    if (pathname === '/' || pathname.startsWith('/first-visit')) {
+        return response;
+    }
+    
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
     url.searchParams.set('redirect', pathname)
     return NextResponse.redirect(url)
   }
 
-  // Authenticated user visiting public route -> send to dashboard
-  if (isPublic && isAuthed && !pathname.startsWith('/dashboard')) {
-    return NextResponse.redirect(new URL('/dashboard', req.url))
-  }
-
-  return NextResponse.next()
+  // If we are not redirecting, we must return the `response` object
+  // from our `createClient` helper. This is because it has been
+  // updated with the latest session cookie.
+  return response
 }
 
-// 2) Do not run on api and static assets (per Next.js guidance) [^1][^2]
 export const config = {
-  matcher: ['/((?!api|_next/static|_next/image|.*\\.(?:png|jpg|jpeg|gif|svg|ico|css|js|map)$).*)'],
+  matcher: [
+    /*
+     * Match all request paths except for the ones starting with:
+     * - api (API routes)
+     * - _next/static (static files)
+     * - _next/image (image optimization files)
+     * - favicon.ico (favicon file)
+     */
+    '/((?!api|_next/static|_next/image|favicon.ico).*)',
+  ],
 }

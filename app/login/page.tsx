@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { useFormStatus } from 'react-dom'
+import { login } from '@/app/auth/actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,15 +10,26 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2 } from 'lucide-react'
 
+function SubmitButton() {
+  const { pending } = useFormStatus()
+
+  return (
+    <Button type="submit" className="w-full" disabled={pending} aria-busy={pending}>
+      {pending ? (
+        <>
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          Signing in...
+        </>
+      ) : (
+        'Sign in'
+      )}
+    </Button>
+  )
+}
+
 export default function LoginPage() {
   const searchParams = useSearchParams()
-  const redirectTo = searchParams.get('redirect') || '/dashboard'
-  const error = searchParams.get('error') || ''
-  const [submitting, setSubmitting] = useState(false)
-
-  const onSubmit = () => {
-    setSubmitting(true)
-  }
+  const error = searchParams.has('error')
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
@@ -39,17 +51,12 @@ export default function LoginPage() {
           <CardContent>
             {error && (
               <Alert variant="destructive" className="mb-4">
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>
+                  Could not authenticate user. Please check your email and password.
+                </AlertDescription>
               </Alert>
             )}
-
-            <form
-              action={`/api/auth/login?redirect=${encodeURIComponent(redirectTo)}`}
-              method="POST"
-              onSubmit={onSubmit}
-              className="space-y-4"
-              noValidate
-            >
+            <form action={login} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
                 <Input
@@ -61,7 +68,6 @@ export default function LoginPage() {
                   required
                 />
               </div>
-
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
                 <Input
@@ -73,18 +79,7 @@ export default function LoginPage() {
                   required
                 />
               </div>
-
-              <Button type="submit" className="w-full" disabled={submitting} aria-busy={submitting}>
-                {submitting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Signing in...
-                  </>
-                ) : (
-                  'Sign in'
-                )}
-              </Button>
-
+              <SubmitButton />
               <p className="text-center text-xs text-gray-500">
                 Demo: admin@jsospa.com / password123
               </p>
