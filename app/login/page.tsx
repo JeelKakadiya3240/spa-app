@@ -7,8 +7,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Loader2, AlertCircle } from 'lucide-react'
-import { login } from '@/app/auth/actions'
+import { Badge } from '@/components/ui/badge'
+import { Loader2, AlertCircle, Zap } from 'lucide-react'
+import { signIn } from '@/lib/auth'
+import { isDevelopmentMode, isV0Environment } from '@/lib/dev-mode'
 
 export default function LoginPage() {
   const [email, setEmail] = useState('admin@jsospa.com')
@@ -19,6 +21,9 @@ export default function LoginPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const redirectTo = searchParams.get('redirect') || '/dashboard'
+  
+  const devMode = isDevelopmentMode()
+  const v0Mode = isV0Environment()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -26,17 +31,21 @@ export default function LoginPage() {
     setError(null)
 
     try {
-      const result = await login(email, password)
+      console.log('🔐 Attempting login with:', { email, devMode, v0Mode })
+      
+      const result = await signIn(email, password)
+      
+      console.log('🔐 Login result:', result)
       
       if (result.success) {
-        // Successful login - redirect to intended destination
+        console.log('✅ Login successful, redirecting to:', redirectTo)
         router.push(redirectTo)
       } else {
         setError(result.error || 'Login failed')
       }
     } catch (error) {
+      console.error('❌ Login error:', error)
       setError('An unexpected error occurred. Please try again.')
-      console.error('Login error:', error)
     } finally {
       setIsLoading(false)
     }
@@ -45,11 +54,32 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8">
+        {devMode && (
+          <div className="text-center">
+            <Badge variant="secondary" className="bg-yellow-100 text-yellow-800 border-yellow-300">
+              {v0Mode ? (
+                <>
+                  <Zap className="h-3 w-3 mr-1" />
+                  V0 Mock Mode Active
+                </>
+              ) : (
+                <>
+                  <Zap className="h-3 w-3 mr-1" />
+                  Development Mode Active
+                </>
+              )}
+            </Badge>
+          </div>
+        )}
+
         <Card>
           <CardHeader className="space-y-1">
             <CardTitle className="text-2xl text-center">Sign in to your account</CardTitle>
             <CardDescription className="text-center">
-              Enter your email and password to access the spa management system
+              {devMode ? 
+                'Mock authentication enabled - use any test account below' :
+                'Enter your email and password to access the spa management system'
+              }
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -104,6 +134,18 @@ export default function LoginPage() {
                 )}
               </Button>
             </form>
+
+            {devMode && (
+              <div className="mt-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+                <h3 className="text-sm font-medium text-yellow-800 mb-2">Test Accounts:</h3>
+                <div className="space-y-1 text-xs text-yellow-700">
+                  <div>👑 admin@jsospa.com / password123</div>
+                  <div>👔 manager@jsospa.com / password123</div>
+                  <div>👤 staff@jsospa.com / password123</div>
+                  <div>🧑‍💼 client@jsospa.com / password123</div>
+                </div>
+              </div>
+            )}
 
             <div className="mt-6 text-center">
               <Button

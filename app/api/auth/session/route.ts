@@ -1,9 +1,9 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceRoleClient } from '@/lib/supabase/service-role'
 import { isDevelopmentMode, mockAuth } from '@/lib/dev-mode'
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     // Use mock session in development mode
     if (isDevelopmentMode()) {
@@ -12,7 +12,7 @@ export async function GET() {
       
       if (!result.success) {
         return NextResponse.json(
-          { success: false, error: result.error || 'No mock session found' },
+          { success: false, error: result.error },
           { status: 401 }
         )
       }
@@ -27,10 +27,9 @@ export async function GET() {
 
     // Production session check with Supabase
     const supabase = createClient()
-    
     const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-    
-    if (sessionError || !session?.user) {
+
+    if (sessionError || !session) {
       return NextResponse.json(
         { success: false, error: 'No active session' },
         { status: 401 }
@@ -66,7 +65,7 @@ export async function GET() {
     return NextResponse.json(
       { 
         success: false, 
-        error: error instanceof Error ? error.message : 'Session check failed'
+        error: error instanceof Error ? error.message : 'An unexpected error occurred'
       },
       { status: 500 }
     )

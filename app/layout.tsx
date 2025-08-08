@@ -9,7 +9,7 @@ const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
   title: 'JSO Spa Management System',
-  description: 'Comprehensive spa management and booking system',
+  description: 'Complete spa management solution with booking, treatments, and client management',
     generator: 'v0.dev'
 }
 

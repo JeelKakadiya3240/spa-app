@@ -2,31 +2,31 @@
 
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { Zap } from 'lucide-react'
 import { isDevelopmentMode, isV0Environment } from '@/lib/dev-mode'
-import { Settings, Zap } from 'lucide-react'
 
 export function DevModeIndicator() {
-  const [showIndicator, setShowIndicator] = useState(false)
-  const [isV0, setIsV0] = useState(false)
+  const [devMode, setDevMode] = useState(false)
+  const [v0Mode, setV0Mode] = useState(false)
 
   useEffect(() => {
-    setShowIndicator(isDevelopmentMode())
-    setIsV0(isV0Environment())
+    setDevMode(isDevelopmentMode())
+    setV0Mode(isV0Environment())
   }, [])
 
-  if (!showIndicator) return null
+  if (!devMode) return null
 
   return (
     <div className="fixed top-4 right-4 z-50">
       <Badge variant="secondary" className="bg-yellow-100 text-yellow-800 border-yellow-300">
-        {isV0 ? (
+        {v0Mode ? (
           <>
             <Zap className="h-3 w-3 mr-1" />
             V0 Mock Mode
           </>
         ) : (
           <>
-            <Settings className="h-3 w-3 mr-1" />
+            <Zap className="h-3 w-3 mr-1" />
             Dev Mode
           </>
         )}

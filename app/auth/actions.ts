@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceRoleClient } from '@/lib/supabase/service-role'
@@ -7,16 +8,17 @@ import { createServiceRoleClient } from '@/lib/supabase/service-role'
 export async function login(email: string, password: string) {
   const supabase = createClient()
 
-  const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-    email: email.toLowerCase().trim(),
-    password: password
-  })
+  // type-casting here for convenience
+  // in practice, you should validate your inputs
+  const data = {
+    email: email as string,
+    password: password as string,
+  }
 
-  if (authError || !authData.user) {
-    return {
-      success: false,
-      error: authError?.message || 'Invalid credentials'
-    }
+  const { error } = await supabase.auth.signInWithPassword(data)
+
+  if (error) {
+    return { success: false, error: error.message }
   }
 
   // Get user profile
@@ -24,25 +26,41 @@ export async function login(email: string, password: string) {
   const { data: profile, error: profileError } = await serviceClient
     .from('user_profiles')
     .select('*')
-    .eq('id', authData.user.id)
+    .eq('email', email.toLowerCase().trim())
     .eq('is_active', true)
     .single()
 
   if (profileError || !profile) {
-    return {
-      success: false,
-      error: 'User profile not found or inactive'
-    }
+    return { success: false, error: 'User profile not found or inactive' }
   }
 
-  return {
-    success: true,
-    user: profile
-  }
+  revalidatePath('/', 'layout')
+  return { success: true, user: profile }
 }
 
-export async function logout() {
+export async function signup(formData: FormData) {
+  const supabase = createClient()
+
+  // type-casting here for convenience
+  // in practice, you should validate your inputs
+  const data = {
+    email: formData.get('email') as string,
+    password: formData.get('password') as string,
+  }
+
+  const { error } = await supabase.auth.signUp(data)
+
+  if (error) {
+    redirect('/error')
+  }
+
+  revalidatePath('/', 'layout')
+  redirect('/')
+}
+
+export async function signout() {
   const supabase = createClient()
   await supabase.auth.signOut()
+  revalidatePath('/', 'layout')
   redirect('/login')
 }
