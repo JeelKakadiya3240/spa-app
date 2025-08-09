@@ -171,12 +171,12 @@ export async function requireAuth(): Promise<User> {
 }
 
 // Require specific role
-export async function requireRole(requiredRole: string): Promise<User> {
+export async function requireRole(requiredRoles: string[]): Promise<{ user: User; role: string }> {
   const user = await requireAuth()
 
-  if (user.role !== requiredRole) {
-    throw new Error(`Role '${requiredRole}' required`)
+  if (!requiredRoles.includes(user.role)) {
+    throw new Error(`One of roles [${requiredRoles.join(", ")}] required`)
   }
 
-  return user
+  return { user, role: user.role }
 }
