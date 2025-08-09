@@ -1,12 +1,15 @@
 "use client"
 
+import { useRouter } from "next/navigation"
+import { redirect } from "next/navigation"
+import { getSessionAndRole } from "@/lib/auth"
+
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Loader2, Users, MapPin, Calendar, Scissors, LogOut } from "lucide-react"
-import { getCurrentUser, signOut } from "@/lib/auth"
-import { useRouter } from "next/navigation"
+import { signOut } from "@/lib/auth"
 import type { UserProfile } from "@/lib/auth"
 
 interface DashboardStats {
@@ -16,8 +19,22 @@ interface DashboardStats {
   treatments: number
 }
 
-export default function DashboardPage() {
-  const [user, setUser] = useState<any>(null)
+export default async function DashboardPage() {
+  const { user, role } = await getSessionAndRole()
+
+  if (!user) {
+    redirect("/login")
+  }
+
+  // Route based on role
+  if (role === "admin" || role === "owner") {
+    redirect("/dashboard/admin")
+  } else if (role === "manager") {
+    redirect("/dashboard/manager")
+  } else {
+    redirect("/dashboard/staff")
+  }
+
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -27,30 +44,14 @@ export default function DashboardPage() {
   useEffect(() => {
     const loadDashboard = async () => {
       try {
-        // Get current user
-        const { user: currentUser, profile: userProfile } = await getCurrentUser()
-
-        if (!currentUser) {
-          router.push("/login")
-          return
-        }
-
-        setUser(currentUser)
-        setProfile(userProfile)
-
         // Fetch dashboard stats
-        try {
-          const response = await fetch("/api/dashboard/stats")
-          if (response.ok) {
-            const data = await response.json()
-            setStats(data.data)
-          }
-        } catch (error) {
-          console.error("Failed to fetch dashboard stats:", error)
+        const response = await fetch("/api/dashboard/stats")
+        if (response.ok) {
+          const data = await response.json()
+          setStats(data.data)
         }
       } catch (error) {
-        console.error("Failed to load dashboard:", error)
-        router.push("/login")
+        console.error("Failed to fetch dashboard stats:", error)
       } finally {
         setIsLoading(false)
       }
@@ -77,10 +78,6 @@ export default function DashboardPage() {
         <Loader2 className="h-8 w-8 animate-spin" />
       </div>
     )
-  }
-
-  if (!user) {
-    return null // Will redirect to login
   }
 
   const getRoleBadgeColor = (role: string) => {
@@ -110,9 +107,9 @@ export default function DashboardPage() {
             </div>
             <div className="flex items-center space-x-4">
               <div className="text-right">
-                <p className="text-sm font-medium text-gray-900">{profile?.full_name || user.email}</p>
+                <p className="text-sm font-medium text-gray-900">{user.full_name || user.email}</p>
                 <div className="flex items-center justify-end mt-1">
-                  <Badge className={getRoleBadgeColor(profile?.role || "client")}>{profile?.role || "client"}</Badge>
+                  <Badge className={getRoleBadgeColor(role || "client")}>{role || "client"}</Badge>
                 </div>
               </div>
               <Button variant="outline" onClick={handleSignOut} disabled={isSigningOut}>
@@ -182,18 +179,40 @@ export default function DashboardPage() {
                 <CardDescription>Common tasks and shortcuts</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Button className="w-full justify-start bg-transparent" variant="outline">
+                <Button
+                  className="w-full justify-start bg-transparent"
+                  variant="outline"
+                  onClick={() => router.push("/appointments")}
+                >
                   <Calendar className="mr-2 h-4 w-4" />
                   View Today's Appointments
                 </Button>
-                <Button className="w-full justify-start bg-transparent" variant="outline">
+                <Button
+                  className="w-full justify-start bg-transparent"
+                  variant="outline"
+                  onClick={() => router.push("/clients")}
+                >
                   <Users className="mr-2 h-4 w-4" />
-                  Add New Client
+                  Manage Clients
                 </Button>
-                <Button className="w-full justify-start bg-transparent" variant="outline">
+                <Button
+                  className="w-full justify-start bg-transparent"
+                  variant="outline"
+                  onClick={() => router.push("/treatments")}
+                >
                   <Scissors className="mr-2 h-4 w-4" />
-                  Book Treatment
+                  View Treatments
                 </Button>
+                {role === "admin" && (
+                  <Button
+                    className="w-full justify-start bg-transparent"
+                    variant="outline"
+                    onClick={() => router.push("/admin/locations")}
+                  >
+                    <MapPin className="mr-2 h-4 w-4" />
+                    Manage Locations
+                  </Button>
+                )}
               </CardContent>
             </Card>
 

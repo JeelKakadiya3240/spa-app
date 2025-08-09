@@ -1,4 +1,6 @@
-import { createClient as createSupabaseClient } from "@supabase/supabase-js"
+import { createBrowserClient } from "@supabase/ssr"
+import { createServerClient } from "@supabase/ssr"
+import { cookies } from "next/headers"
 
 export type Database = {
   public: {
@@ -7,9 +9,9 @@ export type Database = {
         Row: {
           id: string
           email: string
-          full_name: string
-          role: "admin" | "manager" | "staff" | "client"
+          full_name: string | null
           phone: string | null
+          role: string
           is_active: boolean
           current_location_id: string | null
           view_all_locations: boolean
@@ -19,9 +21,9 @@ export type Database = {
         Insert: {
           id: string
           email: string
-          full_name: string
-          role?: "admin" | "manager" | "staff" | "client"
+          full_name?: string | null
           phone?: string | null
+          role?: string
           is_active?: boolean
           current_location_id?: string | null
           view_all_locations?: boolean
@@ -31,9 +33,9 @@ export type Database = {
         Update: {
           id?: string
           email?: string
-          full_name?: string
-          role?: "admin" | "manager" | "staff" | "client"
+          full_name?: string | null
           phone?: string | null
+          role?: string
           is_active?: boolean
           current_location_id?: string | null
           view_all_locations?: boolean
@@ -46,7 +48,7 @@ export type Database = {
           id: string
           name: string
           slug: string
-          address: string
+          address: string | null
           phone: string | null
           email: string | null
           is_active: boolean
@@ -57,7 +59,7 @@ export type Database = {
           id?: string
           name: string
           slug: string
-          address: string
+          address?: string | null
           phone?: string | null
           email?: string | null
           is_active?: boolean
@@ -68,7 +70,7 @@ export type Database = {
           id?: string
           name?: string
           slug?: string
-          address?: string
+          address?: string | null
           phone?: string | null
           email?: string | null
           is_active?: boolean
@@ -76,102 +78,61 @@ export type Database = {
           updated_at?: string
         }
       }
-      clients: {
+      client_profiles: {
         Row: {
           id: string
-          first_name: string
-          last_name: string
+          full_name: string
           email: string
-          phone: string
+          phone: string | null
           date_of_birth: string | null
-          address: string | null
+          membership_type: string | null
+          membership_number: string | null
           emergency_contact_name: string | null
           emergency_contact_phone: string | null
           medical_conditions: string | null
           allergies: string | null
-          preferred_location_id: string | null
+          marketing_consent: boolean
+          total_visits: number
+          last_visit: string | null
           is_active: boolean
           created_at: string
           updated_at: string
         }
         Insert: {
           id?: string
-          first_name: string
-          last_name: string
+          full_name: string
           email: string
-          phone: string
+          phone?: string | null
           date_of_birth?: string | null
-          address?: string | null
+          membership_type?: string | null
+          membership_number?: string | null
           emergency_contact_name?: string | null
           emergency_contact_phone?: string | null
           medical_conditions?: string | null
           allergies?: string | null
-          preferred_location_id?: string | null
+          marketing_consent?: boolean
+          total_visits?: number
+          last_visit?: string | null
           is_active?: boolean
           created_at?: string
           updated_at?: string
         }
         Update: {
           id?: string
-          first_name?: string
-          last_name?: string
+          full_name?: string
           email?: string
-          phone?: string
+          phone?: string | null
           date_of_birth?: string | null
-          address?: string | null
+          membership_type?: string | null
+          membership_number?: string | null
           emergency_contact_name?: string | null
           emergency_contact_phone?: string | null
           medical_conditions?: string | null
           allergies?: string | null
-          preferred_location_id?: string | null
+          marketing_consent?: boolean
+          total_visits?: number
+          last_visit?: string | null
           is_active?: boolean
-          created_at?: string
-          updated_at?: string
-        }
-      }
-      appointments: {
-        Row: {
-          id: string
-          client_id: string
-          location_id: string
-          treatment_id: string
-          staff_id: string | null
-          appointment_date: string
-          start_time: string
-          end_time: string
-          status: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
-          notes: string | null
-          total_amount: number | null
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          id?: string
-          client_id: string
-          location_id: string
-          treatment_id: string
-          staff_id?: string | null
-          appointment_date: string
-          start_time: string
-          end_time: string
-          status?: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
-          notes?: string | null
-          total_amount?: number | null
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          id?: string
-          client_id?: string
-          location_id?: string
-          treatment_id?: string
-          staff_id?: string | null
-          appointment_date?: string
-          start_time?: string
-          end_time?: string
-          status?: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
-          notes?: string | null
-          total_amount?: number | null
           created_at?: string
           updated_at?: string
         }
@@ -211,53 +172,129 @@ export type Database = {
           updated_at?: string
         }
       }
+      appointments: {
+        Row: {
+          id: string
+          client_id: string | null
+          location_id: string | null
+          treatment_id: string | null
+          staff_id: string | null
+          appointment_date: string
+          start_time: string
+          end_time: string
+          status: string
+          notes: string | null
+          total_amount: number | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          client_id?: string | null
+          location_id?: string | null
+          treatment_id?: string | null
+          staff_id?: string | null
+          appointment_date: string
+          start_time: string
+          end_time: string
+          status?: string
+          notes?: string | null
+          total_amount?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          client_id?: string | null
+          location_id?: string | null
+          treatment_id?: string | null
+          staff_id?: string | null
+          appointment_date?: string
+          start_time?: string
+          end_time?: string
+          status?: string
+          notes?: string | null
+          total_amount?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+      }
+    }
+    Functions: {
+      current_user_context: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          user_id: string | null
+          role: string | null
+          current_location_id: string | null
+          view_all_locations: boolean
+          locations: Array<{ location_id: string; role: string }>
+        }
+      }
     }
   }
 }
 
-// Client-side Supabase client
-export function createClient() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-    throw new Error("Missing Supabase environment variables")
-  }
-
-  return createSupabaseClient<Database>(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-    },
-  })
+// Environment validation
+if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
+  throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable")
 }
 
-// Service role client for admin operations (server-side only)
-export function createServiceRoleClient() {
-  if (typeof window !== "undefined") {
-    throw new Error("Service role client should only be used on the server side")
-  }
+if (!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+  throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable")
+}
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
+// Client-side Supabase client
+export function createClient() {
+  return createBrowserClient<Database>(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  )
+}
 
-  if (!supabaseUrl || !supabaseServiceKey) {
-    throw new Error("Missing Supabase service role environment variables")
-  }
+// Server-side Supabase client
+export function createServerSupabaseClient() {
+  const cookieStore = cookies()
 
-  return createSupabaseClient<Database>(supabaseUrl, supabaseServiceKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
+  return createServerClient<Database>(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options))
+          } catch {
+            // The `setAll` method was called from a Server Component.
+            // This can be ignored if you have middleware refreshing
+            // user sessions.
+          }
+        },
+      },
     },
-  })
+  )
+}
+
+// Service role client - ONLY for migrations, seeds, and admin scripts
+// DO NOT use in runtime API routes or components
+export function createServiceRoleClient() {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY environment variable")
+  }
+
+  console.warn("⚠️ Service role client should only be used in migrations, seeds, or admin scripts")
+
+  return createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 }
 
 // Legacy exports for compatibility
 export const getSupabaseClient = createClient
 export const supabase = createClient()
 
-// Environment validation
+// Environment validation function
 export function validateEnvironment() {
   const requiredVars = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]
 

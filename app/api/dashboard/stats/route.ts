@@ -1,31 +1,53 @@
+import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase"
 
 export async function GET() {
   try {
     const supabase = createClient()
 
-    // Get basic stats
-    const [locationsResult, clientsResult, appointmentsResult, treatmentsResult] = await Promise.allSettled([
-      supabase.from("locations").select("count", { count: "exact" }).eq("is_active", true),
-      supabase.from("clients").select("count", { count: "exact" }).eq("is_active", true),
-      supabase.from("appointments").select("count", { count: "exact" }),
-      supabase.from("treatments").select("count", { count: "exact" }).eq("is_active", true),
+    // Check authentication
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser()
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+
+    // Get user role via RPC
+    const { data: context, error: contextError } = await supabase.rpc("current_user_context")
+
+    if (contextError) {
+      console.error("Error getting user context:", contextError)
+      return NextResponse.json({ error: "Failed to get user context" }, { status: 500 })
+    }
+
+    // Get basic stats using RLS-protected queries
+    const [locationsResult, treatmentsResult, appointmentsResult, clientsResult] = await Promise.all([
+      supabase.from("locations").select("id", { count: "exact", head: true }),
+      supabase.from("treatments").select("id", { count: "exact", head: true }),
+      supabase.from("appointments").select("id", { count: "exact", head: true }),
+      supabase.from("client_profiles").select("id", { count: "exact", head: true }),
     ])
 
     const stats = {
-      locations: locationsResult.status === "fulfilled" ? locationsResult.value.count || 0 : 0,
-      clients: clientsResult.status === "fulfilled" ? clientsResult.value.count || 0 : 0,
-      appointments: appointmentsResult.status === "fulfilled" ? appointmentsResult.value.count || 0 : 0,
-      treatments: treatmentsResult.status === "fulfilled" ? treatmentsResult.value.count || 0 : 0,
+      user: {
+        id: user.id,
+        email: user.email,
+        role: context?.role || null,
+      },
+      counts: {
+        locations: locationsResult.count || 0,
+        treatments: treatmentsResult.count || 0,
+        appointments: appointmentsResult.count || 0,
+        clients: clientsResult.count || 0,
+      },
     }
 
-    return NextResponse.json({ success: true, data: stats })
+    return NextResponse.json(stats)
   } catch (error) {
-    console.error("Error fetching dashboard stats:", error)
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to fetch dashboard stats" },
-      { status: 500 },
-    )
+    console.error("Dashboard stats error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }

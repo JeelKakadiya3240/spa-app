@@ -2,15 +2,15 @@
 
 import type React from "react"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Loader2, Eye, EyeOff } from "lucide-react"
-import { signIn, getCurrentUser } from "@/lib/auth"
+import { signIn } from "@/lib/auth"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
@@ -20,46 +20,23 @@ export default function LoginPage() {
   const [error, setError] = useState("")
   const router = useRouter()
 
-  // Check if user is already logged in
-  useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        const { user } = await getCurrentUser()
-        if (user) {
-          router.push("/dashboard")
-        }
-      } catch (error) {
-        // User not logged in, stay on login page
-        console.log("User not authenticated")
-      }
-    }
-
-    checkAuth()
-  }, [router])
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
     setError("")
 
-    console.log("🔐 Login form submitted")
-
     try {
       const result = await signIn({ email, password })
-
-      console.log("🔐 Login result:", result)
 
       if (result.success) {
         console.log("✅ Login successful, redirecting to dashboard")
         router.push("/dashboard")
-        router.refresh()
       } else {
-        console.error("❌ Login failed:", result.error)
-        setError(result.error || "Login failed. Please check your credentials.")
+        setError(result.error || "Login failed")
       }
     } catch (error) {
-      console.error("❌ Unexpected login error:", error)
-      setError("An unexpected error occurred. Please try again.")
+      console.error("Login error:", error)
+      setError("An unexpected error occurred")
     } finally {
       setIsLoading(false)
     }
@@ -75,8 +52,8 @@ export default function LoginPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl font-bold text-center">Welcome back</CardTitle>
-            <CardDescription className="text-center">Enter your credentials to access your account</CardDescription>
+            <CardTitle>Welcome Back</CardTitle>
+            <CardDescription>Enter your credentials to access the system</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-6">
@@ -86,7 +63,7 @@ export default function LoginPage() {
                 </Alert>
               )}
 
-              <div className="space-y-2">
+              <div>
                 <Label htmlFor="email">Email address</Label>
                 <Input
                   id="email"
@@ -101,7 +78,7 @@ export default function LoginPage() {
                 />
               </div>
 
-              <div className="space-y-2">
+              <div>
                 <Label htmlFor="password">Password</Label>
                 <div className="relative">
                   <Input
@@ -144,8 +121,21 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <div className="mt-6 text-center">
-              <p className="text-sm text-gray-600">Need help? Contact your system administrator for account access.</p>
+            <div className="mt-6">
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-gray-300" />
+                </div>
+                <div className="relative flex justify-center text-sm">
+                  <span className="px-2 bg-white text-gray-500">Need help?</span>
+                </div>
+              </div>
+
+              <div className="mt-6 text-center">
+                <p className="text-sm text-gray-600">
+                  Contact your administrator if you need access or have forgotten your password.
+                </p>
+              </div>
             </div>
           </CardContent>
         </Card>

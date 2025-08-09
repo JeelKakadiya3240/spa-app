@@ -8,10 +8,20 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
-import { Loader2, Plus, MapPin, Phone, Mail, Edit, Trash2 } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Loader2, Plus, Edit, Trash2, MapPin, Phone, Mail } from "lucide-react"
 import { getCurrentUser } from "@/lib/auth"
 import { useRouter } from "next/navigation"
-import type { UserProfile } from "@/lib/auth"
 
 interface Location {
   id: string
@@ -25,14 +35,23 @@ interface Location {
   updated_at: string
 }
 
+interface LocationFormData {
+  name: string
+  slug: string
+  address: string
+  phone: string
+  email: string
+}
+
 export default function AdminLocationsPage() {
-  const [user, setUser] = useState<any>(null)
-  const [profile, setProfile] = useState<UserProfile | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [isCreating, setIsCreating] = useState(false)
-  const [showCreateForm, setShowCreateForm] = useState(false)
-  const [newLocation, setNewLocation] = useState({
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [error, setError] = useState("")
+  const [success, setSuccess] = useState("")
+  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [editingLocation, setEditingLocation] = useState<Location | null>(null)
+  const [formData, setFormData] = useState<LocationFormData>({
     name: "",
     slug: "",
     address: "",
@@ -42,72 +61,133 @@ export default function AdminLocationsPage() {
   const router = useRouter()
 
   useEffect(() => {
-    const loadPage = async () => {
+    const checkAuthAndLoadData = async () => {
       try {
-        // Check authentication and admin role
-        const { user: currentUser, profile: userProfile } = await getCurrentUser()
-
-        if (!currentUser) {
+        const { user, profile } = await getCurrentUser()
+        if (!user) {
           router.push("/login")
           return
         }
 
-        if (userProfile?.role !== "admin") {
+        // Check if user has admin role
+        if (profile?.role !== "admin") {
           router.push("/dashboard")
           return
         }
 
-        setUser(currentUser)
-        setProfile(userProfile)
-
-        // Fetch locations
-        await fetchLocations()
+        await loadLocations()
       } catch (error) {
-        console.error("Failed to load admin page:", error)
+        console.error("Auth check failed:", error)
         router.push("/login")
-      } finally {
-        setIsLoading(false)
       }
     }
 
-    loadPage()
+    checkAuthAndLoadData()
   }, [router])
 
-  const fetchLocations = async () => {
+  const loadLocations = async () => {
     try {
+      setIsLoading(true)
       const response = await fetch("/api/locations")
-      if (response.ok) {
-        const data = await response.json()
-        setLocations(data.data || [])
+      const result = await response.json()
+
+      if (result.success) {
+        setLocations(result.data)
+      } else {
+        setError(result.error || "Failed to load locations")
       }
     } catch (error) {
-      console.error("Failed to fetch locations:", error)
+      setError("Failed to load locations")
+    } finally {
+      setIsLoading(false)
     }
   }
 
-  const handleCreateLocation = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setIsCreating(true)
+    setIsSubmitting(true)
+    setError("")
+    setSuccess("")
 
     try {
+      const method = editingLocation ? "PUT" : "POST"
+      const body = editingLocation ? { ...formData, id: editingLocation.id } : formData
+
       const response = await fetch("/api/locations", {
-        method: "POST",
+        method,
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(newLocation),
+        body: JSON.stringify(body),
       })
 
-      if (response.ok) {
-        await fetchLocations()
-        setShowCreateForm(false)
-        setNewLocation({ name: "", slug: "", address: "", phone: "", email: "" })
+      const result = await response.json()
+
+      if (result.success) {
+        setSuccess(editingLocation ? "Location updated successfully" : "Location created successfully")
+        setIsDialogOpen(false)
+        resetForm()
+        await loadLocations()
+      } else {
+        setError(result.error || "Failed to save location")
       }
     } catch (error) {
-      console.error("Failed to create location:", error)
+      setError("Failed to save location")
     } finally {
-      setIsCreating(false)
+      setIsSubmitting(false)
     }
+  }
+
+  const handleEdit = (location: Location) => {
+    setEditingLocation(location)
+    setFormData({
+      name: location.name,
+      slug: location.slug,
+      address: location.address,
+      phone: location.phone || "",
+      email: location.email || "",
+    })
+    setIsDialogOpen(true)
+  }
+
+  const handleDelete = async (location: Location) => {
+    if (!confirm(`Are you sure you want to delete "${location.name}"?`)) {
+      return
+    }
+
+    try {
+      const response = await fetch(`/api/locations?id=${location.id}`, {
+        method: "DELETE",
+      })
+
+      const result = await response.json()
+
+      if (result.success) {
+        setSuccess("Location deleted successfully")
+        await loadLocations()
+      } else {
+        setError(result.error || "Failed to delete location")
+      }
+    } catch (error) {
+      setError("Failed to delete location")
+    }
+  }
+
+  const resetForm = () => {
+    setFormData({
+      name: "",
+      slug: "",
+      address: "",
+      phone: "",
+      email: "",
+    })
+    setEditingLocation(null)
+  }
+
+  const handleDialogClose = () => {
+    setIsDialogOpen(false)
+    resetForm()
+    setError("")
   }
 
   const generateSlug = (name: string) => {
@@ -115,6 +195,14 @@ export default function AdminLocationsPage() {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "")
+  }
+
+  const handleNameChange = (name: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      name,
+      slug: generateSlug(name),
+    }))
   }
 
   if (isLoading) {
@@ -125,10 +213,6 @@ export default function AdminLocationsPage() {
     )
   }
 
-  if (!user || profile?.role !== "admin") {
-    return null // Will redirect
-  }
-
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
@@ -137,11 +221,10 @@ export default function AdminLocationsPage() {
           <div className="flex justify-between items-center py-6">
             <div>
               <h1 className="text-3xl font-bold text-gray-900">Locations Management</h1>
-              <p className="mt-1 text-sm text-gray-500">Manage spa locations and their details</p>
+              <p className="mt-1 text-sm text-gray-500">Manage your spa locations and settings</p>
             </div>
-            <Button onClick={() => setShowCreateForm(true)}>
-              <Plus className="h-4 w-4 mr-2" />
-              Add Location
+            <Button onClick={() => router.push("/dashboard")} variant="outline">
+              Back to Dashboard
             </Button>
           </div>
         </div>
@@ -150,150 +233,198 @@ export default function AdminLocationsPage() {
       {/* Main Content */}
       <div className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
         <div className="px-4 py-6 sm:px-0">
-          {/* Create Form */}
-          {showCreateForm && (
-            <Card className="mb-6">
-              <CardHeader>
-                <CardTitle>Add New Location</CardTitle>
-                <CardDescription>Create a new spa location</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleCreateLocation} className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="name">Location Name</Label>
-                      <Input
-                        id="name"
-                        value={newLocation.name}
-                        onChange={(e) => {
-                          const name = e.target.value
-                          setNewLocation({
-                            ...newLocation,
-                            name,
-                            slug: generateSlug(name),
-                          })
-                        }}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="slug">Slug</Label>
-                      <Input
-                        id="slug"
-                        value={newLocation.slug}
-                        onChange={(e) => setNewLocation({ ...newLocation, slug: e.target.value })}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <Label htmlFor="address">Address</Label>
-                    <Input
-                      id="address"
-                      value={newLocation.address}
-                      onChange={(e) => setNewLocation({ ...newLocation, address: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="phone">Phone</Label>
-                      <Input
-                        id="phone"
-                        value={newLocation.phone}
-                        onChange={(e) => setNewLocation({ ...newLocation, phone: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="email">Email</Label>
-                      <Input
-                        id="email"
-                        type="email"
-                        value={newLocation.email}
-                        onChange={(e) => setNewLocation({ ...newLocation, email: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex space-x-2">
-                    <Button type="submit" disabled={isCreating}>
-                      {isCreating ? (
-                        <>
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                          Creating...
-                        </>
-                      ) : (
-                        "Create Location"
+          {/* Alerts */}
+          {error && (
+            <Alert variant="destructive" className="mb-6">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+
+          {success && (
+            <Alert className="mb-6 border-green-200 bg-green-50">
+              <AlertDescription className="text-green-800">{success}</AlertDescription>
+            </Alert>
+          )}
+
+          {/* Locations Table */}
+          <Card>
+            <CardHeader>
+              <div className="flex justify-between items-center">
+                <div>
+                  <CardTitle>Locations</CardTitle>
+                  <CardDescription>Manage your spa locations and their details</CardDescription>
+                </div>
+                <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+                  <DialogTrigger asChild>
+                    <Button onClick={() => setIsDialogOpen(true)}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add Location
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="sm:max-w-[425px]">
+                    <DialogHeader>
+                      <DialogTitle>{editingLocation ? "Edit Location" : "Add New Location"}</DialogTitle>
+                      <DialogDescription>
+                        {editingLocation
+                          ? "Update the location details below."
+                          : "Enter the details for the new location."}
+                      </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleSubmit}>
+                      <div className="grid gap-4 py-4">
+                        <div className="grid gap-2">
+                          <Label htmlFor="name">Name</Label>
+                          <Input
+                            id="name"
+                            value={formData.name}
+                            onChange={(e) => handleNameChange(e.target.value)}
+                            placeholder="Enter location name"
+                            required
+                          />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="slug">Slug</Label>
+                          <Input
+                            id="slug"
+                            value={formData.slug}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, slug: e.target.value }))}
+                            placeholder="location-slug"
+                            required
+                          />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="address">Address</Label>
+                          <Input
+                            id="address"
+                            value={formData.address}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
+                            placeholder="Enter full address"
+                            required
+                          />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="phone">Phone</Label>
+                          <Input
+                            id="phone"
+                            value={formData.phone}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
+                            placeholder="Enter phone number"
+                          />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="email">Email</Label>
+                          <Input
+                            id="email"
+                            type="email"
+                            value={formData.email}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
+                            placeholder="Enter email address"
+                          />
+                        </div>
+                      </div>
+                      {error && (
+                        <Alert variant="destructive" className="mb-4">
+                          <AlertDescription>{error}</AlertDescription>
+                        </Alert>
                       )}
-                    </Button>
-                    <Button type="button" variant="outline" onClick={() => setShowCreateForm(false)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Locations Grid */}
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {locations.map((location) => (
-              <Card key={location.id}>
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-lg">{location.name}</CardTitle>
-                    <Badge variant={location.is_active ? "secondary" : "destructive"}>
-                      {location.is_active ? "Active" : "Inactive"}
-                    </Badge>
-                  </div>
-                  <CardDescription>/{location.slug}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    <div className="flex items-start space-x-2">
-                      <MapPin className="h-4 w-4 mt-0.5 text-gray-400" />
-                      <span className="text-sm text-gray-600">{location.address}</span>
-                    </div>
-                    {location.phone && (
-                      <div className="flex items-center space-x-2">
-                        <Phone className="h-4 w-4 text-gray-400" />
-                        <span className="text-sm text-gray-600">{location.phone}</span>
-                      </div>
-                    )}
-                    {location.email && (
-                      <div className="flex items-center space-x-2">
-                        <Mail className="h-4 w-4 text-gray-400" />
-                        <span className="text-sm text-gray-600">{location.email}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex space-x-2 mt-4">
-                    <Button size="sm" variant="outline">
-                      <Edit className="h-4 w-4 mr-1" />
-                      Edit
-                    </Button>
-                    <Button size="sm" variant="outline">
-                      <Trash2 className="h-4 w-4 mr-1" />
-                      Delete
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-
-          {locations.length === 0 && (
-            <Card>
-              <CardContent className="text-center py-8">
-                <MapPin className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">No locations found</h3>
-                <p className="text-gray-500 mb-4">Get started by creating your first location.</p>
-                <Button onClick={() => setShowCreateForm(true)}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Location
-                </Button>
-              </CardContent>
-            </Card>
-          )}
+                      <DialogFooter>
+                        <Button type="button" variant="outline" onClick={handleDialogClose}>
+                          Cancel
+                        </Button>
+                        <Button type="submit" disabled={isSubmitting}>
+                          {isSubmitting ? (
+                            <>
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              {editingLocation ? "Updating..." : "Creating..."}
+                            </>
+                          ) : editingLocation ? (
+                            "Update Location"
+                          ) : (
+                            "Create Location"
+                          )}
+                        </Button>
+                      </DialogFooter>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {locations.length === 0 ? (
+                <div className="text-center py-8">
+                  <MapPin className="mx-auto h-12 w-12 text-gray-400" />
+                  <h3 className="mt-2 text-sm font-medium text-gray-900">No locations</h3>
+                  <p className="mt-1 text-sm text-gray-500">Get started by creating a new location.</p>
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Address</TableHead>
+                      <TableHead>Contact</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {locations.map((location) => (
+                      <TableRow key={location.id}>
+                        <TableCell>
+                          <div>
+                            <div className="font-medium">{location.name}</div>
+                            <div className="text-sm text-gray-500">/{location.slug}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center">
+                            <MapPin className="mr-2 h-4 w-4 text-gray-400" />
+                            {location.address}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="space-y-1">
+                            {location.phone && (
+                              <div className="flex items-center text-sm">
+                                <Phone className="mr-2 h-3 w-3 text-gray-400" />
+                                {location.phone}
+                              </div>
+                            )}
+                            {location.email && (
+                              <div className="flex items-center text-sm">
+                                <Mail className="mr-2 h-3 w-3 text-gray-400" />
+                                {location.email}
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={location.is_active ? "default" : "secondary"}>
+                            {location.is_active ? "Active" : "Inactive"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex space-x-2">
+                            <Button variant="outline" size="sm" onClick={() => handleEdit(location)}>
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleDelete(location)}
+                              className="text-red-600 hover:text-red-700"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>

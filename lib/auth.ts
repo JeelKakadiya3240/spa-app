@@ -1,7 +1,22 @@
-import { createClient } from "./supabase"
-import type { Database } from "./supabase"
+import { createClient } from "@/lib/supabase/server"
+import { createClient as createBrowserClient } from "@/lib/supabase"
+import { redirect } from "next/navigation"
+import type { User } from "@supabase/supabase-js"
 
-export type UserProfile = Database["public"]["Tables"]["user_profiles"]["Row"]
+export interface UserContext {
+  user_id: string | null
+  role: string | null
+  current_location_id: string | null
+  view_all_locations: boolean
+  locations: Array<{ location_id: string; role: string }>
+}
+
+export interface SessionAndRole {
+  user: User | null
+  role: string | null
+  locations: Array<{ location_id: string; role: string }>
+  supabase: ReturnType<typeof createClient>
+}
 
 export interface SignInCredentials {
   email: string
@@ -12,14 +27,72 @@ export interface SignInResult {
   success: boolean
   error?: string
   user?: any
-  profile?: UserProfile
+  profile?: any
 }
 
+/**
+ * Get current user session and role information (server-side)
+ * This is the centralized function for server-side auth checks
+ */
+export async function getSessionAndRole(): Promise<SessionAndRole> {
+  const supabase = createClient()
+
+  try {
+    // Get current user session
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser()
+
+    if (userError || !user) {
+      return {
+        user: null,
+        role: null,
+        locations: [],
+        supabase,
+      }
+    }
+
+    // Get user context via RPC
+    const { data: context, error: contextError } = await supabase.rpc("current_user_context")
+
+    if (contextError) {
+      console.error("Error fetching user context:", contextError)
+      return {
+        user,
+        role: null,
+        locations: [],
+        supabase,
+      }
+    }
+
+    const userContext = context as UserContext
+
+    return {
+      user,
+      role: userContext.role,
+      locations: userContext.locations || [],
+      supabase,
+    }
+  } catch (error) {
+    console.error("Error in getSessionAndRole:", error)
+    return {
+      user: null,
+      role: null,
+      locations: [],
+      supabase,
+    }
+  }
+}
+
+/**
+ * Client-side sign in function
+ */
 export async function signIn({ email, password }: SignInCredentials): Promise<SignInResult> {
   try {
     console.log("🔐 Starting sign in process for:", email)
 
-    const supabase = createClient()
+    const supabase = createBrowserClient()
 
     // Sign in with Supabase Auth
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
@@ -45,7 +118,7 @@ export async function signIn({ email, password }: SignInCredentials): Promise<Si
 
     console.log("✅ Authentication successful for user:", authData.user.id)
 
-    // Try to get user profile (optional - user might not have a profile yet)
+    // Try to get user profile (should exist due to trigger)
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
@@ -55,7 +128,6 @@ export async function signIn({ email, password }: SignInCredentials): Promise<Si
 
     if (profileError) {
       console.warn("⚠️ Profile not found or error:", profileError.message)
-      // Don't fail login if profile doesn't exist
     }
 
     console.log("✅ Sign in completed successfully")
@@ -74,11 +146,14 @@ export async function signIn({ email, password }: SignInCredentials): Promise<Si
   }
 }
 
+/**
+ * Client-side sign out function
+ */
 export async function signOut() {
   try {
     console.log("🔐 Starting sign out process")
 
-    const supabase = createClient()
+    const supabase = createBrowserClient()
     const { error } = await supabase.auth.signOut()
 
     if (error) {
@@ -97,9 +172,12 @@ export async function signOut() {
   }
 }
 
+/**
+ * Get current user (client-side)
+ */
 export async function getCurrentUser() {
   try {
-    const supabase = createClient()
+    const supabase = createBrowserClient()
     const {
       data: { user },
       error,
@@ -114,7 +192,7 @@ export async function getCurrentUser() {
       return { user: null, profile: null }
     }
 
-    // Get user profile (optional)
+    // Get user profile
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
@@ -136,9 +214,12 @@ export async function getCurrentUser() {
   }
 }
 
+/**
+ * Get current session (client-side)
+ */
 export async function getSession() {
   try {
-    const supabase = createClient()
+    const supabase = createBrowserClient()
     const {
       data: { session },
       error,
@@ -159,24 +240,65 @@ export async function getSession() {
   }
 }
 
+/**
+ * Listen to auth state changes (client-side)
+ */
 export function onAuthStateChange(callback: (event: string, session: any) => void) {
-  const supabase = createClient()
+  const supabase = createBrowserClient()
   return supabase.auth.onAuthStateChange(callback)
 }
 
-// Placeholder functions for server-side auth (will be implemented in server components)
-export async function requireAuth(): Promise<UserProfile> {
-  throw new Error("requireAuth should only be used in server components")
+/**
+ * Require authentication - redirect to login if not authenticated
+ */
+export async function requireAuth(): Promise<{
+  user: User
+  role: string | null
+  supabase: ReturnType<typeof createClient>
+}> {
+  const { user, role, supabase } = await getSessionAndRole()
+
+  if (!user) {
+    redirect("/login")
+  }
+
+  return { user, role, supabase }
 }
 
-export async function requireRole(allowedRoles: UserProfile["role"][]): Promise<UserProfile> {
-  throw new Error("requireRole should only be used in server components")
+/**
+ * Require specific role - return 403 if insufficient permissions
+ */
+export async function requireRole(allowedRoles: string[]): Promise<{
+  user: User
+  role: string
+  supabase: ReturnType<typeof createClient>
+}> {
+  const { user, role, supabase } = await requireAuth()
+
+  if (!role || !allowedRoles.includes(role)) {
+    throw new Error("Insufficient permissions")
+  }
+
+  return { user, role, supabase }
 }
 
-export async function requireAdmin(): Promise<UserProfile> {
-  throw new Error("requireAdmin should only be used in server components")
+/**
+ * Check if user has admin privileges
+ */
+export function isAdmin(role: string | null): boolean {
+  return role === "admin" || role === "owner"
 }
 
-export async function requireStaff(): Promise<UserProfile> {
-  throw new Error("requireStaff should only be used in server components")
+/**
+ * Check if user has manager or higher privileges
+ */
+export function isManagerOrHigher(role: string | null): boolean {
+  return role === "admin" || role === "owner" || role === "manager"
+}
+
+/**
+ * Check if user has staff or higher privileges
+ */
+export function isStaffOrHigher(role: string | null): boolean {
+  return role === "admin" || role === "owner" || role === "manager" || role === "staff"
 }
