@@ -1,134 +1,157 @@
+"use client"
+
 import { requireRole } from "@/lib/server-auth"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Users, Settings, BarChart3, Shield, Database, UserPlus } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Users, MapPin, Calendar, Scissors, Settings, BarChart3 } from "lucide-react"
 
-// Force dynamic rendering to prevent build-time authentication
 export const dynamic = "force-dynamic"
 
 export default async function AdminDashboard() {
   const { user, role } = await requireRole(["admin", "owner"])
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="max-w-7xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Admin Dashboard</h1>
-          <p className="text-gray-600 mt-2">
-            Welcome back, {user.email} ({role})
-          </p>
+    <div className="min-h-screen bg-gray-50">
+      {/* Header */}
+      <div className="bg-white shadow">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex justify-between items-center py-6">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">Admin Dashboard</h1>
+              <p className="mt-1 text-sm text-gray-500">System administration and management</p>
+            </div>
+            <div className="flex items-center space-x-4">
+              <div className="text-right">
+                <p className="text-sm font-medium text-gray-900">{user.email}</p>
+                <div className="flex items-center justify-end mt-1">
+                  <Badge className="bg-red-100 text-red-800">{role}</Badge>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Users</CardTitle>
-              <Users className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">156</div>
-              <p className="text-xs text-muted-foreground">+12% from last month</p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Active Locations</CardTitle>
-              <Database className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">8</div>
-              <p className="text-xs text-muted-foreground">All locations operational</p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">System Health</CardTitle>
-              <Shield className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">99.9%</div>
-              <p className="text-xs text-muted-foreground">Uptime this month</p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Revenue</CardTitle>
-              <BarChart3 className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">$45,231</div>
-              <p className="text-xs text-muted-foreground">+20.1% from last month</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>System Administration</CardTitle>
-              <CardDescription>Manage system-wide settings and configurations</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-4">
-                <Button className="h-20 flex flex-col items-center justify-center">
-                  <Users className="h-6 w-6 mb-2" />
+      {/* Main Content */}
+      <div className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+        <div className="px-4 py-6 sm:px-0">
+          {/* Admin Actions */}
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 mb-8">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <Users className="mr-2 h-5 w-5" />
                   User Management
+                </CardTitle>
+                <CardDescription>Manage staff accounts and permissions</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button className="w-full" onClick={() => (window.location.href = "/users")}>
+                  Manage Users
                 </Button>
-                <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
-                  <Settings className="h-6 w-6 mb-2" />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <MapPin className="mr-2 h-5 w-5" />
+                  Location Management
+                </CardTitle>
+                <CardDescription>Configure spa locations and settings</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button className="w-full" onClick={() => (window.location.href = "/admin/locations")}>
+                  Manage Locations
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <Scissors className="mr-2 h-5 w-5" />
+                  Treatment Management
+                </CardTitle>
+                <CardDescription>Configure treatments and services</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button className="w-full" onClick={() => (window.location.href = "/admin/treatments")}>
+                  Manage Treatments
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <BarChart3 className="mr-2 h-5 w-5" />
+                  Analytics & Reports
+                </CardTitle>
+                <CardDescription>View business analytics and reports</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button className="w-full" onClick={() => (window.location.href = "/reports")}>
+                  View Reports
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <Settings className="mr-2 h-5 w-5" />
+                  System Settings
+                </CardTitle>
+                <CardDescription>Configure system-wide settings</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button className="w-full" onClick={() => (window.location.href = "/settings")}>
                   System Settings
                 </Button>
-                <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
-                  <Database className="h-6 w-6 mb-2" />
-                  Database Admin
-                </Button>
-                <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
-                  <Shield className="h-6 w-6 mb-2" />
-                  Security
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
 
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <Calendar className="mr-2 h-5 w-5" />
+                  Appointment Overview
+                </CardTitle>
+                <CardDescription>Monitor all appointments across locations</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button className="w-full" onClick={() => (window.location.href = "/appointments")}>
+                  View Appointments
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* System Status */}
           <Card>
             <CardHeader>
-              <CardTitle>Quick Actions</CardTitle>
-              <CardDescription>Common administrative tasks</CardDescription>
+              <CardTitle>System Status</CardTitle>
+              <CardDescription>Current system health and information</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
-                <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
-                  <div>
-                    <p className="font-medium">Create New User</p>
-                    <p className="text-sm text-gray-600">Add a new staff member or admin</p>
-                  </div>
-                  <Button size="sm">
-                    <UserPlus className="h-4 w-4 mr-2" />
-                    Create
-                  </Button>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="text-center">
+                  <div className="text-2xl font-bold text-green-600">Online</div>
+                  <div className="text-sm text-gray-500">Database</div>
                 </div>
-                <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
-                  <div>
-                    <p className="font-medium">System Backup</p>
-                    <p className="text-sm text-gray-600">Create a full system backup</p>
-                  </div>
-                  <Button size="sm" variant="outline">
-                    <Database className="h-4 w-4 mr-2" />
-                    Backup
-                  </Button>
+                <div className="text-center">
+                  <div className="text-2xl font-bold text-green-600">Active</div>
+                  <div className="text-sm text-gray-500">Authentication</div>
                 </div>
-                <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg">
-                  <div>
-                    <p className="font-medium">View Reports</p>
-                    <p className="text-sm text-gray-600">Access system analytics</p>
-                  </div>
-                  <Button size="sm" variant="outline">
-                    <BarChart3 className="h-4 w-4 mr-2" />
-                    Reports
-                  </Button>
+                <div className="text-center">
+                  <div className="text-2xl font-bold text-blue-600">v1.0.0</div>
+                  <div className="text-sm text-gray-500">System Version</div>
+                </div>
+                <div className="text-center">
+                  <div className="text-2xl font-bold text-purple-600">Admin</div>
+                  <div className="text-sm text-gray-500">Access Level</div>
                 </div>
               </div>
             </CardContent>

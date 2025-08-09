@@ -63,6 +63,17 @@ export type Database = {
           full_name: string
           phone: string | null
           date_of_birth: string | null
+          emergency_contact_name: string | null
+          emergency_contact_phone: string | null
+          medical_conditions: string | null
+          allergies: string | null
+          medications: string | null
+          preferred_location_id: string | null
+          membership_type: string | null
+          membership_start_date: string | null
+          membership_end_date: string | null
+          total_visits: number
+          last_visit_date: string | null
           is_active: boolean
           created_at: string
           updated_at: string
@@ -73,6 +84,17 @@ export type Database = {
           full_name: string
           phone?: string | null
           date_of_birth?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          medical_conditions?: string | null
+          allergies?: string | null
+          medications?: string | null
+          preferred_location_id?: string | null
+          membership_type?: string | null
+          membership_start_date?: string | null
+          membership_end_date?: string | null
+          total_visits?: number
+          last_visit_date?: string | null
           is_active?: boolean
           created_at?: string
           updated_at?: string
@@ -83,6 +105,52 @@ export type Database = {
           full_name?: string
           phone?: string | null
           date_of_birth?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          medical_conditions?: string | null
+          allergies?: string | null
+          medications?: string | null
+          preferred_location_id?: string | null
+          membership_type?: string | null
+          membership_start_date?: string | null
+          membership_end_date?: string | null
+          total_visits?: number
+          last_visit_date?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      locations: {
+        Row: {
+          id: string
+          name: string
+          slug: string
+          address: string
+          phone: string | null
+          email: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          slug: string
+          address: string
+          phone?: string | null
+          email?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          slug?: string
+          address?: string
+          phone?: string | null
+          email?: string | null
           is_active?: boolean
           created_at?: string
           updated_at?: string
@@ -115,27 +183,25 @@ export type Database = {
 
 // Environment validation
 export function validateEnvironment() {
-  const requiredVars = {
-    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-  }
+  const requiredEnvVars = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]
 
-  const missing = Object.entries(requiredVars)
-    .filter(([_, value]) => !value)
-    .map(([key]) => key)
+  const missing = requiredEnvVars.filter((envVar) => !process.env[envVar])
 
   if (missing.length > 0) {
     throw new Error(`Missing required environment variables: ${missing.join(", ")}`)
   }
 
-  return requiredVars as Record<keyof typeof requiredVars, string>
+  return {
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  }
 }
 
 // Client-side Supabase client
 export function createClient() {
   const env = validateEnvironment()
 
-  return createBrowserClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+  return createBrowserClient<Database>(env.url, env.anonKey)
 }
 
 // Get Supabase client (alias for createClient)
@@ -143,36 +209,39 @@ export function getSupabaseClient() {
   return createClient()
 }
 
-// Default export for compatibility
+// Default client instance
 export const supabase = createClient()
 
 // Test database connection
 export async function testDatabaseConnection() {
   try {
     const client = createClient()
+
+    // Simple query to test connection
     const { data, error } = await client.from("user_profiles").select("count").limit(1)
 
     if (error) {
-      return { success: false, error: error.message }
+      throw error
     }
 
-    return { success: true, data }
+    return { success: true, message: "Database connection successful", data }
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
+      message: error instanceof Error ? error.message : "Unknown error",
     }
   }
 }
 
-// Service role client (for admin operations)
+// Service role client (client-side version - limited functionality)
 export function createServiceRoleClient() {
-  const env = validateEnvironment()
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
   if (!serviceRoleKey) {
-    throw new Error("SUPABASE_SERVICE_ROLE_KEY is required for service role client")
+    console.warn("Service role key not available on client side")
+    return createClient()
   }
 
-  return createBrowserClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, serviceRoleKey)
+  const env = validateEnvironment()
+  return createBrowserClient<Database>(env.url, serviceRoleKey)
 }

@@ -1,15 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { redirect } from "next/navigation"
-import { requireAuth } from "@/lib/server-auth"
-
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Loader2, Users, MapPin, Calendar, Scissors, LogOut } from "lucide-react"
-import { signOut } from "@/lib/auth"
+import { signOut, getCurrentUser } from "@/lib/auth"
 import type { UserProfile } from "@/lib/auth"
 
 interface DashboardStats {
@@ -19,20 +16,7 @@ interface DashboardStats {
   treatments: number
 }
 
-export const dynamic = "force-dynamic"
-
-export default async function Dashboard() {
-  const { user, role } = await requireAuth()
-
-  // Redirect based on role
-  if (role === "admin" || role === "owner") {
-    redirect("/dashboard/admin")
-  } else if (role === "manager") {
-    redirect("/dashboard/manager")
-  } else {
-    redirect("/dashboard/staff")
-  }
-
+export default function Dashboard() {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -42,14 +26,41 @@ export default async function Dashboard() {
   useEffect(() => {
     const loadDashboard = async () => {
       try {
+        // Get current user
+        const { user, profile } = await getCurrentUser()
+
+        if (!user || !profile) {
+          router.push("/login")
+          return
+        }
+
+        setProfile(profile)
+
+        // Route based on role
+        if (profile.role === "admin" || profile.role === "owner") {
+          router.push("/dashboard/admin")
+          return
+        } else if (profile.role === "manager") {
+          router.push("/dashboard/manager")
+          return
+        } else {
+          router.push("/dashboard/staff")
+          return
+        }
+
         // Fetch dashboard stats
-        const response = await fetch("/api/dashboard/stats")
-        if (response.ok) {
-          const data = await response.json()
-          setStats(data.data)
+        try {
+          const response = await fetch("/api/dashboard/stats")
+          if (response.ok) {
+            const data = await response.json()
+            setStats(data.data)
+          }
+        } catch (error) {
+          console.error("Failed to fetch dashboard stats:", error)
         }
       } catch (error) {
-        console.error("Failed to fetch dashboard stats:", error)
+        console.error("Failed to load dashboard:", error)
+        router.push("/login")
       } finally {
         setIsLoading(false)
       }
@@ -105,9 +116,9 @@ export default async function Dashboard() {
             </div>
             <div className="flex items-center space-x-4">
               <div className="text-right">
-                <p className="text-sm font-medium text-gray-900">{user.full_name || user.email}</p>
+                <p className="text-sm font-medium text-gray-900">{profile?.full_name || profile?.email}</p>
                 <div className="flex items-center justify-end mt-1">
-                  <Badge className={getRoleBadgeColor(role || "client")}>{role || "client"}</Badge>
+                  <Badge className={getRoleBadgeColor(profile?.role || "client")}>{profile?.role || "client"}</Badge>
                 </div>
               </div>
               <Button variant="outline" onClick={handleSignOut} disabled={isSigningOut}>
@@ -201,7 +212,7 @@ export default async function Dashboard() {
                   <Scissors className="mr-2 h-4 w-4" />
                   View Treatments
                 </Button>
-                {role === "admin" && (
+                {profile?.role === "admin" && (
                   <Button
                     className="w-full justify-start bg-transparent"
                     variant="outline"

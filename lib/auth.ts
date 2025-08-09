@@ -1,23 +1,30 @@
-import { createClient } from "@/lib/supabase"
+import { createClient } from "./supabase"
+import type { User } from "@supabase/supabase-js"
 
-export interface User {
+export interface UserProfile {
   id: string
   email: string
   full_name: string
+  first_name: string | null
+  last_name: string | null
   role: string
   is_active: boolean
+  view_all_locations: boolean
+  current_location_id: string | null
+  created_at: string
+  updated_at: string
 }
 
 export interface AuthResult {
   success: boolean
-  user?: User
+  user?: UserProfile
   error?: string
 }
 
 export interface SessionAndRole {
   user: User | null
   role: string | null
-  session: any
+  locations: Array<{ location_id: string; role: string }>
 }
 
 // Sign in function
@@ -26,7 +33,7 @@ export async function signIn(email: string, password: string): Promise<AuthResul
     const supabase = createClient()
 
     const { data, error } = await supabase.auth.signInWithPassword({
-      email,
+      email: email.toLowerCase().trim(),
       password,
     })
 
@@ -49,12 +56,13 @@ export async function signIn(email: string, password: string): Promise<AuthResul
       .from("user_profiles")
       .select("*")
       .eq("id", data.user.id)
+      .eq("is_active", true)
       .single()
 
     if (profileError || !profile) {
       return {
         success: false,
-        error: "User profile not found",
+        error: "User profile not found or inactive",
       }
     }
 
@@ -65,7 +73,7 @@ export async function signIn(email: string, password: string): Promise<AuthResul
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: error instanceof Error ? error.message : "Unknown error occurred",
     }
   }
 }
@@ -87,23 +95,25 @@ export async function signOut(): Promise<{ success: boolean; error?: string }> {
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: error instanceof Error ? error.message : "Unknown error occurred",
     }
   }
 }
 
 // Get current user
-export async function getCurrentUser(): Promise<User | null> {
+export async function getCurrentUser(): Promise<{
+  user: User | null
+  profile: UserProfile | null
+}> {
   try {
     const supabase = createClient()
-
     const {
       data: { user },
       error,
     } = await supabase.auth.getUser()
 
     if (error || !user) {
-      return null
+      return { user: null, profile: null }
     }
 
     // Get user profile
@@ -111,72 +121,62 @@ export async function getCurrentUser(): Promise<User | null> {
       .from("user_profiles")
       .select("*")
       .eq("id", user.id)
+      .eq("is_active", true)
       .single()
 
-    if (profileError || !profile) {
-      return null
+    if (profileError) {
+      console.warn("Profile fetch error:", profileError.message)
     }
 
-    return profile
+    return {
+      user,
+      profile: profile || null,
+    }
   } catch (error) {
-    console.error("Error getting current user:", error)
-    return null
+    console.error("Get current user error:", error)
+    return { user: null, profile: null }
   }
 }
 
 // Get session and role
-export async function getSessionAndRole(): Promise<SessionAndRole> {
-  try {
-    const supabase = createClient()
+export async function getSessionAndRole(): Promise<{
+  user: User | null
+  role: string | null
+  locations: Array<{ location_id: string; role: string }>
+}> {
+  const { user, profile } = await getCurrentUser()
 
-    const {
-      data: { session },
-      error,
-    } = await supabase.auth.getSession()
-
-    if (error || !session) {
-      return {
-        user: null,
-        role: null,
-        session: null,
-      }
-    }
-
-    const user = await getCurrentUser()
-
-    return {
-      user,
-      role: user?.role || null,
-      session,
-    }
-  } catch (error) {
-    console.error("Error getting session and role:", error)
-    return {
-      user: null,
-      role: null,
-      session: null,
-    }
+  return {
+    user,
+    role: profile?.role || null,
+    locations: [], // TODO: Implement location-based access
   }
 }
 
 // Require authentication
-export async function requireAuth(): Promise<User> {
-  const user = await getCurrentUser()
+export async function requireAuth(): Promise<{
+  user: User
+  role: string | null
+}> {
+  const { user, profile } = await getCurrentUser()
 
-  if (!user) {
+  if (!user || !profile) {
     throw new Error("Authentication required")
   }
 
-  return user
+  return { user, role: profile.role }
 }
 
 // Require specific role
-export async function requireRole(requiredRoles: string[]): Promise<{ user: User; role: string }> {
-  const user = await requireAuth()
+export async function requireRole(allowedRoles: string[]): Promise<{
+  user: User
+  role: string
+}> {
+  const { user, role } = await requireAuth()
 
-  if (!requiredRoles.includes(user.role)) {
-    throw new Error(`One of roles [${requiredRoles.join(", ")}] required`)
+  if (!role || !allowedRoles.includes(role)) {
+    throw new Error("Insufficient permissions")
   }
 
-  return { user, role: user.role }
+  return { user, role }
 }
