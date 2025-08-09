@@ -1,115 +1,141 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase'
+import { type NextRequest, NextResponse } from "next/server"
+import { createClient } from "@/lib/supabase"
 
-export async function GET(request: NextRequest) {
+export async function POST(request: NextRequest) {
   try {
-    console.log('🔍 Auth debug check')
-    
+    const { email, password } = await request.json()
+
+    console.log("🔍 DEBUG: Starting authentication test for:", email)
+
     const supabase = createClient()
-    const results: any = {
-      timestamp: new Date().toISOString(),
-      auth_checks: {}
+
+    // Step 1: Test Supabase auth
+    console.log("🔍 DEBUG: Step 1 - Testing Supabase authentication...")
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+      email: email?.toLowerCase()?.trim() || "",
+      password: password || "",
+    })
+
+    if (authError) {
+      console.error("❌ DEBUG: Supabase auth failed:", authError)
+      return NextResponse.json({
+        success: false,
+        step: "supabase_auth",
+        error: authError.message,
+        details: authError,
+      })
     }
-    
-    // Test 1: Check current session
-    try {
-      const { data: { session }, error } = await supabase.auth.getSession()
-      
-      results.auth_checks.current_session = {
-        status: 'success',
-        has_session: !!session,
-        user_id: session?.user?.id,
-        user_email: session?.user?.email,
-        expires_at: session?.expires_at,
-        error: error?.message
-      }
-    } catch (error) {
-      results.auth_checks.current_session = {
-        status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error'
+
+    if (!authData.user) {
+      console.error("❌ DEBUG: No user returned from Supabase")
+      return NextResponse.json({
+        success: false,
+        step: "supabase_auth",
+        error: "No user returned from authentication",
+      })
+    }
+
+    console.log("✅ DEBUG: Supabase auth successful, user ID:", authData.user.id)
+
+    // Step 2: Check if user_profiles table exists
+    console.log("🔍 DEBUG: Step 2 - Checking user_profiles table...")
+    const { data: tableCheck, error: tableError } = await supabase.from("user_profiles").select("count(*)").limit(1)
+
+    if (tableError) {
+      console.error("❌ DEBUG: user_profiles table check failed:", tableError)
+      return NextResponse.json({
+        success: false,
+        step: "table_check",
+        error: "user_profiles table not accessible",
+        details: tableError,
+      })
+    }
+
+    console.log("✅ DEBUG: user_profiles table accessible")
+
+    // Step 3: Look for user profile
+    console.log("🔍 DEBUG: Step 3 - Looking up user profile...")
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("id", authData.user.id)
+      .single()
+
+    if (profileError) {
+      console.log("⚠️ DEBUG: Profile lookup error:", profileError)
+
+      if (profileError.code === "PGRST116") {
+        console.log("📝 DEBUG: Profile not found, attempting to create...")
+
+        // Step 4: Try to create profile
+        const { data: newProfile, error: createError } = await supabase
+          .from("user_profiles")
+          .insert({
+            id: authData.user.id,
+            email: email.toLowerCase().trim(),
+            full_name: authData.user.email?.split("@")[0] || "User",
+            role: "staff",
+            is_active: true,
+            view_all_locations: false,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .select()
+          .single()
+
+        if (createError) {
+          console.error("❌ DEBUG: Profile creation failed:", createError)
+          return NextResponse.json({
+            success: false,
+            step: "profile_creation",
+            error: "Failed to create user profile",
+            details: createError,
+          })
+        }
+
+        console.log("✅ DEBUG: Profile created successfully")
+        return NextResponse.json({
+          success: true,
+          step: "profile_created",
+          user: authData.user,
+          profile: newProfile,
+          message: "Authentication successful - profile created",
+        })
+      } else {
+        return NextResponse.json({
+          success: false,
+          step: "profile_lookup",
+          error: "Database error during profile lookup",
+          details: profileError,
+        })
       }
     }
-    
-    // Test 2: Check user profiles for test accounts
-    try {
-      const testEmails = ['admin@jsospa.com', 'manager@jsospa.com', 'staff@jsospa.com']
-      const { data, error } = await supabase
-        .from('user_profiles')
-        .select('id, email, role, is_active, created_at')
-        .in('email', testEmails)
-      
-      results.auth_checks.test_accounts = {
-        status: error ? 'failed' : 'success',
-        error: error?.message,
-        found_accounts: data?.length || 0,
-        accounts: data?.map(account => ({
-          email: account.email,
-          role: account.role,
-          is_active: account.is_active
-        }))
-      }
-    } catch (error) {
-      results.auth_checks.test_accounts = {
-        status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
+
+    if (!profile.is_active) {
+      console.log("⚠️ DEBUG: Profile found but inactive")
+      return NextResponse.json({
+        success: false,
+        step: "profile_validation",
+        error: "User account is inactive",
+        profile: profile,
+      })
     }
-    
-    // Test 3: Check Supabase configuration
-    try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-      const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-      
-      results.auth_checks.configuration = {
-        status: 'success',
-        has_url: !!supabaseUrl,
-        has_anon_key: !!supabaseAnonKey,
-        url_format_valid: supabaseUrl?.includes('supabase.co') || supabaseUrl?.includes('localhost'),
-        key_format_valid: supabaseAnonKey?.startsWith('eyJ')
-      }
-    } catch (error) {
-      results.auth_checks.configuration = {
-        status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
-    }
-    
-    // Test 4: Test authentication flow (without actually logging in)
-    try {
-      // This just tests if the auth endpoint is reachable
-      const authUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/token?grant_type=password`
-      
-      results.auth_checks.auth_endpoint = {
-        status: 'success',
-        auth_url_constructed: !!authUrl,
-        note: 'Auth endpoint structure is valid'
-      }
-    } catch (error) {
-      results.auth_checks.auth_endpoint = {
-        status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
-    }
-    
-    // Overall auth status
-    const failedChecks = Object.values(results.auth_checks).filter((check: any) => check.status === 'failed')
-    results.overall_auth_status = failedChecks.length === 0 ? 'healthy' : 'issues_detected'
-    results.failed_auth_checks = failedChecks.length
-    results.total_auth_checks = Object.keys(results.auth_checks).length
-    
-    console.log('✅ Auth debug complete:', results.overall_auth_status)
-    
-    return NextResponse.json(results)
-    
+
+    console.log("✅ DEBUG: Authentication test completed successfully")
+    return NextResponse.json({
+      success: true,
+      step: "complete",
+      user: authData.user,
+      profile: profile,
+      message: "Authentication test successful",
+    })
   } catch (error) {
-    console.error('❌ Auth debug error:', error)
-    return NextResponse.json(
-      { 
-        success: false, 
-        error: error instanceof Error ? error.message : 'Unknown error',
-        timestamp: new Date().toISOString()
-      },
-      { status: 500 }
-    )
+    console.error("❌ DEBUG: Unexpected error:", error)
+    return NextResponse.json({
+      success: false,
+      step: "unexpected_error",
+      error: error instanceof Error ? error.message : "Unknown error",
+      details: error,
+    })
   }
 }

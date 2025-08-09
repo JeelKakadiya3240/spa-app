@@ -54,17 +54,65 @@ export async function POST(request: NextRequest) {
 
     console.log("✅ API: Authentication successful for user:", authData.user.id)
 
-    // Try to get user profile (optional)
+    // Try to get user profile
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
       .eq("id", authData.user.id)
-      .eq("is_active", true)
       .single()
 
     if (profileError) {
       console.warn("⚠️ API: Profile fetch error:", profileError.message)
-      // Don't fail the login if profile doesn't exist
+
+      // If profile doesn't exist, try to create one
+      if (profileError.code === "PGRST116") {
+        console.log("📝 API: Creating user profile...")
+
+        const { data: newProfile, error: createError } = await supabase
+          .from("user_profiles")
+          .insert({
+            id: authData.user.id,
+            email: normalizedEmail,
+            full_name: authData.user.email?.split("@")[0] || "User",
+            role: "staff",
+            is_active: true,
+            view_all_locations: false,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .select()
+          .single()
+
+        if (createError) {
+          console.error("❌ API: Failed to create profile:", createError)
+          return NextResponse.json(
+            {
+              error: "Failed to create user profile",
+              details: createError,
+            },
+            { status: 500 },
+          )
+        }
+
+        console.log("✅ API: Profile created successfully")
+
+        return NextResponse.json({
+          success: true,
+          user: authData.user,
+          profile: newProfile,
+          session: authData.session,
+        })
+      }
+    }
+
+    if (profile && !profile.is_active) {
+      console.error("❌ API: User profile is inactive")
+      return NextResponse.json(
+        {
+          error: "User account is inactive",
+        },
+        { status: 403 },
+      )
     }
 
     console.log("✅ API: Login successful")

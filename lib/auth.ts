@@ -19,6 +19,8 @@ export interface AuthResult {
   success: boolean
   user?: UserProfile
   error?: string
+  step?: string
+  details?: any
 }
 
 export interface SessionAndRole {
@@ -27,19 +29,23 @@ export interface SessionAndRole {
   locations: Array<{ location_id: string; role: string }>
 }
 
-// Sign in function with proper email validation
+// Sign in function with detailed debugging
 export async function signIn(credentials: { email: string; password: string }): Promise<AuthResult> {
   try {
+    console.log("🔐 Starting authentication...")
     const supabase = createClient()
 
     // Safely extract and validate email
     const emailValue = typeof credentials.email === "string" ? credentials.email.trim() : ""
     const passwordValue = typeof credentials.password === "string" ? credentials.password : ""
 
+    console.log("📧 Testing login for:", emailValue)
+
     if (!emailValue) {
       return {
         success: false,
         error: "Email is required",
+        step: "validation",
       }
     }
 
@@ -47,6 +53,7 @@ export async function signIn(credentials: { email: string; password: string }): 
       return {
         success: false,
         error: "Password is required",
+        step: "validation",
       }
     }
 
@@ -56,10 +63,12 @@ export async function signIn(credentials: { email: string; password: string }): 
       return {
         success: false,
         error: "Please enter a valid email address",
+        step: "validation",
       }
     }
 
     const normalizedEmail = emailValue.toLowerCase()
+    console.log("🔑 Attempting Supabase auth with:", normalizedEmail)
 
     const { data, error } = await supabase.auth.signInWithPassword({
       email: normalizedEmail,
@@ -67,42 +76,77 @@ export async function signIn(credentials: { email: string; password: string }): 
     })
 
     if (error) {
+      console.error("❌ Supabase auth error:", error)
       return {
         success: false,
         error: error.message,
+        step: "supabase_auth",
+        details: error,
       }
     }
 
     if (!data.user) {
+      console.error("❌ No user returned from Supabase")
       return {
         success: false,
         error: "No user returned from authentication",
+        step: "supabase_auth",
       }
     }
 
-    // Get user profile
+    console.log("✅ Supabase auth successful, user ID:", data.user.id)
+    console.log("👤 Looking up user profile...")
+
+    // Get user profile - REMOVED the is_active filter to see if profile exists
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
       .eq("id", data.user.id)
-      .eq("is_active", true)
       .single()
 
-    if (profileError || !profile) {
+    if (profileError) {
+      console.error("❌ Profile lookup error:", profileError)
       return {
         success: false,
-        error: "User profile not found or inactive",
+        error: `Profile lookup failed: ${profileError.message}`,
+        step: "profile_lookup",
+        details: profileError,
       }
     }
+
+    if (!profile) {
+      console.error("❌ Profile is null")
+      return {
+        success: false,
+        error: "User profile not found",
+        step: "profile_lookup",
+      }
+    }
+
+    // Check if profile is active AFTER we confirm it exists
+    if (!profile.is_active) {
+      console.error("❌ User profile is inactive")
+      return {
+        success: false,
+        error: "User account is inactive. Please contact administrator.",
+        step: "profile_validation",
+        details: { profile_id: profile.id, is_active: profile.is_active },
+      }
+    }
+
+    console.log("✅ Authentication complete! User role:", profile.role)
 
     return {
       success: true,
       user: profile,
     }
   } catch (error) {
+    console.error("❌ Unexpected auth error:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error occurred",
+      step: "unexpected_error",
+      details: error,
     }
   }
 }

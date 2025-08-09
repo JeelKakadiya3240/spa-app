@@ -1,74 +1,85 @@
--- Create sample users for testing the real authentication system
--- These users will have proper Supabase auth entries and user profiles
+-- Create sample users in user_profiles table
+-- This script ensures we have test users for authentication
 
--- First, let's create some sample user profiles
--- Note: You must first create these users in Supabase Auth before running this script
+-- First, let's check if the table exists and see its structure
+SELECT column_name, data_type, is_nullable 
+FROM information_schema.columns 
+WHERE table_name = 'user_profiles' 
+ORDER BY ordinal_position;
 
--- Insert sample user profiles
+-- Insert sample users (using INSERT ... ON CONFLICT to avoid duplicates)
 INSERT INTO user_profiles (
   id,
   email,
   full_name,
+  first_name,
+  last_name,
   role,
-  location_id,
   is_active,
+  view_all_locations,
+  current_location_id,
   created_at,
   updated_at
 ) VALUES 
--- Admin user (has access to all locations)
-(
-  'admin-user-id-placeholder',
-  'admin@jsospa.com',
-  'System Administrator',
-  'admin',
-  NULL,
-  true,
-  NOW(),
-  NOW()
-),
--- Manager user (assigned to first location)
-(
-  'manager-user-id-placeholder',
-  'manager@jsospa.com',
-  'Location Manager',
-  'manager',
-  (SELECT id FROM locations WHERE slug = 'downtown-spa' LIMIT 1),
-  true,
-  NOW(),
-  NOW()
-),
--- Staff user (assigned to first location)
-(
-  'staff-user-id-placeholder',
-  'staff@jsospa.com',
-  'Spa Staff Member',
-  'staff',
-  (SELECT id FROM locations WHERE slug = 'downtown-spa' LIMIT 1),
-  true,
-  NOW(),
-  NOW()
-);
-
--- Note: Replace the placeholder IDs with actual user IDs from Supabase Auth
--- You can get these IDs after creating the users in the Supabase dashboard
-
--- To create the auth users, go to your Supabase dashboard:
--- 1. Navigate to Authentication > Users
--- 2. Click "Add user"
--- 3. Create users with these emails:
---    - admin@jsospa.com
---    - manager@jsospa.com  
---    - staff@jsospa.com
--- 4. Copy their user IDs and replace the placeholders above
--- 5. Then run this script
+  (
+    gen_random_uuid(),
+    'admin@jsospa.com',
+    'System Administrator',
+    'System',
+    'Administrator',
+    'admin',
+    true,
+    true,
+    null,
+    now(),
+    now()
+  ),
+  (
+    gen_random_uuid(),
+    'manager@jsospa.com',
+    'Location Manager',
+    'Location',
+    'Manager',
+    'manager',
+    true,
+    false,
+    null,
+    now(),
+    now()
+  ),
+  (
+    gen_random_uuid(),
+    'staff@jsospa.com',
+    'Staff Member',
+    'Staff',
+    'Member',
+    'staff',
+    true,
+    false,
+    null,
+    now(),
+    now()
+  )
+ON CONFLICT (email) DO UPDATE SET
+  full_name = EXCLUDED.full_name,
+  first_name = EXCLUDED.first_name,
+  last_name = EXCLUDED.last_name,
+  role = EXCLUDED.role,
+  is_active = EXCLUDED.is_active,
+  view_all_locations = EXCLUDED.view_all_locations,
+  updated_at = now();
 
 -- Verify the users were created
+SELECT id, email, full_name, role, is_active, created_at 
+FROM user_profiles 
+WHERE email IN ('admin@jsospa.com', 'manager@jsospa.com', 'staff@jsospa.com')
+ORDER BY email;
+
+-- Show total count of active users
 SELECT 
-  id,
-  email,
-  full_name,
   role,
-  location_id,
-  is_active
-FROM user_profiles
-ORDER BY role, full_name;
+  COUNT(*) as user_count,
+  COUNT(CASE WHEN is_active THEN 1 END) as active_count
+FROM user_profiles 
+GROUP BY role
+ORDER BY role;
