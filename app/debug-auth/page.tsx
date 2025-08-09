@@ -44,6 +44,12 @@ export default function DebugAuthDashboard() {
   const [steps, setSteps] = useState<DebugStep[]>([])
   const [finalResult, setFinalResult] = useState<any>(null)
 
+  const [autoRefresh, setAutoRefresh] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true
+    const saved = window.localStorage.getItem("debug-auto-refresh")
+    return saved ? saved === "1" : true
+  })
+
   const addOrUpdateStep = (partial: Partial<DebugStep> & { key: string }) => {
     setSteps((prev) => {
       const idx = prev.findIndex((s) => s.key === partial.key)
@@ -183,6 +189,20 @@ export default function DebugAuthDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("debug-auto-refresh", autoRefresh ? "1" : "0")
+    }
+  }, [autoRefresh])
+
+  useEffect(() => {
+    if (!autoRefresh) return
+    const id = setInterval(() => {
+      refreshStatus()
+    }, 15000)
+    return () => clearInterval(id)
+  }, [autoRefresh])
+
   const finalBadge = useMemo(() => {
     if (!finalResult) return null
     return finalResult.success ? (
@@ -227,6 +247,18 @@ export default function DebugAuthDashboard() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">Authentication Debug Dashboard</h1>
         <p className="text-muted-foreground">Comprehensive authentication and database diagnostics</p>
+        <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-emerald-600"
+              checked={autoRefresh}
+              onChange={(e) => setAutoRefresh(e.target.checked)}
+              aria-label="Toggle auto refresh"
+            />
+            Auto refresh every 15s
+          </label>
+        </div>
       </div>
 
       {/* Status cards */}

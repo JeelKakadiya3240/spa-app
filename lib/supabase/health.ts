@@ -43,7 +43,6 @@ export function isValidSupabaseUrl(url?: string): boolean {
 }
 
 export function isValidSupabaseKey(key?: string): boolean {
-  // Basic sanity: long-ish JWT-like value containing dots
   return !!(key && key.length > 20 && key.includes("."))
 }
 
@@ -61,7 +60,6 @@ export function validateEnvironment(): EnvValidation {
   if (anonKey) present.push("NEXT_PUBLIC_SUPABASE_ANON_KEY")
   else missing.push("NEXT_PUBLIC_SUPABASE_ANON_KEY")
 
-  // Service role is optional but recommended for admin diagnostics
   if (serviceRoleKey) present.push("SUPABASE_SERVICE_ROLE_KEY")
 
   const formatOk = isValidSupabaseUrl(url) && isValidSupabaseKey(anonKey)
@@ -78,16 +76,9 @@ export function validateEnvironment(): EnvValidation {
 function createServiceClient(env: EnvChecks): SupabaseClient | null {
   if (!env.url || !(env.serviceRoleKey || env.anonKey)) return null
   const key = env.serviceRoleKey || env.anonKey!
-  return createClient(env.url, key, {
-    auth: { persistSession: false },
-  })
+  return createClient(env.url, key, { auth: { persistSession: false } })
 }
 
-/**
- * Attempts to verify connectivity with safe fallbacks:
- * 1) Try selecting 1 row from user_profiles (common table in this project)
- * 2) If that table is missing, try listing storage buckets (checks auth + project reachability)
- */
 export async function testDatabaseConnection(): Promise<ConnectionTest> {
   const env = validateEnvironment()
   if (!env.values.url || !env.values.anonKey) {
@@ -107,31 +98,19 @@ export async function testDatabaseConnection(): Promise<ConnectionTest> {
 
   const client = createServiceClient(env.values)
   if (!client) {
-    return {
-      success: false,
-      error: "Failed to create Supabase client",
-      details: { type: "CONNECTION_ERROR" },
-    }
+    return { success: false, error: "Failed to create Supabase client", details: { type: "CONNECTION_ERROR" } }
   }
 
   try {
-    // Primary check: try to read at least 1 row from a known table.
     const { data, error } = await client.from("user_profiles").select("id").limit(1)
     if (!error) {
-      return {
-        success: true,
-        details: { type: "ROW_SELECT_OK", rows: data?.length || 0 },
-      }
+      return { success: true, details: { type: "ROW_SELECT_OK", rows: data?.length || 0 } }
     }
 
-    // If the table doesn't exist, fall back to a storage check to still verify reachability/credentials.
     if (String(error.message).toLowerCase().includes("does not exist")) {
       const { data: buckets, error: storageError } = await client.storage.listBuckets()
       if (!storageError) {
-        return {
-          success: true,
-          details: { type: "STORAGE_OK", note: `Buckets: ${buckets?.length ?? 0}` },
-        }
+        return { success: true, details: { type: "STORAGE_OK", note: `Buckets: ${buckets?.length ?? 0}` } }
       }
       return {
         success: false,
@@ -140,12 +119,7 @@ export async function testDatabaseConnection(): Promise<ConnectionTest> {
       }
     }
 
-    // Other errors from the primary query
-    return {
-      success: false,
-      error: error.message || "Query failed",
-      details: { type: "UNKNOWN" },
-    }
+    return { success: false, error: error.message || "Query failed", details: { type: "UNKNOWN" } }
   } catch (e) {
     return {
       success: false,

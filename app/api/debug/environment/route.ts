@@ -7,8 +7,8 @@ import {
 } from "@/lib/supabase/health"
 
 export async function GET(_request: NextRequest) {
-  // Always initialize safe defaults to avoid "Cannot read properties of undefined"
   const envValidation = validateEnvironment()
+
   const checks = [
     {
       key: "NEXT_PUBLIC_SUPABASE_URL",
@@ -45,8 +45,7 @@ export async function GET(_request: NextRequest) {
   ]
 
   try {
-    // If env is valid, run connection test; otherwise, skip to recommendations
-    let testResults: Awaited<ReturnType<typeof testDatabaseConnection>> | null = null
+    let testResults = null as Awaited<ReturnType<typeof testDatabaseConnection>> | null
     if (envValidation.isValid) {
       testResults = await testDatabaseConnection()
     }
@@ -59,7 +58,6 @@ export async function GET(_request: NextRequest) {
       recommendations: generateEnvironmentRecommendations(checks, testResults),
     })
   } catch (error) {
-    // Never return undefined structures
     const message = error instanceof Error ? error.message : "Unknown error"
     return NextResponse.json(
       {
@@ -86,8 +84,7 @@ function generateEnvironmentRecommendations(
   testResults: Awaited<ReturnType<typeof testDatabaseConnection>> | null,
 ): string[] {
   const recs: string[] = []
-
-  const get = (k: string) => checks.find((c) => c.key === k)
+  const get = (k: string) => checks.find((c: any) => c.key === k)
 
   const url = get("NEXT_PUBLIC_SUPABASE_URL")
   const anon = get("NEXT_PUBLIC_SUPABASE_ANON_KEY")
@@ -118,9 +115,6 @@ function generateEnvironmentRecommendations(
     }
   }
 
-  if (recs.length === 0) {
-    recs.push("Environment looks good. If issues persist, verify RLS policies and API routes.")
-  }
-
+  if (recs.length === 0) recs.push("Environment looks good. If issues persist, verify RLS policies and API routes.")
   return recs
 }
