@@ -9,22 +9,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Email and password are required" }, { status: 400 })
     }
 
+    console.log("🔐 API: Attempting login for:", email)
+
     const supabase = createClient()
 
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email,
+      email: email.toLowerCase().trim(),
       password,
     })
 
     if (authError) {
+      console.error("❌ API: Auth error:", authError)
       return NextResponse.json({ error: authError.message }, { status: 401 })
     }
 
     if (!authData.user) {
+      console.error("❌ API: No user returned")
       return NextResponse.json({ error: "Authentication failed" }, { status: 401 })
     }
 
-    // Get user profile
+    console.log("✅ API: Authentication successful for user:", authData.user.id)
+
+    // Try to get user profile (optional)
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
@@ -33,18 +39,20 @@ export async function POST(request: NextRequest) {
       .single()
 
     if (profileError) {
-      console.error("Profile fetch error:", profileError)
-      return NextResponse.json({ error: "User profile not found" }, { status: 404 })
+      console.warn("⚠️ API: Profile fetch error:", profileError.message)
+      // Don't fail the login if profile doesn't exist
     }
+
+    console.log("✅ API: Login successful")
 
     return NextResponse.json({
       success: true,
       user: authData.user,
-      profile,
+      profile: profile || null,
       session: authData.session,
     })
   } catch (error) {
-    console.error("Login API error:", error)
+    console.error("❌ API: Unexpected login error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }

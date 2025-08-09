@@ -224,7 +224,12 @@ export function createClient() {
     throw new Error("Missing Supabase environment variables")
   }
 
-  return createSupabaseClient<Database>(supabaseUrl, supabaseAnonKey)
+  return createSupabaseClient<Database>(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+    },
+  })
 }
 
 // Service role client for admin operations (server-side only)

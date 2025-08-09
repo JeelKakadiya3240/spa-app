@@ -17,15 +17,18 @@ export interface SignInResult {
 
 export async function signIn({ email, password }: SignInCredentials): Promise<SignInResult> {
   try {
+    console.log("🔐 Starting sign in process for:", email)
+
     const supabase = createClient()
 
     // Sign in with Supabase Auth
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email,
+      email: email.toLowerCase().trim(),
       password,
     })
 
     if (authError) {
+      console.error("❌ Auth error:", authError)
       return {
         success: false,
         error: authError.message,
@@ -33,23 +36,29 @@ export async function signIn({ email, password }: SignInCredentials): Promise<Si
     }
 
     if (!authData.user) {
+      console.error("❌ No user returned from authentication")
       return {
         success: false,
         error: "No user returned from authentication",
       }
     }
 
-    // Get user profile
+    console.log("✅ Authentication successful for user:", authData.user.id)
+
+    // Try to get user profile (optional - user might not have a profile yet)
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
       .eq("id", authData.user.id)
+      .eq("is_active", true)
       .single()
 
     if (profileError) {
-      console.error("Error fetching user profile:", profileError)
-      // Still return success if auth worked, profile might not exist yet
+      console.warn("⚠️ Profile not found or error:", profileError.message)
+      // Don't fail login if profile doesn't exist
     }
+
+    console.log("✅ Sign in completed successfully")
 
     return {
       success: true,
@@ -57,7 +66,7 @@ export async function signIn({ email, password }: SignInCredentials): Promise<Si
       profile: profile || undefined,
     }
   } catch (error) {
-    console.error("Sign in error:", error)
+    console.error("❌ Unexpected sign in error:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "An unexpected error occurred",
@@ -67,16 +76,20 @@ export async function signIn({ email, password }: SignInCredentials): Promise<Si
 
 export async function signOut() {
   try {
+    console.log("🔐 Starting sign out process")
+
     const supabase = createClient()
     const { error } = await supabase.auth.signOut()
 
     if (error) {
+      console.error("❌ Sign out error:", error)
       throw error
     }
 
+    console.log("✅ Sign out successful")
     return { success: true }
   } catch (error) {
-    console.error("Sign out error:", error)
+    console.error("❌ Sign out error:", error)
     return {
       success: false,
       error: error instanceof Error ? error.message : "An unexpected error occurred",
@@ -93,6 +106,7 @@ export async function getCurrentUser() {
     } = await supabase.auth.getUser()
 
     if (error) {
+      console.error("❌ Get user error:", error)
       throw error
     }
 
@@ -100,15 +114,16 @@ export async function getCurrentUser() {
       return { user: null, profile: null }
     }
 
-    // Get user profile
+    // Get user profile (optional)
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
       .eq("id", user.id)
+      .eq("is_active", true)
       .single()
 
     if (profileError) {
-      console.error("Error fetching user profile:", profileError)
+      console.warn("⚠️ Profile fetch error:", profileError.message)
     }
 
     return {
@@ -116,7 +131,7 @@ export async function getCurrentUser() {
       profile: profile || null,
     }
   } catch (error) {
-    console.error("Get current user error:", error)
+    console.error("❌ Get current user error:", error)
     return { user: null, profile: null }
   }
 }
@@ -130,12 +145,13 @@ export async function getSession() {
     } = await supabase.auth.getSession()
 
     if (error) {
+      console.error("❌ Get session error:", error)
       throw error
     }
 
     return { session, error: null }
   } catch (error) {
-    console.error("Get session error:", error)
+    console.error("❌ Get session error:", error)
     return {
       session: null,
       error: error instanceof Error ? error.message : "An unexpected error occurred",
