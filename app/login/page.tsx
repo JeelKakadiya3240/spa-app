@@ -26,7 +26,31 @@ export default function LoginPage() {
     setError("")
 
     try {
-      const result = await signIn({ email, password })
+      // Validate inputs before sending
+      const emailValue = typeof email === "string" ? email.trim() : ""
+      const passwordValue = typeof password === "string" ? password.trim() : ""
+
+      if (!emailValue) {
+        setError("Email is required")
+        setIsLoading(false)
+        return
+      }
+
+      if (!passwordValue) {
+        setError("Password is required")
+        setIsLoading(false)
+        return
+      }
+
+      // Validate email format
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+      if (!emailRegex.test(emailValue)) {
+        setError("Please enter a valid email address")
+        setIsLoading(false)
+        return
+      }
+
+      const result = await signIn({ email: emailValue, password: passwordValue })
 
       if (result.success) {
         console.log("✅ Login successful, redirecting to dashboard")

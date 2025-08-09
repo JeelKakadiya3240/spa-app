@@ -27,14 +27,43 @@ export interface SessionAndRole {
   locations: Array<{ location_id: string; role: string }>
 }
 
-// Sign in function
-export async function signIn(email: string, password: string): Promise<AuthResult> {
+// Sign in function with proper email validation
+export async function signIn(credentials: { email: string; password: string }): Promise<AuthResult> {
   try {
     const supabase = createClient()
 
+    // Safely extract and validate email
+    const emailValue = typeof credentials.email === "string" ? credentials.email.trim() : ""
+    const passwordValue = typeof credentials.password === "string" ? credentials.password : ""
+
+    if (!emailValue) {
+      return {
+        success: false,
+        error: "Email is required",
+      }
+    }
+
+    if (!passwordValue) {
+      return {
+        success: false,
+        error: "Password is required",
+      }
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(emailValue)) {
+      return {
+        success: false,
+        error: "Please enter a valid email address",
+      }
+    }
+
+    const normalizedEmail = emailValue.toLowerCase()
+
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.toLowerCase().trim(),
-      password,
+      email: normalizedEmail,
+      password: passwordValue,
     })
 
     if (error) {

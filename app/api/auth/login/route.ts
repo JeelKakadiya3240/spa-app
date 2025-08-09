@@ -3,18 +3,42 @@ import { createClient } from "@/lib/supabase"
 
 export async function POST(request: NextRequest) {
   try {
-    const { email, password } = await request.json()
+    const body = await request.json()
+    const { email: emailRaw, password: passwordRaw } = body
 
-    if (!email || !password) {
-      return NextResponse.json({ error: "Email and password are required" }, { status: 400 })
+    // Safely validate email
+    if (!emailRaw || typeof emailRaw !== "string") {
+      return NextResponse.json({ error: "Email is required" }, { status: 400 })
+    }
+
+    const email = emailRaw.trim()
+    if (!email) {
+      return NextResponse.json({ error: "Email cannot be empty" }, { status: 400 })
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(email)) {
+      return NextResponse.json({ error: "Please enter a valid email address" }, { status: 400 })
+    }
+
+    // Safely validate password
+    if (!passwordRaw || typeof passwordRaw !== "string") {
+      return NextResponse.json({ error: "Password is required" }, { status: 400 })
+    }
+
+    const password = passwordRaw.trim()
+    if (!password) {
+      return NextResponse.json({ error: "Password cannot be empty" }, { status: 400 })
     }
 
     console.log("🔐 API: Attempting login for:", email)
 
     const supabase = createClient()
+    const normalizedEmail = email.toLowerCase()
 
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: email.toLowerCase().trim(),
+      email: normalizedEmail,
       password,
     })
 

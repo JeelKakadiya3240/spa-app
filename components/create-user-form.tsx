@@ -34,23 +34,34 @@ export function CreateUserForm({ onSuccess, onCancel, preselectedLocationId }: C
   const validateForm = () => {
     const newErrors: Record<string, string> = {}
 
-    if (!formData.email) {
+    // Validate email
+    const emailValue = typeof formData.email === "string" ? formData.email.trim() : ""
+    if (!emailValue) {
       newErrors.email = "Email is required"
-    } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
-      newErrors.email = "Please enter a valid email address"
+    } else {
+      // Validate email format
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+      if (!emailRegex.test(emailValue)) {
+        newErrors.email = "Please enter a valid email address"
+      }
     }
 
-    if (!formData.fullName) {
+    // Validate full name
+    const fullNameValue = typeof formData.fullName === "string" ? formData.fullName.trim() : ""
+    if (!fullNameValue) {
       newErrors.fullName = "Full name is required"
     }
 
+    // Validate role
     if (!formData.role) {
       newErrors.role = "Role is required"
     }
 
-    if (!formData.password) {
+    // Validate password
+    const passwordValue = typeof formData.password === "string" ? formData.password : ""
+    if (!passwordValue) {
       newErrors.password = "Password is required"
-    } else if (formData.password.length < 6) {
+    } else if (passwordValue.length < 6) {
       newErrors.password = "Password must be at least 6 characters"
     }
 
@@ -69,10 +80,21 @@ export function CreateUserForm({ onSuccess, onCancel, preselectedLocationId }: C
       setLoading(true)
       const supabase = createClient()
 
+      // Safely extract and validate form data
+      const emailValue = typeof formData.email === "string" ? formData.email.trim() : ""
+      const fullNameValue = typeof formData.fullName === "string" ? formData.fullName.trim() : ""
+      const passwordValue = typeof formData.password === "string" ? formData.password : ""
+
+      if (!emailValue || !fullNameValue || !passwordValue) {
+        throw new Error("All required fields must be filled")
+      }
+
+      const normalizedEmail = emailValue.toLowerCase()
+
       // Create auth user
       const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-        email: formData.email,
-        password: formData.password,
+        email: normalizedEmail,
+        password: passwordValue,
         email_confirm: true,
       })
 
@@ -85,8 +107,8 @@ export function CreateUserForm({ onSuccess, onCancel, preselectedLocationId }: C
       // Create user profile
       const { error: profileError } = await supabase.from("user_profiles").insert({
         id: authData.user.id,
-        email: formData.email,
-        full_name: formData.fullName,
+        email: normalizedEmail,
+        full_name: fullNameValue,
         role: formData.role,
         is_active: true,
         view_all_locations: formData.viewAllLocations,

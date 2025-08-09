@@ -80,9 +80,29 @@ export async function signInWithEmail(email: string, password: string): Promise<
   try {
     const supabase = createClient()
 
+    // Safely validate email
+    const emailValue = typeof email === "string" ? email.trim() : ""
+    const passwordValue = typeof password === "string" ? password : ""
+
+    if (!emailValue) {
+      return { success: false, error: "Email is required" }
+    }
+
+    if (!passwordValue) {
+      return { success: false, error: "Password is required" }
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(emailValue)) {
+      return { success: false, error: "Please enter a valid email address" }
+    }
+
+    const normalizedEmail = emailValue.toLowerCase()
+
     const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
+      email: normalizedEmail,
+      password: passwordValue,
     })
 
     if (error) {
@@ -170,10 +190,20 @@ export async function staffLookupClient(searchTerm: string): Promise<ClientSearc
   try {
     const supabase = createClient()
 
+    // Safely handle search term
+    const searchValue = typeof searchTerm === "string" ? searchTerm.trim() : ""
+
+    if (!searchValue) {
+      return {
+        success: false,
+        error: "Search term is required",
+      }
+    }
+
     const { data, error } = await supabase
       .from("client_profiles")
       .select("*")
-      .or(`email.ilike.%${searchTerm}%,full_name.ilike.%${searchTerm}%,phone.ilike.%${searchTerm}%`)
+      .or(`email.ilike.%${searchValue}%,full_name.ilike.%${searchValue}%,phone.ilike.%${searchValue}%`)
       .eq("is_active", true)
       .limit(10)
 
@@ -201,14 +231,34 @@ export async function verifyClientCredentials(email: string, phone?: string): Pr
   try {
     const supabase = createClient()
 
-    let query = supabase
-      .from("client_profiles")
-      .select("*")
-      .eq("email", email.toLowerCase().trim())
-      .eq("is_active", true)
+    // Safely validate email
+    const emailValue = typeof email === "string" ? email.trim() : ""
 
-    if (phone) {
-      query = query.eq("phone", phone.trim())
+    if (!emailValue) {
+      return {
+        success: false,
+        error: "Email is required",
+      }
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(emailValue)) {
+      return {
+        success: false,
+        error: "Please enter a valid email address",
+      }
+    }
+
+    const normalizedEmail = emailValue.toLowerCase()
+
+    let query = supabase.from("client_profiles").select("*").eq("email", normalizedEmail).eq("is_active", true)
+
+    if (phone && typeof phone === "string") {
+      const phoneValue = phone.trim()
+      if (phoneValue) {
+        query = query.eq("phone", phoneValue)
+      }
     }
 
     const { data, error } = await query.single()
@@ -243,12 +293,36 @@ export async function findClientBy(criteria: {
 
     let query = supabase.from("client_profiles").select("*").eq("is_active", true)
 
-    if (criteria.id) {
-      query = query.eq("id", criteria.id)
-    } else if (criteria.email) {
-      query = query.eq("email", criteria.email.toLowerCase().trim())
-    } else if (criteria.phone) {
-      query = query.eq("phone", criteria.phone.trim())
+    if (criteria.id && typeof criteria.id === "string") {
+      const idValue = criteria.id.trim()
+      if (idValue) {
+        query = query.eq("id", idValue)
+      }
+    } else if (criteria.email && typeof criteria.email === "string") {
+      const emailValue = criteria.email.trim()
+      if (!emailValue) {
+        return {
+          success: false,
+          error: "Email cannot be empty",
+        }
+      }
+
+      // Validate email format
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+      if (!emailRegex.test(emailValue)) {
+        return {
+          success: false,
+          error: "Please enter a valid email address",
+        }
+      }
+
+      const normalizedEmail = emailValue.toLowerCase()
+      query = query.eq("email", normalizedEmail)
+    } else if (criteria.phone && typeof criteria.phone === "string") {
+      const phoneValue = criteria.phone.trim()
+      if (phoneValue) {
+        query = query.eq("phone", phoneValue)
+      }
     } else {
       return {
         success: false,
@@ -282,10 +356,20 @@ export async function searchClients(searchTerm: string): Promise<ClientSearchRes
   try {
     const supabase = createClient()
 
+    // Safely handle search term
+    const searchValue = typeof searchTerm === "string" ? searchTerm.trim() : ""
+
+    if (!searchValue) {
+      return {
+        success: false,
+        error: "Search term is required",
+      }
+    }
+
     const { data, error } = await supabase
       .from("client_profiles")
       .select("*")
-      .or(`email.ilike.%${searchTerm}%,full_name.ilike.%${searchTerm}%,phone.ilike.%${searchTerm}%`)
+      .or(`email.ilike.%${searchValue}%,full_name.ilike.%${searchValue}%,phone.ilike.%${searchValue}%`)
       .eq("is_active", true)
       .order("full_name")
       .limit(50)
@@ -323,11 +407,21 @@ export async function getClientPackages(clientId: string): Promise<{
   try {
     const supabase = createClient()
 
+    // Safely validate client ID
+    const idValue = typeof clientId === "string" ? clientId.trim() : ""
+
+    if (!idValue) {
+      return {
+        success: false,
+        error: "Client ID is required",
+      }
+    }
+
     // TODO: Implement package retrieval when packages table is available
     const { data, error } = await supabase
       .from("client_packages")
       .select("*")
-      .eq("client_id", clientId)
+      .eq("client_id", idValue)
       .eq("is_active", true)
 
     if (error) {
@@ -360,13 +454,23 @@ export async function deactivateClient(
   try {
     const supabase = createClient()
 
+    // Safely validate client ID
+    const idValue = typeof clientId === "string" ? clientId.trim() : ""
+
+    if (!idValue) {
+      return {
+        success: false,
+        error: "Client ID is required",
+      }
+    }
+
     const { error } = await supabase
       .from("client_profiles")
       .update({
         is_active: false,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", clientId)
+      .eq("id", idValue)
 
     if (error) {
       return {
@@ -395,13 +499,23 @@ export async function reactivateClient(
   try {
     const supabase = createClient()
 
+    // Safely validate client ID
+    const idValue = typeof clientId === "string" ? clientId.trim() : ""
+
+    if (!idValue) {
+      return {
+        success: false,
+        error: "Client ID is required",
+      }
+    }
+
     const { error } = await supabase
       .from("client_profiles")
       .update({
         is_active: true,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", clientId)
+      .eq("id", idValue)
 
     if (error) {
       return {
