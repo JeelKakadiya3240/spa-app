@@ -54,24 +54,21 @@ export async function middleware(request: NextRequest) {
     },
   )
 
-  // Refresh session if expired - required for Server Components
   const {
-    data: { session },
-  } = await supabase.auth.getSession()
+    data: { user },
+  } = await supabase.auth.getUser()
 
-  // Protected routes
-  const protectedRoutes = ["/dashboard", "/admin", "/users", "/clients", "/appointments"]
+  // Protected routes that require authentication
+  const protectedRoutes = ["/dashboard", "/admin", "/clients", "/appointments", "/users", "/packages", "/treatments"]
   const isProtectedRoute = protectedRoutes.some((route) => request.nextUrl.pathname.startsWith(route))
 
-  // If accessing protected route without session, redirect to login
-  if (isProtectedRoute && !session) {
-    const redirectUrl = new URL("/login", request.url)
-    redirectUrl.searchParams.set("redirect", request.nextUrl.pathname)
-    return NextResponse.redirect(redirectUrl)
+  // If accessing a protected route without authentication, redirect to login
+  if (isProtectedRoute && !user) {
+    return NextResponse.redirect(new URL("/login", request.url))
   }
 
-  // If accessing login page with active session, redirect to dashboard
-  if (request.nextUrl.pathname === "/login" && session) {
+  // If authenticated and trying to access login page, redirect to dashboard
+  if (user && request.nextUrl.pathname === "/login") {
     return NextResponse.redirect(new URL("/dashboard", request.url))
   }
 
@@ -85,7 +82,7 @@ export const config = {
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
-     * - public folder
+     * Feel free to modify this pattern to include more paths.
      */
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],

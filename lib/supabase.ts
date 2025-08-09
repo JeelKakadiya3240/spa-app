@@ -1,10 +1,43 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js"
-import { createServerClient, type CookieOptions } from "@supabase/ssr"
-import { cookies } from "next/headers"
 
 export type Database = {
   public: {
     Tables: {
+      locations: {
+        Row: {
+          id: string
+          name: string
+          slug: string
+          address: string
+          phone: string
+          email: string
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          slug: string
+          address: string
+          phone: string
+          email: string
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          slug?: string
+          address?: string
+          phone?: string
+          email?: string
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
       user_profiles: {
         Row: {
           id: string
@@ -43,14 +76,114 @@ export type Database = {
           updated_at?: string
         }
       }
-      locations: {
+      clients: {
+        Row: {
+          id: string
+          first_name: string
+          last_name: string
+          email: string
+          phone: string
+          date_of_birth: string | null
+          address: string | null
+          emergency_contact_name: string | null
+          emergency_contact_phone: string | null
+          medical_conditions: string | null
+          allergies: string | null
+          preferred_location_id: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          first_name: string
+          last_name: string
+          email: string
+          phone: string
+          date_of_birth?: string | null
+          address?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          medical_conditions?: string | null
+          allergies?: string | null
+          preferred_location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          first_name?: string
+          last_name?: string
+          email?: string
+          phone?: string
+          date_of_birth?: string | null
+          address?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          medical_conditions?: string | null
+          allergies?: string | null
+          preferred_location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      appointments: {
+        Row: {
+          id: string
+          client_id: string
+          location_id: string
+          treatment_id: string
+          staff_id: string | null
+          appointment_date: string
+          start_time: string
+          end_time: string
+          status: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
+          notes: string | null
+          total_amount: number | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          client_id: string
+          location_id: string
+          treatment_id: string
+          staff_id?: string | null
+          appointment_date: string
+          start_time: string
+          end_time: string
+          status?: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
+          notes?: string | null
+          total_amount?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          location_id?: string
+          treatment_id?: string
+          staff_id?: string | null
+          appointment_date?: string
+          start_time?: string
+          end_time?: string
+          status?: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
+          notes?: string | null
+          total_amount?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      treatments: {
         Row: {
           id: string
           name: string
-          slug: string
-          address: string
-          phone: string
-          email: string
+          description: string | null
+          duration: number
+          base_price: number
+          category_id: string | null
           is_active: boolean
           created_at: string
           updated_at: string
@@ -58,10 +191,10 @@ export type Database = {
         Insert: {
           id?: string
           name: string
-          slug: string
-          address: string
-          phone: string
-          email: string
+          description?: string | null
+          duration: number
+          base_price: number
+          category_id?: string | null
           is_active?: boolean
           created_at?: string
           updated_at?: string
@@ -69,10 +202,10 @@ export type Database = {
         Update: {
           id?: string
           name?: string
-          slug?: string
-          address?: string
-          phone?: string
-          email?: string
+          description?: string | null
+          duration?: number
+          base_price?: number
+          category_id?: string | null
           is_active?: boolean
           created_at?: string
           updated_at?: string
@@ -82,78 +215,26 @@ export type Database = {
   }
 }
 
-// Environment validation
-export function validateEnvironment() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-
-  if (!supabaseUrl) {
-    throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable")
-  }
-
-  if (!supabaseAnonKey) {
-    throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable")
-  }
-
-  if (!supabaseServiceRoleKey) {
-    throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY environment variable")
-  }
-
-  return {
-    supabaseUrl,
-    supabaseAnonKey,
-    supabaseServiceRoleKey,
-  }
-}
-
 // Client-side Supabase client
 export function createClient() {
-  const { supabaseUrl, supabaseAnonKey } = validateEnvironment()
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 
-  return createSupabaseClient<Database>(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-    },
-  })
-}
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error("Missing Supabase environment variables")
+  }
 
-// Server-side Supabase client
-export function createServerSupabase() {
-  const cookieStore = cookies()
-  const { supabaseUrl, supabaseAnonKey } = validateEnvironment()
-
-  return createServerClient<Database>(supabaseUrl, supabaseAnonKey, {
-    cookies: {
-      get(name: string) {
-        return cookieStore.get(name)?.value
-      },
-      set(name: string, value: string, options: CookieOptions) {
-        try {
-          cookieStore.set({ name, value, ...options })
-        } catch (error) {
-          // The `set` method was called from a Server Component.
-          // This can be ignored if you have middleware refreshing
-          // user sessions.
-        }
-      },
-      remove(name: string, options: CookieOptions) {
-        try {
-          cookieStore.set({ name, value: "", ...options })
-        } catch (error) {
-          // The `delete` method was called from a Server Component.
-          // This can be ignored if you have middleware refreshing
-          // user sessions.
-        }
-      },
-    },
-  })
+  return createSupabaseClient<Database>(supabaseUrl, supabaseAnonKey)
 }
 
 // Service role client for admin operations
 export function createServiceRoleClient() {
-  const { supabaseUrl, supabaseServiceRoleKey } = validateEnvironment()
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
+  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
+
+  if (!supabaseUrl || !supabaseServiceRoleKey) {
+    throw new Error("Missing Supabase service role environment variables")
+  }
 
   return createSupabaseClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
@@ -163,30 +244,50 @@ export function createServiceRoleClient() {
   })
 }
 
+// Server-side client (for use in server components and API routes)
+export function createServerSupabase() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error("Missing Supabase environment variables")
+  }
+
+  return createSupabaseClient<Database>(supabaseUrl, supabaseAnonKey)
+}
+
 // Legacy exports for compatibility
-export const getSupabaseClient = createClient
 export const supabase = createClient()
+export const getSupabaseClient = createClient
+
+// Environment validation
+export function validateEnvironment() {
+  const requiredVars = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]
+
+  const missing = requiredVars.filter((varName) => !process.env[varName])
+
+  if (missing.length > 0) {
+    throw new Error(`Missing required environment variables: ${missing.join(", ")}`)
+  }
+
+  return true
+}
 
 // Test database connection
 export async function testDatabaseConnection() {
   try {
-    const supabase = createServiceRoleClient()
-    const { data, error } = await supabase.from("user_profiles").select("count").limit(1)
+    const supabase = createClient()
+    const { data, error } = await supabase.from("locations").select("count").limit(1)
 
     if (error) {
       throw error
     }
 
-    return {
-      success: true,
-      message: "Database connection successful",
-      data,
-    }
+    return { success: true, message: "Database connection successful" }
   } catch (error) {
     return {
       success: false,
-      message: "Database connection failed",
-      error: error instanceof Error ? error.message : "Unknown error",
+      message: error instanceof Error ? error.message : "Unknown database error",
     }
   }
 }

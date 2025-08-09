@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createServiceRoleClient } from "@/lib/supabase"
+import { signIn } from "@/lib/auth"
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,36 +9,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Email and password are required" }, { status: 400 })
     }
 
-    const supabase = createServiceRoleClient()
+    const result = await signIn({ email, password })
 
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 401 })
-    }
-
-    // Check if user has a profile
-    const { data: profile, error: profileError } = await supabase
-      .from("user_profiles")
-      .select("*")
-      .eq("id", data.user.id)
-      .eq("is_active", true)
-      .single()
-
-    if (profileError || !profile) {
-      return NextResponse.json({ error: "User profile not found or inactive" }, { status: 403 })
+    if (!result.success) {
+      return NextResponse.json({ error: result.error }, { status: 401 })
     }
 
     return NextResponse.json({
-      user: data.user,
-      profile,
-      message: "Login successful",
+      success: true,
+      user: result.user,
+      profile: result.profile,
     })
   } catch (error) {
-    console.error("Login error:", error)
+    console.error("Login API error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }

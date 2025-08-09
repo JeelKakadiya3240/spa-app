@@ -14,25 +14,20 @@ import { signIn } from "@/lib/auth"
 export default function LoginPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [isLoading, setIsLoading] = useState(false)
   const router = useRouter()
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setLoading(true)
     setError("")
+    setIsLoading(true)
 
     try {
-      const result = await signIn(email, password)
+      const result = await signIn({ email, password })
 
-      if (result.success && result.user) {
-        // Redirect based on role
-        if (result.user.role === "admin") {
-          router.push("/admin/locations")
-        } else {
-          router.push("/dashboard")
-        }
+      if (result.success) {
+        router.push("/dashboard")
         router.refresh()
       } else {
         setError(result.error || "Login failed")
@@ -41,7 +36,7 @@ export default function LoginPage() {
       setError("An unexpected error occurred")
       console.error("Login error:", error)
     } finally {
-      setLoading(false)
+      setIsLoading(false)
     }
   }
 
@@ -53,7 +48,7 @@ export default function LoginPage() {
           <CardDescription>Enter your credentials to access the spa management system</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -68,7 +63,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                disabled={loading}
+                disabled={isLoading}
               />
             </div>
 
@@ -80,12 +75,12 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                disabled={loading}
+                disabled={isLoading}
               />
             </div>
 
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Signing in..." : "Sign In"}
+            <Button type="submit" className="w-full" disabled={isLoading}>
+              {isLoading ? "Signing in..." : "Sign In"}
             </Button>
           </form>
         </CardContent>
