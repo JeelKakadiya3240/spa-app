@@ -1,130 +1,127 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase"
+import { createServerClient } from "@supabase/ssr"
+
+function createSupabaseWithCookieBridge(request: NextRequest, cookieTarget: NextResponse) {
+  return createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll()
+      },
+      /**
+       * Important: set cookies on the response object we’ll return.
+       * This ensures the browser receives Set-Cookie headers on login.
+       */
+      setAll(cookies) {
+        cookies.forEach(({ name, value, options }) => {
+          cookieTarget.cookies.set(name, value, options)
+        })
+      },
+    },
+  })
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { email: emailRaw, password: passwordRaw } = body
+    const body = await request.json().catch(() => ({}))
+    const { email: emailRaw, password: passwordRaw } = body ?? {}
 
-    // Safely validate email
+    // Validate inputs
     if (!emailRaw || typeof emailRaw !== "string") {
-      return NextResponse.json({ error: "Email is required" }, { status: 400 })
+      return NextResponse.json({ success: false, error: "Email is required" }, { status: 400 })
+    }
+    if (!passwordRaw || typeof passwordRaw !== "string") {
+      return NextResponse.json({ success: false, error: "Password is required" }, { status: 400 })
     }
 
-    const email = emailRaw.trim()
-    if (!email) {
-      return NextResponse.json({ error: "Email cannot be empty" }, { status: 400 })
-    }
-
-    // Validate email format
+    const email = emailRaw.trim().toLowerCase()
+    const password = passwordRaw.trim()
+    if (!email) return NextResponse.json({ success: false, error: "Email cannot be empty" }, { status: 400 })
+    if (!password) return NextResponse.json({ success: false, error: "Password cannot be empty" }, { status: 400 })
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(email)) {
-      return NextResponse.json({ error: "Please enter a valid email address" }, { status: 400 })
+      return NextResponse.json({ success: false, error: "Please enter a valid email address" }, { status: 400 })
     }
 
-    // Safely validate password
-    if (!passwordRaw || typeof passwordRaw !== "string") {
-      return NextResponse.json({ error: "Password is required" }, { status: 400 })
-    }
+    // 1) Prepare a response we can attach cookies to
+    const cookieCarrier = NextResponse.next()
 
-    const password = passwordRaw.trim()
-    if (!password) {
-      return NextResponse.json({ error: "Password cannot be empty" }, { status: 400 })
-    }
+    // 2) Create a Supabase server client with cookie bridge
+    const supabase = createSupabaseWithCookieBridge(request, cookieCarrier)
 
-    console.log("🔐 API: Attempting login for:", email)
-
-    const supabase = createClient()
-    const normalizedEmail = email.toLowerCase()
-
+    // 3) Perform server-side sign-in; cookies will be set on cookieCarrier
     const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: normalizedEmail,
+      email,
       password,
     })
 
-    if (authError) {
-      console.error("❌ API: Auth error:", authError)
-      return NextResponse.json({ error: authError.message }, { status: 401 })
+    if (authError || !authData?.user || !authData?.session) {
+      return NextResponse.json(
+        { success: false, error: authError?.message || "Authentication failed" },
+        { status: 401 },
+      )
     }
 
-    if (!authData.user) {
-      console.error("❌ API: No user returned")
-      return NextResponse.json({ error: "Authentication failed" }, { status: 401 })
-    }
-
-    console.log("✅ API: Authentication successful for user:", authData.user.id)
-
-    // Try to get user profile
+    // 4) Load or create the user profile via RLS as the signed-in user
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
       .eq("id", authData.user.id)
       .single()
 
-    if (profileError) {
-      console.warn("⚠️ API: Profile fetch error:", profileError.message)
+    let ensuredProfile = profile
 
-      // If profile doesn't exist, try to create one
-      if (profileError.code === "PGRST116") {
-        console.log("📝 API: Creating user profile...")
-
-        const { data: newProfile, error: createError } = await supabase
-          .from("user_profiles")
-          .insert({
-            id: authData.user.id,
-            email: normalizedEmail,
-            full_name: authData.user.email?.split("@")[0] || "User",
-            role: "staff",
-            is_active: true,
-            view_all_locations: false,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .select()
-          .single()
-
-        if (createError) {
-          console.error("❌ API: Failed to create profile:", createError)
-          return NextResponse.json(
-            {
-              error: "Failed to create user profile",
-              details: createError,
-            },
-            { status: 500 },
-          )
-        }
-
-        console.log("✅ API: Profile created successfully")
-
-        return NextResponse.json({
-          success: true,
-          user: authData.user,
-          profile: newProfile,
-          session: authData.session,
+    // If profile is missing, try to create a minimal one for the new user
+    if (profileError && (profileError as any).code === "PGRST116") {
+      const { data: newProfile, error: createError } = await supabase
+        .from("user_profiles")
+        .insert({
+          id: authData.user.id,
+          email,
+          full_name: authData.user.email?.split("@")[0] || "User",
+          role: "staff",
+          is_active: true,
+          view_all_locations: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         })
+        .select()
+        .single()
+
+      if (createError) {
+        // Build JSON response and copy cookies already set by supabase
+        const jsonRes = NextResponse.json({ success: false, error: "Failed to create user profile" }, { status: 500 })
+        cookieCarrier.cookies.getAll().forEach((c) => jsonRes.cookies.set(c.name, c.value, c.options))
+        return jsonRes
       }
+
+      ensuredProfile = newProfile
     }
 
-    if (profile && !profile.is_active) {
-      console.error("❌ API: User profile is inactive")
-      return NextResponse.json(
-        {
-          error: "User account is inactive",
-        },
-        { status: 403 },
-      )
+    if (!ensuredProfile) {
+      const jsonRes = NextResponse.json({ success: false, error: "User profile not found" }, { status: 404 })
+      cookieCarrier.cookies.getAll().forEach((c) => jsonRes.cookies.set(c.name, c.value, c.options))
+      return jsonRes
     }
 
-    console.log("✅ API: Login successful")
+    if (!ensuredProfile.is_active) {
+      const jsonRes = NextResponse.json({ success: false, error: "User account is inactive" }, { status: 403 })
+      cookieCarrier.cookies.getAll().forEach((c) => jsonRes.cookies.set(c.name, c.value, c.options))
+      return jsonRes
+    }
 
-    return NextResponse.json({
+    // 5) Success: return JSON and include any Set-Cookie headers from cookieCarrier
+    const jsonRes = NextResponse.json({
       success: true,
       user: authData.user,
-      profile: profile || null,
-      session: authData.session,
+      profile: ensuredProfile,
+      // Do not expose full session token to client logs; session presence is enough
     })
+    cookieCarrier.cookies.getAll().forEach((c) => jsonRes.cookies.set(c.name, c.value, c.options))
+    return jsonRes
   } catch (error) {
-    console.error("❌ API: Unexpected login error:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    return NextResponse.json(
+      { success: false, error: error instanceof Error ? error.message : "Internal server error" },
+      { status: 500 },
+    )
   }
 }

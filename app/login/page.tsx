@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -10,7 +9,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Loader2, Eye, EyeOff } from "lucide-react"
-import { signIn } from "@/lib/auth"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
@@ -26,7 +24,6 @@ export default function LoginPage() {
     setError("")
 
     try {
-      // Validate inputs before sending
       const emailValue = typeof email === "string" ? email.trim() : ""
       const passwordValue = typeof password === "string" ? password.trim() : ""
 
@@ -35,14 +32,11 @@ export default function LoginPage() {
         setIsLoading(false)
         return
       }
-
       if (!passwordValue) {
         setError("Password is required")
         setIsLoading(false)
         return
       }
-
-      // Validate email format
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
       if (!emailRegex.test(emailValue)) {
         setError("Please enter a valid email address")
@@ -50,16 +44,25 @@ export default function LoginPage() {
         return
       }
 
-      const result = await signIn({ email: emailValue, password: passwordValue })
+      // Call server Route Handler so it can set HttpOnly cookies
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: emailValue, password: passwordValue }),
+      })
 
-      if (result.success) {
-        console.log("✅ Login successful, redirecting to dashboard")
-        router.push("/dashboard")
-      } else {
-        setError(result.error || "Login failed")
+      const data = (await res.json()) as { success: boolean; error?: string }
+
+      if (!res.ok || !data?.success) {
+        setError(data?.error || "Login failed")
+        setIsLoading(false)
+        return
       }
-    } catch (error) {
-      console.error("Login error:", error)
+
+      // Cookies are now set by the server; navigate to dashboard
+      router.push("/dashboard")
+    } catch (err) {
+      console.error("Login error:", err)
       setError("An unexpected error occurred")
     } finally {
       setIsLoading(false)
@@ -123,6 +126,7 @@ export default function LoginPage() {
                     className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
                     onClick={() => setShowPassword(!showPassword)}
                     disabled={isLoading}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? (
                       <EyeOff className="h-4 w-4 text-gray-400" />
