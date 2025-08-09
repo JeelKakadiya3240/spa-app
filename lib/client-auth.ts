@@ -1,4 +1,5 @@
-import { createClient } from "./supabase"
+import { createClient } from "@/lib/supabase"
+import type { User } from "@supabase/supabase-js"
 
 export interface ClientProfile {
   id: string
@@ -22,8 +23,17 @@ export interface ClientProfile {
   updated_at: string
 }
 
+export interface ClientUser {
+  id: string
+  email: string
+  full_name: string
+  role: string
+  is_active: boolean
+}
+
 export interface ClientAuthResult {
   success: boolean
+  user?: ClientUser
   client?: ClientProfile
   error?: string
 }
@@ -32,6 +42,127 @@ export interface ClientSearchResult {
   success: boolean
   clients?: ClientProfile[]
   error?: string
+}
+
+// Client-side authentication functions
+export async function getClientUser(): Promise<ClientUser | null> {
+  try {
+    const supabase = createClient()
+
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser()
+
+    if (error || !user) {
+      return null
+    }
+
+    // Get user profile
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("id", user.id)
+      .single()
+
+    if (profileError || !profile) {
+      return null
+    }
+
+    return profile
+  } catch (error) {
+    console.error("Error getting client user:", error)
+    return null
+  }
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<ClientAuthResult> {
+  try {
+    const supabase = createClient()
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    })
+
+    if (error) {
+      return { success: false, error: error.message }
+    }
+
+    if (!data.user) {
+      return { success: false, error: "No user returned" }
+    }
+
+    // Get user profile
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("id", data.user.id)
+      .single()
+
+    if (profileError) {
+      return { success: false, error: profileError.message }
+    }
+
+    return { success: true, user: profile }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+export async function signOut(): Promise<{ success: boolean; error?: string }> {
+  try {
+    const supabase = createClient()
+    const { error } = await supabase.auth.signOut()
+
+    if (error) {
+      return { success: false, error: error.message }
+    }
+
+    return { success: true }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+export async function getCurrentSession() {
+  try {
+    const supabase = createClient()
+    const {
+      data: { session },
+      error,
+    } = await supabase.auth.getSession()
+
+    if (error) {
+      return { session: null, error: error.message }
+    }
+
+    return { session, error: null }
+  } catch (error) {
+    return {
+      session: null,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+// Listen to auth state changes
+export function onAuthStateChange(callback: (user: User | null) => void) {
+  const supabase = createClient()
+
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange((event, session) => {
+    callback(session?.user ?? null)
+  })
+
+  return subscription
 }
 
 // Staff lookup for clients
@@ -190,10 +321,25 @@ export async function getClientPackages(clientId: string): Promise<{
   error?: string
 }> {
   try {
+    const supabase = createClient()
+
     // TODO: Implement package retrieval when packages table is available
+    const { data, error } = await supabase
+      .from("client_packages")
+      .select("*")
+      .eq("client_id", clientId)
+      .eq("is_active", true)
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message,
+      }
+    }
+
     return {
       success: true,
-      packages: [],
+      packages: data || [],
     }
   } catch (error) {
     return {

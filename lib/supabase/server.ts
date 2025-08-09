@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { cookies } from "next/headers"
-import type { Database } from "../supabase"
+import type { Database } from "@/types/database"
 
 export function createClient() {
   const cookieStore = cookies()
@@ -28,19 +28,17 @@ export function createClient() {
 }
 
 export function createServiceRoleClient() {
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-
-  if (!serviceRoleKey) {
-    throw new Error("SUPABASE_SERVICE_ROLE_KEY is required for service role client")
-  }
-
-  return createServerClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey, {
+  return createServerClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
     cookies: {
       getAll() {
         return []
       },
       setAll() {
-        // Service role client doesn't need cookies
+        // No-op for service role client
       },
     },
   })
