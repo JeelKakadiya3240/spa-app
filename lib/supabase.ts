@@ -1,162 +1,192 @@
-import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { createClient as createSupabaseClient } from "@supabase/supabase-js"
+import { createServerClient, type CookieOptions } from "@supabase/ssr"
+import { cookies } from "next/headers"
 
-// Environment variables - only access client-safe ones on client side
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-
-// Server-side only - check if we're on server
-const isServer = typeof window === 'undefined'
-
-// Create a Supabase client for client-side operations
-export function createClient() {
-  return createSupabaseClient(supabaseUrl, supabaseAnonKey)
+export type Database = {
+  public: {
+    Tables: {
+      user_profiles: {
+        Row: {
+          id: string
+          email: string
+          full_name: string
+          role: "admin" | "manager" | "staff" | "client"
+          phone: string | null
+          is_active: boolean
+          current_location_id: string | null
+          view_all_locations: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          email: string
+          full_name: string
+          role?: "admin" | "manager" | "staff" | "client"
+          phone?: string | null
+          is_active?: boolean
+          current_location_id?: string | null
+          view_all_locations?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          email?: string
+          full_name?: string
+          role?: "admin" | "manager" | "staff" | "client"
+          phone?: string | null
+          is_active?: boolean
+          current_location_id?: string | null
+          view_all_locations?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      locations: {
+        Row: {
+          id: string
+          name: string
+          slug: string
+          address: string
+          phone: string
+          email: string
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          slug: string
+          address: string
+          phone: string
+          email: string
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          slug?: string
+          address?: string
+          phone?: string
+          email?: string
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+    }
+  }
 }
 
-// Create a Supabase client with service role for server-side operations ONLY
-export function createServiceRoleClient() {
-  if (typeof window !== 'undefined') {
-    throw new Error('Service role client should only be used on the server side')
+// Environment validation
+export function validateEnvironment() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+  if (!supabaseUrl) {
+    throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable")
   }
-  
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!serviceRoleKey) {
-    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for server-side operations')
+
+  if (!supabaseAnonKey) {
+    throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable")
   }
-  
-  return createSupabaseClient(supabaseUrl, serviceRoleKey, {
+
+  if (!supabaseServiceRoleKey) {
+    throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY environment variable")
+  }
+
+  return {
+    supabaseUrl,
+    supabaseAnonKey,
+    supabaseServiceRoleKey,
+  }
+}
+
+// Client-side Supabase client
+export function createClient() {
+  const { supabaseUrl, supabaseAnonKey } = validateEnvironment()
+
+  return createSupabaseClient<Database>(supabaseUrl, supabaseAnonKey, {
     auth: {
-      autoRefreshToken: false,
-      persistSession: false
-    }
+      persistSession: true,
+      autoRefreshToken: true,
+    },
   })
 }
 
-// Test database connection - server-side only
-export async function testDatabaseConnection(): Promise<{
-  success: boolean
-  error?: string
-}> {
-  try {
-    const supabase = createClient()
-    
-    const { data, error } = await supabase
-      .from('locations')
-      .select('count')
-      .limit(1)
-    
-    if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-    
-    return {
-      success: true
-    }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }
-  }
+// Server-side Supabase client
+export function createServerSupabase() {
+  const cookieStore = cookies()
+  const { supabaseUrl, supabaseAnonKey } = validateEnvironment()
+
+  return createServerClient<Database>(supabaseUrl, supabaseAnonKey, {
+    cookies: {
+      get(name: string) {
+        return cookieStore.get(name)?.value
+      },
+      set(name: string, value: string, options: CookieOptions) {
+        try {
+          cookieStore.set({ name, value, ...options })
+        } catch (error) {
+          // The `set` method was called from a Server Component.
+          // This can be ignored if you have middleware refreshing
+          // user sessions.
+        }
+      },
+      remove(name: string, options: CookieOptions) {
+        try {
+          cookieStore.set({ name, value: "", ...options })
+        } catch (error) {
+          // The `delete` method was called from a Server Component.
+          // This can be ignored if you have middleware refreshing
+          // user sessions.
+        }
+      },
+    },
+  })
 }
 
-// Validate environment configuration
-export function validateEnvironment(): {
-  isValid: boolean
-  missing: string[]
-  present: string[]
-} {
-  const required = [
-    { key: 'NEXT_PUBLIC_SUPABASE_URL', value: supabaseUrl },
-    { key: 'NEXT_PUBLIC_SUPABASE_ANON_KEY', value: supabaseAnonKey }
-  ]
-  
-  const optional = [
-    { key: 'SUPABASE_SERVICE_ROLE_KEY', value: isServer ? process.env.SUPABASE_SERVICE_ROLE_KEY : 'N/A (client-side)' }
-  ]
-  
-  const missing = required.filter(env => !env.value).map(env => env.key)
-  const present = [...required, ...optional].filter(env => env.value && env.value !== 'N/A (client-side)').map(env => env.key)
-  
-  return {
-    isValid: missing.length === 0,
-    missing,
-    present
-  }
+// Service role client for admin operations
+export function createServiceRoleClient() {
+  const { supabaseUrl, supabaseServiceRoleKey } = validateEnvironment()
+
+  return createSupabaseClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  })
 }
 
-// Get database info - server-side only
-export async function getDatabaseInfo(): Promise<{
-  success: boolean
-  info?: any
-  error?: string
-}> {
-  if (!isServer) {
-    return {
-      success: false,
-      error: 'Database info can only be accessed on server side'
-    }
-  }
-  
+// Legacy exports for compatibility
+export const getSupabaseClient = createClient
+export const supabase = createClient()
+
+// Test database connection
+export async function testDatabaseConnection() {
   try {
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-    if (!serviceRoleKey) {
-      throw new Error('SUPABASE_SERVICE_ROLE_KEY is required')
-    }
-    
-    const client = createSupabaseClient(supabaseUrl, serviceRoleKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false
-      }
-    })
-    
-    // Get basic table info
-    const { data, error } = await client
-      .from('information_schema.tables')
-      .select('table_name')
-      .eq('table_schema', 'public')
-      .in('table_name', ['treatments', 'treatment_categories', 'locations'])
-    
+    const supabase = createServiceRoleClient()
+    const { data, error } = await supabase.from("user_profiles").select("count").limit(1)
+
     if (error) {
-      return {
-        success: false,
-        error: error.message
-      }
+      throw error
     }
-    
+
     return {
       success: true,
-      info: {
-        tables: data || [],
-        url: supabaseUrl,
-        hasServiceRole: !!serviceRoleKey
-      }
+      message: "Database connection successful",
+      data,
     }
-    
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
+      message: "Database connection failed",
+      error: error instanceof Error ? error.message : "Unknown error",
     }
   }
 }
-
-// Singleton pattern for client-side usage
-let supabaseClient: ReturnType<typeof createSupabaseClient> | null = null
-
-export function getSupabaseClient() {
-  if (!supabaseClient) {
-    supabaseClient = createClient()
-  }
-  return supabaseClient
-}
-
-// Default export for backward compatibility
-const supabase = createClient()
-export default supabase
-
-// Named export for components that expect it
-export { supabase }

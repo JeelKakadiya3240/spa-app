@@ -1,5 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
+import { getLocations, createLocation } from "@/lib/database"
+import { requireStaff, requireAdmin } from "@/lib/auth"
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
   auth: {
@@ -83,137 +85,65 @@ const mockLocations = [
 
 export async function GET(request: NextRequest) {
   try {
-    console.log("🔍 [API] GET /api/locations - Fetching locations...")
-
-    // Check admin access first
-    const { hasAccess, error: accessError } = await checkAdminAccess(request)
-
-    if (!hasAccess) {
-      console.log("❌ [API] Access denied:", accessError)
-      // Return mock data for development
-      console.log("🔄 [API] Returning mock locations for development")
-      return NextResponse.json(mockLocations)
-    }
+    // Require staff level or higher
+    await requireStaff()
 
     const { searchParams } = new URL(request.url)
-    const locationId = searchParams.get("id")
     const includeInactive = searchParams.get("include_inactive") === "true"
 
-    if (locationId) {
-      // Get specific location
-      console.log("🔍 [API] Fetching specific location:", locationId)
+    const locations = await getLocations(includeInactive)
 
-      const { data: location, error: locationError } = await supabase
-        .from("locations")
-        .select("*")
-        .eq("id", locationId)
-        .single()
-
-      if (locationError) {
-        console.error("❌ [API] Error fetching location:", locationError)
-        // Return mock data if database fails
-        const mockLocation = mockLocations.find((loc) => loc.id === locationId)
-        if (mockLocation) {
-          console.log("🔄 [API] Returning mock location")
-          return NextResponse.json(mockLocation)
-        }
-        return NextResponse.json({ error: locationError.message }, { status: 500 })
-      }
-
-      console.log("✅ [API] Location fetched successfully")
-      return NextResponse.json(location)
-    }
-
-    // Get all locations
-    let query = supabase.from("locations").select("*").order("name")
-
-    if (!includeInactive) {
-      query = query.eq("is_active", true)
-    }
-
-    const { data: locations, error: locationsError } = await query
-
-    if (locationsError) {
-      console.error("❌ [API] Error fetching locations:", locationsError)
-      // Return mock data if database fails
-      console.log("🔄 [API] Returning mock locations due to database error")
-      return NextResponse.json(mockLocations)
-    }
-
-    console.log("✅ [API] Locations fetched successfully:", locations?.length || 0)
-    return NextResponse.json(locations || [])
+    return NextResponse.json({
+      success: true,
+      data: locations,
+    })
   } catch (error) {
-    console.error("❌ [API] Unexpected error in GET /api/locations:", error)
-    // Return mock data as fallback
-    console.log("🔄 [API] Returning mock locations due to unexpected error")
-    return NextResponse.json(mockLocations)
+    console.error("❌ API error in GET /api/locations:", error)
+    return NextResponse.json({ success: false, error: "Failed to fetch locations" }, { status: 500 })
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    console.log("➕ [API] POST /api/locations - Creating location...")
-
-    // Check admin access first
-    const { hasAccess, error: accessError } = await checkAdminAccess(request)
-
-    if (!hasAccess) {
-      console.log("❌ [API] Access denied:", accessError)
-      return NextResponse.json({ error: accessError }, { status: 403 })
-    }
+    // Require admin level
+    await requireAdmin()
 
     const body = await request.json()
     const { name, slug, address, city, state, zip_code, phone, email } = body
 
-    // Validate required fields
     if (!name || !city || !state) {
-      return NextResponse.json(
-        { error: "Missing required fields: name, city, state" },
-        { status: 400 }
-      )
+      return NextResponse.json({ success: false, error: "Missing required fields: name, city, state" }, { status: 400 })
     }
-
-    // Generate slug if not provided
-    const finalSlug = slug || name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")
-
-    console.log("📝 [API] Creating location with data:", { name, finalSlug, city, state })
 
     const locationData = {
       name,
-      slug: finalSlug,
-      address: address || null,
+      slug:
+        slug ||
+        name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/(^-|-$)/g, ""),
+      address,
       city,
       state,
-      zip_code: zip_code || null,
-      phone: phone || null,
-      email: email || null,
+      zip_code,
+      phone,
+      email,
       is_active: true,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
     }
 
-    const { data: newLocation, error: createError } = await supabase
-      .from("locations")
-      .insert(locationData)
-      .select()
-      .single()
+    const newLocation = await createLocation(locationData)
 
-    if (createError) {
-      console.error("❌ [API] Error creating location:", createError)
-      
-      // Handle duplicate slug error
-      if (createError.code === "23505" && createError.message.includes("slug")) {
-        return NextResponse.json({ error: "Location slug already exists" }, { status: 409 })
-      }
-      
-      return NextResponse.json({ error: createError.message }, { status: 500 })
-    }
-
-    console.log("🎉 [API] Location created successfully:", newLocation.name)
-    return NextResponse.json(newLocation, { status: 201 })
+    return NextResponse.json(
+      {
+        success: true,
+        data: newLocation,
+      },
+      { status: 201 },
+    )
   } catch (error) {
-    console.error("❌ [API] Unexpected error in POST /api/locations:", error)
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+    console.error("❌ API error in POST /api/locations:", error)
+    return NextResponse.json({ success: false, error: "Failed to create location" }, { status: 500 })
   }
 }
 
@@ -261,12 +191,12 @@ export async function PUT(request: NextRequest) {
 
     if (updateError) {
       console.error("❌ [API] Error updating location:", updateError)
-      
+
       // Handle duplicate slug error
       if (updateError.code === "23505" && updateError.message.includes("slug")) {
         return NextResponse.json({ error: "Location slug already exists" }, { status: 409 })
       }
-      
+
       return NextResponse.json({ error: updateError.message }, { status: 500 })
     }
 
@@ -313,10 +243,7 @@ export async function DELETE(request: NextRequest) {
 
     if (activeAssignments && activeAssignments.length > 0) {
       console.log("⚠️ [API] Location has active user assignments")
-      return NextResponse.json(
-        { error: "Cannot deactivate location with active user assignments" },
-        { status: 409 }
-      )
+      return NextResponse.json({ error: "Cannot deactivate location with active user assignments" }, { status: 409 })
     }
 
     // Soft delete - set is_active to false
