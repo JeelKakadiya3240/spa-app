@@ -1,11 +1,70 @@
 "use client"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { CheckCircle2, AlertOctagon, HelpCircle } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { CheckCircle2, AlertOctagon, Info, Loader2 } from "lucide-react"
 
-export type StatusKind = "success" | "error" | "warning" | "unknown"
+export type StatusKind = "success" | "error" | "unknown" | "loading"
+
+type Meta = {
+  mainLabel: string
+  pillLabel: string
+  bg: string
+  border: string
+  pillBorder: string
+  pillText: string
+  iconColor: string
+  Icon: any
+}
+
+function getMeta(status: StatusKind): Meta {
+  switch (status) {
+    case "success":
+      return {
+        mainLabel: "Connected",
+        pillLabel: "Connected",
+        bg: "bg-emerald-50",
+        border: "border-emerald-200",
+        pillBorder: "border-emerald-300",
+        pillText: "text-emerald-700",
+        iconColor: "text-emerald-600",
+        Icon: CheckCircle2,
+      }
+    case "error":
+      return {
+        mainLabel: "Error",
+        pillLabel: "Error",
+        bg: "bg-red-50",
+        border: "border-red-200",
+        pillBorder: "border-red-300",
+        pillText: "text-red-700",
+        iconColor: "text-red-600",
+        Icon: AlertOctagon,
+      }
+    case "loading":
+      return {
+        mainLabel: "Checking…",
+        pillLabel: "Checking…",
+        bg: "bg-blue-50",
+        border: "border-blue-200",
+        pillBorder: "border-blue-300",
+        pillText: "text-blue-700",
+        iconColor: "text-blue-600",
+        Icon: Loader2,
+      }
+    default:
+      return {
+        mainLabel: "Unknown",
+        pillLabel: "Unknown",
+        bg: "bg-gray-50",
+        border: "border-gray-200",
+        pillBorder: "border-gray-300",
+        pillText: "text-gray-700",
+        iconColor: "text-gray-500",
+        Icon: Info,
+      }
+  }
+}
 
 export function StatusCard({
   title,
@@ -16,51 +75,28 @@ export function StatusCard({
   status: StatusKind
   className?: string
 }) {
-  const meta =
-    status === "success"
-      ? {
-          label: "Connected",
-          color: "text-green-600",
-          border: "border-green-200",
-          bg: "bg-green-50",
-          Icon: CheckCircle2,
-        }
-      : status === "error"
-        ? {
-            label: "Error",
-            color: "text-red-600",
-            border: "border-red-200",
-            bg: "bg-red-50",
-            Icon: AlertOctagon,
-          }
-        : status === "warning"
-          ? {
-              label: "Warning",
-              color: "text-amber-600",
-              border: "border-amber-200",
-              bg: "bg-amber-50",
-              Icon: AlertOctagon,
-            }
-          : {
-              label: "Unknown",
-              color: "text-gray-600",
-              border: "border-gray-200",
-              bg: "bg-gray-50",
-              Icon: HelpCircle,
-            }
+  const m = getMeta(status)
+  const Icon = m.Icon
 
   return (
-    <Card className={cn("overflow-hidden", className)}>
+    <Card className={cn("rounded-2xl shadow-sm", className)}>
       <CardHeader className="pb-2">
-        <CardTitle className="text-sm text-muted-foreground">{title}</CardTitle>
+        <CardTitle className="text-base font-semibold text-slate-700">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className={cn("flex items-center justify-between rounded-md border p-4", meta.bg, meta.border)}>
-          <div className="text-lg font-semibold">{meta.label}</div>
-          <Badge variant="outline" className={meta.color}>
-            <meta.Icon className="mr-1 h-4 w-4" />
-            {meta.label}
-          </Badge>
+        <div className={cn("flex items-center justify-between rounded-xl border p-5", m.bg, m.border)}>
+          <div className="text-2xl font-semibold tracking-tight">{m.mainLabel}</div>
+          <div
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full border bg-white px-3 py-1 text-sm",
+              m.pillBorder,
+              m.pillText,
+            )}
+            aria-live="polite"
+          >
+            <Icon className={cn("h-4 w-4", status === "loading" ? "animate-spin" : "", m.iconColor)} />
+            <span>{m.pillLabel}</span>
+          </div>
         </div>
       </CardContent>
     </Card>
