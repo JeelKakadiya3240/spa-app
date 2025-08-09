@@ -1,5 +1,4 @@
 import { createClient } from "./supabase"
-import { createClient as createServerClient } from "./supabase/server"
 import { redirect } from "next/navigation"
 import type { Database } from "./supabase"
 
@@ -123,65 +122,6 @@ export async function getCurrentUser() {
   }
 }
 
-export async function getServerUser(): Promise<UserProfile | null> {
-  try {
-    const supabase = createServerClient()
-
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser()
-
-    if (userError || !user) {
-      return null
-    }
-
-    const { data: profile, error: profileError } = await supabase
-      .from("user_profiles")
-      .select("*")
-      .eq("id", user.id)
-      .eq("is_active", true)
-      .single()
-
-    if (profileError || !profile) {
-      return null
-    }
-
-    return profile
-  } catch (error) {
-    console.error("Get server user error:", error)
-    return null
-  }
-}
-
-export async function requireAuth(): Promise<UserProfile> {
-  const user = await getServerUser()
-
-  if (!user) {
-    redirect("/login")
-  }
-
-  return user
-}
-
-export async function requireRole(allowedRoles: UserProfile["role"][]): Promise<UserProfile> {
-  const user = await requireAuth()
-
-  if (!allowedRoles.includes(user.role)) {
-    redirect("/dashboard")
-  }
-
-  return user
-}
-
-export async function requireAdmin(): Promise<UserProfile> {
-  return requireRole(["admin"])
-}
-
-export async function requireStaff(): Promise<UserProfile> {
-  return requireRole(["admin", "manager", "staff"])
-}
-
 export async function getSession() {
   try {
     const supabase = createClient()
@@ -207,4 +147,52 @@ export async function getSession() {
 export function onAuthStateChange(callback: (event: string, session: any) => void) {
   const supabase = createClient()
   return supabase.auth.onAuthStateChange(callback)
+}
+
+// Server-side auth functions (these will be imported dynamically)
+export async function requireAuth(): Promise<UserProfile> {
+  // Dynamic import to avoid server-side issues
+  const { createClient: createServerClient } = await import("./supabase/server")
+
+  const supabase = createServerClient()
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser()
+
+  if (userError || !user) {
+    redirect("/login")
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from("user_profiles")
+    .select("*")
+    .eq("id", user.id)
+    .eq("is_active", true)
+    .single()
+
+  if (profileError || !profile) {
+    redirect("/login")
+  }
+
+  return profile
+}
+
+export async function requireRole(allowedRoles: UserProfile["role"][]): Promise<UserProfile> {
+  const user = await requireAuth()
+
+  if (!allowedRoles.includes(user.role)) {
+    redirect("/dashboard")
+  }
+
+  return user
+}
+
+export async function requireAdmin(): Promise<UserProfile> {
+  return requireRole(["admin"])
+}
+
+export async function requireStaff(): Promise<UserProfile> {
+  return requireRole(["admin", "manager", "staff"])
 }

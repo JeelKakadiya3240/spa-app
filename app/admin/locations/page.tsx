@@ -1,19 +1,19 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import { requireAdmin } from "@/lib/auth"
 import { getLocations } from "@/lib/database"
-import { Plus } from "lucide-react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Plus, MapPin, Phone, Mail } from "lucide-react"
 
 export default async function AdminLocationsPage() {
   const user = await requireAdmin()
   const locations = await getLocations()
 
   return (
-    <div className="container mx-auto p-6">
+    <div className="container mx-auto py-8">
       <div className="flex justify-between items-center mb-8">
         <div>
-          <h1 className="text-3xl font-bold">Location Management</h1>
-          <p className="text-muted-foreground">Manage spa locations and settings</p>
+          <h1 className="text-3xl font-bold">Locations Management</h1>
+          <p className="text-gray-600">Manage your spa locations</p>
         </div>
         <Button>
           <Plus className="mr-2 h-4 w-4" />
@@ -25,48 +25,53 @@ export default async function AdminLocationsPage() {
         {locations.map((location) => (
           <Card key={location.id}>
             <CardHeader>
-              <CardTitle>{location.name}</CardTitle>
+              <CardTitle className="flex items-center gap-2">
+                <MapPin className="h-5 w-5" />
+                {location.name}
+              </CardTitle>
               <CardDescription>{location.address}</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-2">
-                <p className="text-sm">
-                  <span className="font-medium">Phone:</span> {location.phone}
-                </p>
-                <p className="text-sm">
-                  <span className="font-medium">Email:</span> {location.email}
-                </p>
-                <p className="text-sm">
-                  <span className="font-medium">Status:</span>{" "}
-                  <span className={location.is_active ? "text-green-600" : "text-red-600"}>
-                    {location.is_active ? "Active" : "Inactive"}
-                  </span>
-                </p>
+                {location.phone && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <Phone className="h-4 w-4" />
+                    {location.phone}
+                  </div>
+                )}
+                {location.email && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <Mail className="h-4 w-4" />
+                    {location.email}
+                  </div>
+                )}
               </div>
-              <div className="flex gap-2 mt-4">
+              <div className="mt-4 flex gap-2">
                 <Button variant="outline" size="sm">
                   Edit
                 </Button>
                 <Button variant="outline" size="sm">
-                  Settings
+                  View Details
                 </Button>
               </div>
             </CardContent>
           </Card>
         ))}
-
-        {locations.length === 0 && (
-          <Card className="col-span-full">
-            <CardContent className="flex flex-col items-center justify-center py-12">
-              <p className="text-muted-foreground mb-4">No locations found</p>
-              <Button>
-                <Plus className="mr-2 h-4 w-4" />
-                Add Your First Location
-              </Button>
-            </CardContent>
-          </Card>
-        )}
       </div>
+
+      {locations.length === 0 && (
+        <Card>
+          <CardContent className="text-center py-8">
+            <MapPin className="mx-auto h-12 w-12 text-gray-400 mb-4" />
+            <h3 className="text-lg font-medium mb-2">No locations found</h3>
+            <p className="text-gray-600 mb-4">Get started by adding your first location.</p>
+            <Button>
+              <Plus className="mr-2 h-4 w-4" />
+              Add Location
+            </Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

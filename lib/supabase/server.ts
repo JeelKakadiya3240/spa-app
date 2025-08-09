@@ -33,7 +33,3 @@ export function createClient() {
     },
   })
 }
-
-export function createServerSupabase() {
-  return createClient()
-}

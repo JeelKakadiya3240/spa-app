@@ -109,24 +109,16 @@ export async function POST(request: NextRequest) {
     await requireAdmin()
 
     const body = await request.json()
-    const { name, slug, address, city, state, zip_code, phone, email } = body
+    const { name, slug, address, phone, email } = body
 
-    if (!name || !city || !state) {
-      return NextResponse.json({ success: false, error: "Missing required fields: name, city, state" }, { status: 400 })
+    if (!name || !slug || !address) {
+      return NextResponse.json({ success: false, error: "Name, slug, and address are required" }, { status: 400 })
     }
 
     const locationData = {
       name,
-      slug:
-        slug ||
-        name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/(^-|-$)/g, ""),
+      slug,
       address,
-      city,
-      state,
-      zip_code,
       phone,
       email,
       is_active: true,

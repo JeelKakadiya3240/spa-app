@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { signIn } from "@/lib/auth"
+import { createClient } from "@/lib/supabase"
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,16 +9,38 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Email and password are required" }, { status: 400 })
     }
 
-    const result = await signIn({ email, password })
+    const supabase = createClient()
 
-    if (!result.success) {
-      return NextResponse.json({ error: result.error }, { status: 401 })
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    })
+
+    if (authError) {
+      return NextResponse.json({ error: authError.message }, { status: 401 })
+    }
+
+    if (!authData.user) {
+      return NextResponse.json({ error: "Authentication failed" }, { status: 401 })
+    }
+
+    // Get user profile
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("id", authData.user.id)
+      .eq("is_active", true)
+      .single()
+
+    if (profileError) {
+      return NextResponse.json({ error: "User profile not found" }, { status: 404 })
     }
 
     return NextResponse.json({
       success: true,
-      user: result.user,
-      profile: result.profile,
+      user: authData.user,
+      profile,
+      session: authData.session,
     })
   } catch (error) {
     console.error("Login API error:", error)
