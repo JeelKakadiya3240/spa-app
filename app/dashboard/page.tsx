@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import { redirect } from "next/navigation"
-import { getSessionAndRole } from "@/lib/auth"
+import { requireAuth } from "@/lib/server-auth"
 
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -19,14 +19,12 @@ interface DashboardStats {
   treatments: number
 }
 
-export default async function DashboardPage() {
-  const { user, role } = await getSessionAndRole()
+export const dynamic = "force-dynamic"
 
-  if (!user) {
-    redirect("/login")
-  }
+export default async function Dashboard() {
+  const { user, role } = await requireAuth()
 
-  // Route based on role
+  // Redirect based on role
   if (role === "admin" || role === "owner") {
     redirect("/dashboard/admin")
   } else if (role === "manager") {

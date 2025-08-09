@@ -1,97 +1,139 @@
-import { requireRole } from "@/lib/auth"
+import { requireRole } from "@/lib/server-auth"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Users, Calendar, TrendingUp, Clock, UserCheck, AlertCircle } from "lucide-react"
+
+// Force dynamic rendering to prevent build-time authentication
+export const dynamic = "force-dynamic"
 
 export default async function ManagerDashboard() {
   const { user, role } = await requireRole(["admin", "owner", "manager"])
 
   return (
-    <div className="container mx-auto py-6">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold">Manager Dashboard</h1>
-        <p className="text-muted-foreground">Welcome back, {user.email}</p>
-      </div>
+    <div className="min-h-screen bg-gray-50 p-6">
+      <div className="max-w-7xl mx-auto">
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold text-gray-900">Manager Dashboard</h1>
+          <p className="text-gray-600 mt-2">
+            Welcome back, {user.email} ({role})
+          </p>
+        </div>
 
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>Location Revenue</CardTitle>
-            <CardDescription>This month's location revenue</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">$18,420</div>
-            <p className="text-xs text-muted-foreground">+15.2% from last month</p>
-          </CardContent>
-        </Card>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Today's Appointments</CardTitle>
+              <Calendar className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">32</div>
+              <p className="text-xs text-muted-foreground">+12% from yesterday</p>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Staff Performance</CardTitle>
-            <CardDescription>Average staff rating</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">4.8/5</div>
-            <p className="text-xs text-muted-foreground">+0.2 from last month</p>
-          </CardContent>
-        </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Staff on Duty</CardTitle>
+              <UserCheck className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">8</div>
+              <p className="text-xs text-muted-foreground">Out of 12 total</p>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Client Satisfaction</CardTitle>
-            <CardDescription>Average client rating</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">4.9/5</div>
-            <p className="text-xs text-muted-foreground">Excellent rating</p>
-          </CardContent>
-        </Card>
-      </div>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Utilization Rate</CardTitle>
+              <TrendingUp className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">87%</div>
+              <p className="text-xs text-muted-foreground">Above target (80%)</p>
+            </CardContent>
+          </Card>
 
-      <div className="mt-6 grid gap-6 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Management Actions</CardTitle>
-            <CardDescription>Location and staff management</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex flex-wrap gap-2">
-              <button className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90">
-                Staff Schedule
-              </button>
-              <button className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90">
-                Inventory
-              </button>
-              <button className="px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90">
-                Reports
-              </button>
-              <button className="px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90">
-                Client Feedback
-              </button>
-            </div>
-          </CardContent>
-        </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Pending Issues</CardTitle>
+              <AlertCircle className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">3</div>
+              <p className="text-xs text-muted-foreground">Require attention</p>
+            </CardContent>
+          </Card>
+        </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Today's Overview</CardTitle>
-            <CardDescription>Current day statistics</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span>Appointments Today</span>
-                <span className="font-medium">32</span>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Staff Schedule Overview</CardTitle>
+              <CardDescription>Current staff assignments and availability</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
+                  <div>
+                    <p className="font-medium">Sarah Johnson</p>
+                    <p className="text-sm text-gray-600">Therapist • Room 1</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-medium text-green-600">Available</p>
+                    <p className="text-sm text-gray-600">Next: 2:00 PM</p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
+                  <div>
+                    <p className="font-medium">Mike Chen</p>
+                    <p className="text-sm text-gray-600">Therapist • Room 3</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-medium text-blue-600">In Session</p>
+                    <p className="text-sm text-gray-600">Until 1:30 PM</p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg">
+                  <div>
+                    <p className="font-medium">Emma Davis</p>
+                    <p className="text-sm text-gray-600">Therapist • Room 2</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-medium text-yellow-600">Break</p>
+                    <p className="text-sm text-gray-600">Back: 1:15 PM</p>
+                  </div>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span>Staff on Duty</span>
-                <span className="font-medium">8</span>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Management Tools</CardTitle>
+              <CardDescription>Quick access to management functions</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 gap-4">
+                <Button className="h-20 flex flex-col items-center justify-center">
+                  <Calendar className="h-6 w-6 mb-2" />
+                  Schedule Staff
+                </Button>
+                <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
+                  <Users className="h-6 w-6 mb-2" />
+                  Staff Reports
+                </Button>
+                <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
+                  <Clock className="h-6 w-6 mb-2" />
+                  Time Tracking
+                </Button>
+                <Button variant="outline" className="h-20 flex flex-col items-center justify-center bg-transparent">
+                  <TrendingUp className="h-6 w-6 mb-2" />
+                  Performance
+                </Button>
               </div>
-              <div className="flex justify-between">
-                <span>Revenue Today</span>
-                <span className="font-medium">$2,140</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   )

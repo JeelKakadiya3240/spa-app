@@ -23,6 +23,181 @@ export interface ClientResult {
   error?: string
 }
 
+// Staff lookup client function
+export async function staffLookupClient(query: string): Promise<ClientSearchResult> {
+  try {
+    const supabase = createClient()
+
+    const { data, error } = await supabase
+      .from("client_profiles")
+      .select("*")
+      .or(`full_name.ilike.%${query}%,email.ilike.%${query}%,phone.ilike.%${query}%`)
+      .eq("is_active", true)
+      .limit(10)
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message,
+      }
+    }
+
+    return {
+      success: true,
+      clients: data || [],
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+// Verify client credentials
+export async function verifyClientCredentials(email: string, phone?: string): Promise<ClientResult> {
+  try {
+    const supabase = createClient()
+
+    let query = supabase
+      .from("client_profiles")
+      .select("*")
+      .eq("email", email.toLowerCase().trim())
+      .eq("is_active", true)
+
+    if (phone) {
+      query = query.eq("phone", phone)
+    }
+
+    const { data, error } = await query.single()
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message,
+      }
+    }
+
+    return {
+      success: true,
+      client: data,
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+// Find client by various criteria
+export async function findClientBy(criteria: {
+  email?: string
+  phone?: string
+  id?: string
+}): Promise<ClientResult> {
+  try {
+    const supabase = createClient()
+
+    let query = supabase.from("client_profiles").select("*").eq("is_active", true)
+
+    if (criteria.id) {
+      query = query.eq("id", criteria.id)
+    } else if (criteria.email) {
+      query = query.eq("email", criteria.email.toLowerCase().trim())
+    } else if (criteria.phone) {
+      query = query.eq("phone", criteria.phone)
+    } else {
+      return {
+        success: false,
+        error: "At least one search criteria must be provided",
+      }
+    }
+
+    const { data, error } = await query.single()
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message,
+      }
+    }
+
+    return {
+      success: true,
+      client: data,
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+// Search clients
+export async function searchClients(query: string): Promise<ClientSearchResult> {
+  try {
+    const supabase = createClient()
+
+    const { data, error } = await supabase
+      .from("client_profiles")
+      .select("*")
+      .or(`full_name.ilike.%${query}%,email.ilike.%${query}%,phone.ilike.%${query}%`)
+      .eq("is_active", true)
+      .order("created_at", { ascending: false })
+      .limit(50)
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message,
+      }
+    }
+
+    return {
+      success: true,
+      clients: data || [],
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+// Get client by ID
+export async function getClientById(id: string): Promise<ClientResult> {
+  try {
+    const supabase = createClient()
+
+    const { data, error } = await supabase
+      .from("client_profiles")
+      .select("*")
+      .eq("id", id)
+      .eq("is_active", true)
+      .single()
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message,
+      }
+    }
+
+    return {
+      success: true,
+      client: data,
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
 // Get all clients
 export async function getAllClients(): Promise<ClientSearchResult> {
   try {
@@ -53,126 +228,15 @@ export async function getAllClients(): Promise<ClientSearchResult> {
   }
 }
 
-// Search clients
-export async function searchClients(query: string): Promise<ClientSearchResult> {
+// Get client packages (placeholder - would need packages table)
+export async function getClientPackages(
+  clientId: string,
+): Promise<{ success: boolean; packages?: any[]; error?: string }> {
   try {
-    const supabase = createClient()
-
-    const { data, error } = await supabase
-      .from("client_profiles")
-      .select("*")
-      .or(`full_name.ilike.%${query}%,email.ilike.%${query}%,phone.ilike.%${query}%`)
-      .eq("is_active", true)
-      .order("created_at", { ascending: false })
-
-    if (error) {
-      return {
-        success: false,
-        error: error.message,
-      }
-    }
-
+    // This would query a packages table when implemented
     return {
       success: true,
-      clients: data || [],
-    }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
-  }
-}
-
-// Get client by ID
-export async function getClientById(id: string): Promise<ClientResult> {
-  try {
-    const supabase = createClient()
-
-    const { data, error } = await supabase.from("client_profiles").select("*").eq("id", id).single()
-
-    if (error) {
-      return {
-        success: false,
-        error: error.message,
-      }
-    }
-
-    return {
-      success: true,
-      client: data,
-    }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
-  }
-}
-
-// Find client by various criteria
-export async function findClientBy(criteria: {
-  email?: string
-  phone?: string
-  full_name?: string
-}): Promise<ClientResult> {
-  try {
-    const supabase = createClient()
-
-    let query = supabase.from("client_profiles").select("*").eq("is_active", true)
-
-    if (criteria.email) {
-      query = query.eq("email", criteria.email)
-    }
-    if (criteria.phone) {
-      query = query.eq("phone", criteria.phone)
-    }
-    if (criteria.full_name) {
-      query = query.eq("full_name", criteria.full_name)
-    }
-
-    const { data, error } = await query.maybeSingle()
-
-    if (error) {
-      return {
-        success: false,
-        error: error.message,
-      }
-    }
-
-    return {
-      success: true,
-      client: data || undefined,
-    }
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    }
-  }
-}
-
-// Get client packages
-export async function getClientPackages(clientId: string) {
-  try {
-    const supabase = createClient()
-
-    const { data, error } = await supabase
-      .from("client_packages")
-      .select("*")
-      .eq("client_id", clientId)
-      .eq("is_active", true)
-
-    if (error) {
-      return {
-        success: false,
-        error: error.message,
-      }
-    }
-
-    return {
-      success: true,
-      packages: data || [],
+      packages: [],
     }
   } catch (error) {
     return {
@@ -238,14 +302,4 @@ export async function reactivateClient(clientId: string): Promise<{ success: boo
       error: error instanceof Error ? error.message : "Unknown error",
     }
   }
-}
-
-// Staff lookup client
-export async function staffLookupClient(query: string) {
-  return searchClients(query)
-}
-
-// Verify client credentials
-export async function verifyClientCredentials(email: string, phone?: string) {
-  return findClientBy({ email, phone })
 }

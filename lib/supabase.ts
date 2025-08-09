@@ -11,9 +11,9 @@ export type Database = {
           first_name: string | null
           last_name: string | null
           role: string
-          location_id: string | null
           is_active: boolean
           view_all_locations: boolean
+          current_location_id: string | null
           created_at: string
           updated_at: string
           deactivated_at: string | null
@@ -28,9 +28,9 @@ export type Database = {
           first_name?: string | null
           last_name?: string | null
           role?: string
-          location_id?: string | null
           is_active?: boolean
           view_all_locations?: boolean
+          current_location_id?: string | null
           created_at?: string
           updated_at?: string
           deactivated_at?: string | null
@@ -45,9 +45,9 @@ export type Database = {
           first_name?: string | null
           last_name?: string | null
           role?: string
-          location_id?: string | null
           is_active?: boolean
           view_all_locations?: boolean
+          current_location_id?: string | null
           created_at?: string
           updated_at?: string
           deactivated_at?: string | null
@@ -113,43 +113,47 @@ export type Database = {
   }
 }
 
-let supabaseInstance: ReturnType<typeof createBrowserClient<Database>> | null = null
-
-export function createClient() {
-  if (supabaseInstance) {
-    return supabaseInstance
+// Environment validation
+export function validateEnvironment() {
+  const requiredVars = {
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   }
 
-  supabaseInstance = createBrowserClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-  )
+  const missing = Object.entries(requiredVars)
+    .filter(([_, value]) => !value)
+    .map(([key]) => key)
 
-  return supabaseInstance
+  if (missing.length > 0) {
+    throw new Error(`Missing required environment variables: ${missing.join(", ")}`)
+  }
+
+  return requiredVars as Record<keyof typeof requiredVars, string>
 }
 
-// Named exports for compatibility
-export const getSupabaseClient = createClient
+// Client-side Supabase client
+export function createClient() {
+  const env = validateEnvironment()
+
+  return createBrowserClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+}
+
+// Get Supabase client (alias for createClient)
+export function getSupabaseClient() {
+  return createClient()
+}
+
+// Default export for compatibility
 export const supabase = createClient()
 
-export function validateEnvironment() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-
-  if (!url || !key) {
-    throw new Error("Missing Supabase environment variables")
-  }
-
-  return { url, key }
-}
-
+// Test database connection
 export async function testDatabaseConnection() {
   try {
     const client = createClient()
     const { data, error } = await client.from("user_profiles").select("count").limit(1)
 
     if (error) {
-      throw error
+      return { success: false, error: error.message }
     }
 
     return { success: true, data }
@@ -161,9 +165,14 @@ export async function testDatabaseConnection() {
   }
 }
 
-// Service role client for admin operations (client-side version)
+// Service role client (for admin operations)
 export function createServiceRoleClient() {
-  // This is a placeholder for client-side - actual service role operations
-  // should be done through API routes
-  return createClient()
+  const env = validateEnvironment()
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+  if (!serviceRoleKey) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY is required for service role client")
+  }
+
+  return createBrowserClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, serviceRoleKey)
 }
