@@ -76,6 +76,141 @@ export type Database = {
           updated_at?: string
         }
       }
+      clients: {
+        Row: {
+          id: string
+          first_name: string
+          last_name: string
+          email: string
+          phone: string
+          date_of_birth: string | null
+          address: string | null
+          emergency_contact_name: string | null
+          emergency_contact_phone: string | null
+          medical_conditions: string | null
+          allergies: string | null
+          preferred_location_id: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          first_name: string
+          last_name: string
+          email: string
+          phone: string
+          date_of_birth?: string | null
+          address?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          medical_conditions?: string | null
+          allergies?: string | null
+          preferred_location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          first_name?: string
+          last_name?: string
+          email?: string
+          phone?: string
+          date_of_birth?: string | null
+          address?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          medical_conditions?: string | null
+          allergies?: string | null
+          preferred_location_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      appointments: {
+        Row: {
+          id: string
+          client_id: string
+          location_id: string
+          treatment_id: string
+          staff_id: string | null
+          appointment_date: string
+          start_time: string
+          end_time: string
+          status: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
+          notes: string | null
+          total_amount: number | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          client_id: string
+          location_id: string
+          treatment_id: string
+          staff_id?: string | null
+          appointment_date: string
+          start_time: string
+          end_time: string
+          status?: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
+          notes?: string | null
+          total_amount?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          location_id?: string
+          treatment_id?: string
+          staff_id?: string | null
+          appointment_date?: string
+          start_time?: string
+          end_time?: string
+          status?: "scheduled" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show"
+          notes?: string | null
+          total_amount?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      treatments: {
+        Row: {
+          id: string
+          name: string
+          description: string | null
+          duration: number
+          base_price: number
+          category_id: string | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          description?: string | null
+          duration: number
+          base_price: number
+          category_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          description?: string | null
+          duration?: number
+          base_price?: number
+          category_id?: string | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
     }
   }
 }
@@ -92,8 +227,12 @@ export function createClient() {
   return createSupabaseClient<Database>(supabaseUrl, supabaseAnonKey)
 }
 
-// Service role client for admin operations
+// Service role client for admin operations (server-side only)
 export function createServiceRoleClient() {
+  if (typeof window !== "undefined") {
+    throw new Error("Service role client should only be used on the server side")
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
 
@@ -115,7 +254,7 @@ export const supabase = createClient()
 
 // Environment validation
 export function validateEnvironment() {
-  const requiredVars = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]
+  const requiredVars = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]
 
   const missing = requiredVars.filter((varName) => !process.env[varName])
 

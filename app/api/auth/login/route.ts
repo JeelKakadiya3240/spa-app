@@ -33,6 +33,7 @@ export async function POST(request: NextRequest) {
       .single()
 
     if (profileError) {
+      console.error("Profile fetch error:", profileError)
       return NextResponse.json({ error: "User profile not found" }, { status: 404 })
     }
 

@@ -29,13 +29,11 @@ export default function LoginPage() {
 
       if (result.success) {
         router.push("/dashboard")
-        router.refresh()
       } else {
         setError(result.error || "Login failed")
       }
     } catch (error) {
       setError("An unexpected error occurred")
-      console.error("Login error:", error)
     } finally {
       setIsLoading(false)
     }

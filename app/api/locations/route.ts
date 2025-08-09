@@ -108,31 +108,14 @@ export async function POST(request: NextRequest) {
     // Require admin level
     await requireAdmin()
 
-    const body = await request.json()
-    const { name, slug, address, phone, email } = body
+    const locationData = await request.json()
 
-    if (!name || !slug || !address) {
-      return NextResponse.json({ success: false, error: "Name, slug, and address are required" }, { status: 400 })
+    if (!locationData.name || !locationData.slug || !locationData.address) {
+      return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 })
     }
 
-    const locationData = {
-      name,
-      slug,
-      address,
-      phone,
-      email,
-      is_active: true,
-    }
-
-    const newLocation = await createLocation(locationData)
-
-    return NextResponse.json(
-      {
-        success: true,
-        data: newLocation,
-      },
-      { status: 201 },
-    )
+    const location = await createLocation(locationData)
+    return NextResponse.json({ success: true, data: location }, { status: 201 })
   } catch (error) {
     console.error("❌ API error in POST /api/locations:", error)
     return NextResponse.json({ success: false, error: "Failed to create location" }, { status: 500 })

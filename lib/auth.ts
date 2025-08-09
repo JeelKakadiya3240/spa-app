@@ -1,5 +1,4 @@
 import { createClient } from "./supabase"
-import { redirect } from "next/navigation"
 import type { Database } from "./supabase"
 
 export type UserProfile = Database["public"]["Tables"]["user_profiles"]["Row"]
@@ -149,50 +148,19 @@ export function onAuthStateChange(callback: (event: string, session: any) => voi
   return supabase.auth.onAuthStateChange(callback)
 }
 
-// Server-side auth functions (these will be imported dynamically)
+// Placeholder functions for server-side auth (will be implemented in server components)
 export async function requireAuth(): Promise<UserProfile> {
-  // Dynamic import to avoid server-side issues
-  const { createClient: createServerClient } = await import("./supabase/server")
-
-  const supabase = createServerClient()
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser()
-
-  if (userError || !user) {
-    redirect("/login")
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("user_profiles")
-    .select("*")
-    .eq("id", user.id)
-    .eq("is_active", true)
-    .single()
-
-  if (profileError || !profile) {
-    redirect("/login")
-  }
-
-  return profile
+  throw new Error("requireAuth should only be used in server components")
 }
 
 export async function requireRole(allowedRoles: UserProfile["role"][]): Promise<UserProfile> {
-  const user = await requireAuth()
-
-  if (!allowedRoles.includes(user.role)) {
-    redirect("/dashboard")
-  }
-
-  return user
+  throw new Error("requireRole should only be used in server components")
 }
 
 export async function requireAdmin(): Promise<UserProfile> {
-  return requireRole(["admin"])
+  throw new Error("requireAdmin should only be used in server components")
 }
 
 export async function requireStaff(): Promise<UserProfile> {
-  return requireRole(["admin", "manager", "staff"])
+  throw new Error("requireStaff should only be used in server components")
 }
