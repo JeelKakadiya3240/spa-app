@@ -1,6 +1,4 @@
 import { createBrowserClient } from "@supabase/ssr"
-import { createServerClient } from "@supabase/ssr"
-import { cookies } from "next/headers"
 
 export type Database = {
   public: {
@@ -137,6 +135,50 @@ export type Database = {
           updated_at?: string
         }
       }
+      client_packages: {
+        Row: {
+          id: string
+          client_id: string
+          package_id: string
+          purchase_date: string
+          expiry_date: string | null
+          sessions_total: number
+          sessions_used: number
+          sessions_remaining: number
+          amount_paid: number
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          client_id: string
+          package_id: string
+          purchase_date: string
+          expiry_date?: string | null
+          sessions_total: number
+          sessions_used?: number
+          sessions_remaining?: number
+          amount_paid: number
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          package_id?: string
+          purchase_date?: string
+          expiry_date?: string | null
+          sessions_total?: number
+          sessions_used?: number
+          sessions_remaining?: number
+          amount_paid?: number
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
       treatments: {
         Row: {
           id: string
@@ -244,50 +286,12 @@ if (!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
   throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable")
 }
 
-// Client-side Supabase client
+// Client-side Supabase client (browser only)
 export function createClient() {
   return createBrowserClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
   )
-}
-
-// Server-side Supabase client
-export function createServerSupabaseClient() {
-  const cookieStore = cookies()
-
-  return createServerClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll()
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options))
-          } catch {
-            // The `setAll` method was called from a Server Component.
-            // This can be ignored if you have middleware refreshing
-            // user sessions.
-          }
-        },
-      },
-    },
-  )
-}
-
-// Service role client - ONLY for migrations, seeds, and admin scripts
-// DO NOT use in runtime API routes or components
-export function createServiceRoleClient() {
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY environment variable")
-  }
-
-  console.warn("⚠️ Service role client should only be used in migrations, seeds, or admin scripts")
-
-  return createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 }
 
 // Legacy exports for compatibility
@@ -307,7 +311,7 @@ export function validateEnvironment() {
   return true
 }
 
-// Test database connection
+// Test database connection (client-side)
 export async function testDatabaseConnection() {
   try {
     const client = createClient()
@@ -324,4 +328,16 @@ export async function testDatabaseConnection() {
       message: error instanceof Error ? error.message : "Unknown error",
     }
   }
+}
+
+// Service role client - ONLY for migrations, seeds, and admin scripts
+// DO NOT use in runtime API routes or components
+export function createServiceRoleClient() {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY environment variable")
+  }
+
+  console.warn("⚠️ Service role client should only be used in migrations, seeds, or admin scripts")
+
+  return createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 }

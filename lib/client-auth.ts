@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase"
 
 export interface ClientProfile {
-  id?: string
+  id: string
   email: string
   phone: string
   first_name: string
@@ -11,11 +11,11 @@ export interface ClientProfile {
   qr_code: string
   date_of_birth?: string
   preferred_location_id?: string
-  created_at?: string
-  updated_at?: string
+  created_at: string
+  updated_at: string
   last_visit?: string
-  total_visits?: number
-  is_active?: boolean
+  total_visits: number
+  is_active: boolean
 }
 
 export interface ClientSession {
@@ -456,8 +456,6 @@ export async function getClientByQRCode(qrCode: string): Promise<ClientProfile |
     throw error
   }
 }
-
-// MISSING EXPORTS - Adding the required functions for client login
 
 // Verify client credentials (email/phone + membership number)
 export async function verifyClientCredentials(
