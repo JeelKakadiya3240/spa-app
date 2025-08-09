@@ -1,73 +1,49 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
-import { createServiceRoleClient } from '@/lib/supabase/service-role'
-import { isDevelopmentMode, mockAuth } from '@/lib/dev-mode'
+import { type NextRequest, NextResponse } from "next/server"
+import { createServerClient } from "@supabase/ssr"
+
+function createSupabaseForRequest(request: NextRequest) {
+  return createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: {
+      get(name: string) {
+        return request.cookies.get(name)?.value
+      },
+      set() {},
+      remove() {},
+    },
+  })
+}
 
 export async function GET(request: NextRequest) {
   try {
-    // Use mock session in development mode
-    if (isDevelopmentMode()) {
-      console.log('🔧 API using mock session in development mode')
-      const result = await mockAuth.getCurrentUser()
-      
-      if (!result.success) {
-        return NextResponse.json(
-          { success: false, error: result.error },
-          { status: 401 }
-        )
-      }
-
-      return NextResponse.json({
-        success: true,
-        user: result.user,
-        message: 'Mock session retrieved',
-        developmentMode: true
-      })
-    }
-
-    // Production session check with Supabase
-    const supabase = createClient()
-    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+    const supabase = createSupabaseForRequest(request)
+    const {
+      data: { session },
+      error: sessionError,
+    } = await supabase.auth.getSession()
 
     if (sessionError || !session) {
-      return NextResponse.json(
-        { success: false, error: 'No active session' },
-        { status: 401 }
-      )
+      return NextResponse.json({ success: false, error: "No active session" }, { status: 401 })
     }
 
-    // Get user profile using service role client
-    const serviceClient = createServiceRoleClient()
-    const { data: profile, error: profileError } = await serviceClient
-      .from('user_profiles')
-      .select('*')
-      .eq('id', session.user.id)
-      .eq('is_active', true)
+    // Fetch the current user's profile via RLS (self-readable)
+    const { data: profile, error: profileError } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("id", session.user.id)
       .single()
 
     if (profileError || !profile) {
-      console.error('❌ Profile fetch error:', profileError)
-      return NextResponse.json(
-        { success: false, error: 'User profile not found or inactive' },
-        { status: 404 }
-      )
+      return NextResponse.json({ success: false, error: "User profile not found" }, { status: 404 })
+    }
+    if (!profile.is_active) {
+      return NextResponse.json({ success: false, error: "User account is inactive" }, { status: 403 })
     }
 
-    return NextResponse.json({
-      success: true,
-      user: profile,
-      message: 'Production session retrieved',
-      developmentMode: false
-    })
-
+    return NextResponse.json({ success: true, user: profile })
   } catch (error) {
-    console.error('❌ Session check error:', error)
     return NextResponse.json(
-      { 
-        success: false, 
-        error: error instanceof Error ? error.message : 'An unexpected error occurred'
-      },
-      { status: 500 }
+      { success: false, error: error instanceof Error ? error.message : "An unexpected error occurred" },
+      { status: 500 },
     )
   }
 }
