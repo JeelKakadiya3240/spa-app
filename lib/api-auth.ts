@@ -1,120 +1,138 @@
 import type { NextRequest } from "next/server"
-import { createClient as createSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server"
+import { createClient as createSupabaseClient, type User as SupabaseUser } from "@supabase/supabase-js"
+import { createServerClient } from "@supabase/ssr"
+import { createServiceRoleClient } from "@/lib/supabase/service-role"
 
-/**
- * Centralized API auth and authorization helpers.
- * - Supports cookie-based sessions (first-party web) and Bearer tokens (CLI/automation).
- * - Uses service role only on the server to fetch user_profiles after auth.
- * - Standardizes 401 (unauthenticated) and 403 (forbidden).
- */
-
-export type TokenSource = "cookie" | "bearer"
-
-type AuthOk = {
+type ApiAuthOk = {
   ok: true
   status: 200
-  userId: string
-  tokenSource: TokenSource
-  profile: {
+  user: {
     id: string
-    email: string
+    email?: string | null
     role: string
     is_active: boolean
   }
 }
 
-type AuthErr = {
+type ApiAuthError = {
   ok: false
   status: 401 | 403
   error: string
 }
 
-export type ApiAuthResult = AuthOk | AuthErr
+export type ApiAuthResult = ApiAuthOk | ApiAuthError
 
-const ADMIN_ROLES = ["admin", "owner"]
+const ADMIN_ROLES = ["admin", "owner"] as const
+
+function getBearerToken(request: NextRequest): string | null {
+  const auth = request.headers.get("authorization") || request.headers.get("Authorization")
+  if (!auth) return null
+  const [scheme, token] = auth.split(" ")
+  if (scheme?.toLowerCase() !== "bearer" || !token) return null
+  return token.trim()
+}
+
+function createServerSupabaseForRequest(request: NextRequest) {
+  return createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: {
+      get(name: string) {
+        return request.cookies.get(name)?.value
+      },
+      set() {
+        // no-op in route handlers
+      },
+      remove() {
+        // no-op in route handlers
+      },
+    },
+  })
+}
+
+async function getUserFromBearer(token: string): Promise<SupabaseUser | null> {
+  const supabase = createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  )
+  const { data, error } = await supabase.auth.getUser(token)
+  if (error || !data.user) return null
+  return data.user
+}
+
+async function getUserFromCookies(request: NextRequest): Promise<SupabaseUser | null> {
+  const supabase = createServerSupabaseForRequest(request)
+  const { data, error } = await supabase.auth.getUser()
+  if (error || !data.user) return null
+  return data.user
+}
 
 /**
-  Try to authenticate the request using:
-  1) Authorization: Bearer <access_token>
-  2) Cookie-based session (Supabase SSR cookies)
-*/
-async function authenticate(
-  request: Request | NextRequest,
-): Promise<{ userId: string; tokenSource: TokenSource } | AuthErr> {
-  const supabase = createSupabaseClient()
+ * requireAuthApi
+ * - Accepts either Authorization: Bearer <access_token> or cookie-based session
+ * - Ensures the corresponding user_profiles row exists and is_active
+ * - Returns standardized 401/403 errors
+ */
+export async function requireAuthApi(request: NextRequest): Promise<ApiAuthResult> {
+  // 1) Identify caller (Bearer preferred, then cookie)
+  const bearer = getBearerToken(request)
+  let user: SupabaseUser | null = null
 
-  const authHeader = request.headers.get("authorization") || request.headers.get("Authorization")
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.slice("Bearer ".length).trim()
-    if (!token) {
-      return { ok: false, status: 401, error: "Invalid authorization token" }
-    }
-    const { data, error } = await supabase.auth.getUser(token)
-    if (error || !data?.user?.id) {
-      return { ok: false, status: 401, error: "Invalid or expired token" }
-    }
-    return { userId: data.user.id, tokenSource: "bearer" }
+  if (bearer) {
+    user = await getUserFromBearer(bearer)
   }
-
-  // Cookie session fallback
-  const { data: userData, error } = await supabase.auth.getUser()
-  if (error || !userData?.user?.id) {
+  if (!user) {
+    user = await getUserFromCookies(request)
+  }
+  if (!user) {
     return { ok: false, status: 401, error: "Authentication required" }
   }
-  return { userId: userData.user.id, tokenSource: "cookie" }
-}
 
-async function loadActiveProfile(userId: string) {
+  // 2) Load profile server-side with service role (never exposed to clients)
   const service = createServiceRoleClient()
-  const { data, error } = await service
+  const { data: profile, error: profileError } = await service
     .from("user_profiles")
-    .select("id, email, role, is_active")
-    .eq("id", userId)
+    .select("id,email,role,is_active")
+    .eq("id", user.id)
     .single()
 
-  if (error || !data) return null
-  return data
-}
-
-/**
- * Must be authenticated and active.
- */
-export async function requireAuthApi(request: Request | NextRequest): Promise<ApiAuthResult> {
-  const auth = await authenticate(request)
-  if ("ok" in auth && auth.ok === false) return auth
-
-  const profile = await loadActiveProfile(auth.userId)
-  if (!profile) {
+  if (profileError || !profile) {
     return { ok: false, status: 403, error: "User profile not found" }
   }
+
   if (!profile.is_active) {
-    return { ok: false, status: 403, error: "User is inactive" }
+    return { ok: false, status: 403, error: "User account is inactive" }
   }
 
   return {
     ok: true,
     status: 200,
-    userId: auth.userId,
-    tokenSource: auth.tokenSource,
-    profile,
+    user: {
+      id: profile.id,
+      email: profile.email,
+      role: profile.role,
+      is_active: profile.is_active,
+    },
   }
 }
 
 /**
- * Must be authenticated, active, and have one of the allowed roles.
+ * requireRoleApi
+ * - Wraps requireAuthApi and enforces allowed roles
  */
-export async function requireRoleApi(request: Request | NextRequest, roles: string[]): Promise<ApiAuthResult> {
+export async function requireRoleApi(request: NextRequest, allowedRoles: readonly string[]): Promise<ApiAuthResult> {
   const base = await requireAuthApi(request)
   if (!base.ok) return base
-  if (!roles.includes(base.profile.role)) {
+
+  if (!allowedRoles.includes(base.user.role)) {
     return { ok: false, status: 403, error: "Insufficient permissions" }
   }
+
   return base
 }
 
 /**
- * Admin-only shortcut. Admin roles: ["admin", "owner"].
+ * requireAdminApi
+ * - Shortcut for admin-only routes
  */
-export async function requireAdminApi(request: Request | NextRequest): Promise<ApiAuthResult> {
+export async function requireAdminApi(request: NextRequest): Promise<ApiAuthResult> {
   return requireRoleApi(request, ADMIN_ROLES)
 }

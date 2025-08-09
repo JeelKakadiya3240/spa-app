@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createServiceRoleClient } from "@/lib/supabase/service-role"
 import { requireAdminApi } from "@/lib/api-auth"
+import { createServiceRoleClient } from "@/lib/supabase/service-role"
 
 export async function GET(request: NextRequest) {
   const access = await requireAdminApi(request)
@@ -53,21 +53,28 @@ export async function POST(request: NextRequest) {
     current_location_id,
     view_all_locations = false,
     location_ids = [],
-  } = body
+  } = body || {}
 
+  // Validate required fields
   if (!email || !password || !first_name || !last_name) {
     return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 })
   }
 
+  // Create auth user
   const { data: authUser, error: authError } = await supabase.auth.admin.createUser({
     email: String(email).toLowerCase().trim(),
     password,
     email_confirm: true,
   })
+
   if (authError || !authUser?.user) {
-    return NextResponse.json({ success: false, error: authError?.message || "Auth creation failed" }, { status: 400 })
+    return NextResponse.json(
+      { success: false, error: authError?.message || "Failed to create auth user" },
+      { status: 400 },
+    )
   }
 
+  // Create profile
   const { data: profile, error: profileError } = await supabase
     .from("user_profiles")
     .insert({
@@ -90,13 +97,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Failed to create user profile" }, { status: 500 })
   }
 
+  // Assign locations (best-effort)
   if (Array.isArray(location_ids) && location_ids.length > 0) {
     const assignments = location_ids.map((locationId: string) => ({
       user_id: profile.id,
       location_id: locationId,
     }))
     await supabase.from("user_location_assignments").insert(assignments)
-    // We intentionally don't fail the whole operation for assignment errors
   }
 
   return NextResponse.json({ success: true, user: profile })

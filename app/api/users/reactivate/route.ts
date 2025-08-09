@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "User ID is required" }, { status: 400 })
   }
 
-  // Reactivate user profile
+  // Step 1: Reactivate user profile
   const { data: reactivatedUser, error: profileError } = await supabase
     .from("user_profiles")
     .update({
@@ -33,9 +33,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: profileError?.message || "Failed to reactivate user" }, { status: 500 })
   }
 
-  // Create or reactivate location assignments (skip for admins)
+  // Step 2: Create/reactivate location assignments if provided (skip for admins)
   let locationAssignments: any[] = []
   if (Array.isArray(location_ids) && location_ids.length > 0 && reactivatedUser.role !== "admin") {
+    // Validate locations
     const { data: validLocations, error: locationValidationError } = await supabase
       .from("locations")
       .select("id, name")
@@ -46,20 +47,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to validate locations" }, { status: 500 })
     }
 
-    const validLocationIds = (validLocations || []).map((l) => l.id)
-    const invalidLocationIds = location_ids.filter((id: string) => !validLocationIds.includes(id))
-    if (invalidLocationIds.length > 0) {
-      return NextResponse.json({ error: `Invalid location IDs: ${invalidLocationIds.join(", ")}` }, { status: 400 })
+    const validIds = (validLocations || []).map((l) => l.id)
+    const invalid = location_ids.filter((id: string) => !validIds.includes(id))
+    if (invalid.length > 0) {
+      return NextResponse.json({ error: `Invalid location IDs: ${invalid.join(", ")}` }, { status: 400 })
     }
 
-    for (const locationId of validLocationIds) {
-      const { data: existing, error: checkError } = await supabase
+    for (const locationId of validIds) {
+      const { data: existing } = await supabase
         .from("user_location_assignments")
         .select("id, is_active")
         .eq("user_id", userId)
         .eq("location_id", locationId)
         .maybeSingle()
-      if (checkError) continue
 
       if (existing) {
         if (!existing.is_active) {
@@ -104,16 +104,13 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Update auth user metadata (best-effort)
+  // Step 3: Update auth metadata (best-effort)
   try {
     await supabase.auth.admin.updateUserById(userId, {
-      user_metadata: {
-        is_active: true,
-        reactivated_at: new Date().toISOString(),
-      },
+      user_metadata: { is_active: true, reactivated_at: new Date().toISOString() },
     })
   } catch {
-    // no-op
+    // ignore
   }
 
   const completeUser = {

@@ -1,6 +1,12 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createServerClient } from "@supabase/ssr"
 
+/**
+ * Returns the current authenticated user's active profile.
+ * - Requires a valid cookie-based session.
+ * - Reads user_profiles via RLS (no service-role).
+ * - 401 when no session, 403 when inactive, 404 when no profile.
+ */
 function createSupabaseForRequest(request: NextRequest) {
   return createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
@@ -16,16 +22,15 @@ function createSupabaseForRequest(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const supabase = createSupabaseForRequest(request)
+
     const {
       data: { session },
       error: sessionError,
     } = await supabase.auth.getSession()
-
     if (sessionError || !session) {
       return NextResponse.json({ success: false, error: "No active session" }, { status: 401 })
     }
 
-    // Fetch the current user's profile via RLS (self-readable)
     const { data: profile, error: profileError } = await supabase
       .from("user_profiles")
       .select("*")
@@ -35,6 +40,7 @@ export async function GET(request: NextRequest) {
     if (profileError || !profile) {
       return NextResponse.json({ success: false, error: "User profile not found" }, { status: 404 })
     }
+
     if (!profile.is_active) {
       return NextResponse.json({ success: false, error: "User account is inactive" }, { status: 403 })
     }
