@@ -1,88 +1,135 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase"
+import { createServiceRoleClient } from "@/lib/supabase/server"
 
 export async function POST(request: NextRequest) {
   try {
     const { email } = await request.json()
 
-    if (!email || typeof email !== "string") {
-      return NextResponse.json({ success: false, error: "Email is required" })
-    }
+    console.log("🔍 DEBUG: Testing user profile lookup for:", email)
 
-    const normalizedEmail = email.toLowerCase().trim()
+    // Use service role client to bypass RLS for debugging
+    const supabaseAdmin = createServiceRoleClient()
     const supabase = createClient()
 
-    console.log("🔍 [DEBUG API] Looking up user profile for:", normalizedEmail)
-
-    // First, check if user exists in auth.users
-    const { data: authUsers, error: authError } = await supabase.auth.admin.listUsers()
-
-    if (authError) {
-      console.error("❌ [DEBUG API] Auth users error:", authError)
-      return NextResponse.json({
-        success: false,
-        error: "Failed to check auth users",
-        details: authError,
-      })
+    const results: any = {
+      timestamp: new Date().toISOString(),
+      email: email,
+      tests: {},
     }
 
-    const authUser = authUsers.users.find((u) => u.email?.toLowerCase() === normalizedEmail)
-    console.log("🔍 [DEBUG API] Auth user found:", !!authUser, authUser?.id)
+    // Test 1: Check if user exists in auth.users (using admin client)
+    try {
+      const { data: authUsers, error: authError } = await supabaseAdmin
+        .from("auth.users")
+        .select("id, email, created_at")
+        .eq("email", email.toLowerCase())
 
-    // Check user_profiles table
-    const { data: profile, error: profileError } = await supabase
-      .from("user_profiles")
-      .select("*")
-      .eq("email", normalizedEmail)
-      .single()
-
-    console.log("🔍 [DEBUG API] Profile lookup result:", { profile: !!profile, error: profileError })
-
-    if (profileError && profileError.code !== "PGRST116") {
-      return NextResponse.json({
-        success: false,
-        error: "Database error",
-        details: profileError,
-      })
+      results.tests.auth_user_lookup = {
+        status: authError ? "failed" : "success",
+        error: authError?.message,
+        found: authUsers?.length || 0,
+        users: authUsers?.map((u) => ({ id: u.id, email: u.email, created_at: u.created_at })),
+      }
+    } catch (error) {
+      results.tests.auth_user_lookup = {
+        status: "failed",
+        error: "Cannot access auth.users table directly",
+      }
     }
 
-    // Also check by user ID if auth user exists
-    let profileById = null
-    if (authUser) {
-      const { data: profileByIdData, error: profileByIdError } = await supabase
+    // Test 2: Check user_profiles table (using admin client to bypass RLS)
+    try {
+      const { data: profiles, error: profileError } = await supabaseAdmin
         .from("user_profiles")
         .select("*")
-        .eq("id", authUser.id)
-        .single()
+        .eq("email", email.toLowerCase())
 
-      profileById = profileByIdData
-      console.log("🔍 [DEBUG API] Profile by ID lookup:", { profile: !!profileById, error: profileByIdError })
+      results.tests.user_profiles_admin = {
+        status: profileError ? "failed" : "success",
+        error: profileError?.message,
+        found: profiles?.length || 0,
+        profiles: profiles,
+      }
+    } catch (error) {
+      results.tests.user_profiles_admin = {
+        status: "failed",
+        error: error instanceof Error ? error.message : "Unknown error",
+      }
     }
+
+    // Test 3: Check user_profiles with regular client (will hit RLS)
+    try {
+      const { data: profiles, error: profileError } = await supabase
+        .from("user_profiles")
+        .select("*")
+        .eq("email", email.toLowerCase())
+
+      results.tests.user_profiles_rls = {
+        status: profileError ? "failed" : "success",
+        error: profileError?.message,
+        error_code: profileError?.code,
+        found: profiles?.length || 0,
+        profiles: profiles,
+      }
+    } catch (error) {
+      results.tests.user_profiles_rls = {
+        status: "failed",
+        error: error instanceof Error ? error.message : "Unknown error",
+      }
+    }
+
+    // Test 4: Check RLS policies
+    try {
+      const { data: policies, error: policyError } = await supabaseAdmin
+        .from("pg_policies")
+        .select("policyname, tablename, cmd, qual, with_check")
+        .eq("schemaname", "public")
+        .eq("tablename", "user_profiles")
+
+      results.tests.rls_policies = {
+        status: policyError ? "failed" : "success",
+        error: policyError?.message,
+        policies: policies,
+      }
+    } catch (error) {
+      results.tests.rls_policies = {
+        status: "failed",
+        error: error instanceof Error ? error.message : "Unknown error",
+      }
+    }
+
+    // Overall assessment
+    const hasAuthUser = results.tests.auth_user_lookup?.found > 0
+    const hasProfile = results.tests.user_profiles_admin?.found > 0
+    const rlsBlocking = results.tests.user_profiles_rls?.status === "failed"
+
+    results.assessment = {
+      user_exists_in_auth: hasAuthUser,
+      profile_exists: hasProfile,
+      rls_blocking_access: rlsBlocking,
+      recommendation: rlsBlocking
+        ? "Fix RLS policies - infinite recursion detected"
+        : !hasProfile
+          ? "Create user profile"
+          : "Authentication should work",
+    }
+
+    console.log("✅ DEBUG: User profile test completed")
 
     return NextResponse.json({
       success: true,
-      data: {
-        authUser: authUser
-          ? {
-              id: authUser.id,
-              email: authUser.email,
-              created_at: authUser.created_at,
-              email_confirmed_at: authUser.email_confirmed_at,
-            }
-          : null,
-        profileByEmail: profile,
-        profileById: profileById,
-        emailMatch: !!profile,
-        idMatch: !!profileById,
-        bothExist: !!authUser && (!!profile || !!profileById),
-      },
+      ...results,
     })
   } catch (error) {
-    console.error("❌ [DEBUG API] Unexpected error:", error)
-    return NextResponse.json({
-      success: false,
-      error: "Internal server error",
-      details: error instanceof Error ? error.message : "Unknown error",
-    })
+    console.error("❌ DEBUG: User profile test error:", error)
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : "Unknown error",
+        timestamp: new Date().toISOString(),
+      },
+      { status: 500 },
+    )
   }
 }

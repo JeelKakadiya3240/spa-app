@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Loader2, CheckCircle, XCircle, RefreshCw, ArrowRight, Home, AlertTriangle } from "lucide-react"
+import { Loader2, CheckCircle, XCircle, RefreshCw, ArrowRight, Home, AlertTriangle, Wrench } from "lucide-react"
 import { signIn } from "@/lib/auth"
 
 interface SystemStatus {
@@ -30,6 +30,7 @@ export default function DebugLoginPage() {
   const [email, setEmail] = useState("admin@jsospa.com")
   const [password, setPassword] = useState("password123")
   const [isLoading, setIsLoading] = useState(false)
+  const [isFixing, setIsFixing] = useState(false)
   const [authResult, setAuthResult] = useState<AuthResult | null>(null)
   const [systemStatus, setSystemStatus] = useState<SystemStatus>({
     auth: "loading",
@@ -200,6 +201,58 @@ export default function DebugLoginPage() {
     }
   }
 
+  const fixRLSPolicies = async () => {
+    setIsFixing(true)
+    try {
+      console.log("🔧 Fixing RLS policies...")
+
+      setDebugSteps((prev) => [
+        ...prev,
+        {
+          step: "rls_fix",
+          status: "pending",
+          message: "Fixing RLS policies...",
+        },
+      ])
+
+      const response = await fetch("/api/debug/fix-rls", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      })
+
+      const data = await response.json()
+
+      setDebugSteps((prev) => [
+        ...prev,
+        {
+          step: "rls_fix",
+          status: data.success ? "success" : "error",
+          message: data.success ? "RLS policies fixed successfully!" : `RLS fix failed: ${data.error}`,
+          details: data,
+        },
+      ])
+
+      if (data.success) {
+        // Refresh system status after fixing
+        setTimeout(() => {
+          checkSystemStatus()
+        }, 1000)
+      }
+    } catch (error) {
+      setDebugSteps((prev) => [
+        ...prev,
+        {
+          step: "rls_fix",
+          status: "error",
+          message: "RLS fix failed",
+          details: error,
+        },
+      ])
+    } finally {
+      setIsFixing(false)
+    }
+  }
+
   const getStatusIcon = (status: string) => {
     switch (status) {
       case "loading":
@@ -258,6 +311,9 @@ export default function DebugLoginPage() {
     }
   }
 
+  const hasRLSError =
+    authResult?.error?.includes("infinite recursion") || debugSteps.some((step) => step.details?.code === "42P17")
+
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto space-y-8">
@@ -265,6 +321,42 @@ export default function DebugLoginPage() {
           <h1 className="text-3xl font-bold text-gray-900">Authentication Debug Dashboard</h1>
           <p className="mt-2 text-gray-600">Comprehensive authentication and database diagnostics</p>
         </div>
+
+        {/* RLS Error Alert */}
+        {hasRLSError && (
+          <Card className="border-l-4 border-l-red-500 bg-red-50">
+            <CardContent className="p-6">
+              <div className="flex items-start gap-3">
+                <XCircle className="h-5 w-5 text-red-500 mt-0.5" />
+                <div className="flex-1">
+                  <h3 className="font-medium text-red-800">RLS Policy Issue Detected</h3>
+                  <p className="text-sm text-red-700 mt-1">
+                    Infinite recursion detected in Row Level Security policies. This needs to be fixed before
+                    authentication will work.
+                  </p>
+                  <Button
+                    onClick={fixRLSPolicies}
+                    disabled={isFixing}
+                    className="mt-3 bg-red-600 hover:bg-red-700"
+                    size="sm"
+                  >
+                    {isFixing ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Fixing...
+                      </>
+                    ) : (
+                      <>
+                        <Wrench className="mr-2 h-4 w-4" />
+                        Fix RLS Policies
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* System Status */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
