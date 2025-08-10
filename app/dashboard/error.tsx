@@ -2,7 +2,6 @@
 
 import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
-import { AlertCircle } from "lucide-react"
 
 export default function DashboardError({
   error,
@@ -16,28 +15,11 @@ export default function DashboardError({
   }, [error])
 
   return (
-    <div className="flex h-screen items-center justify-center bg-gray-50">
+    <div className="flex min-h-screen flex-col items-center justify-center">
       <div className="text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
-          <AlertCircle className="h-6 w-6 text-red-600" />
-        </div>
-        <h1 className="mt-4 text-lg font-semibold text-gray-900">Something went wrong</h1>
-        <p className="mt-2 text-sm text-gray-600">There was an error loading the dashboard. Please try again.</p>
-        <div className="mt-6 flex items-center justify-center gap-3">
-          <Button onClick={reset} variant="outline">
-            Try again
-          </Button>
-          <Button onClick={() => (window.location.href = "/login")}>Back to login</Button>
-        </div>
-        {process.env.NODE_ENV === "development" && (
-          <details className="mt-4 text-left">
-            <summary className="cursor-pointer text-sm text-gray-500">Error details</summary>
-            <pre className="mt-2 whitespace-pre-wrap text-xs text-red-600">
-              {error.message}
-              {error.stack}
-            </pre>
-          </details>
-        )}
+        <h2 className="text-2xl font-bold mb-4">Something went wrong!</h2>
+        <p className="text-muted-foreground mb-4">{error.message || "An unexpected error occurred"}</p>
+        <Button onClick={reset}>Try again</Button>
       </div>
     </div>
   )
