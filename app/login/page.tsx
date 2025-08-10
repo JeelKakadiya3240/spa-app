@@ -60,7 +60,8 @@ export default function LoginPage() {
       }
 
       // Cookies are now set by the server; navigate to dashboard
-      router.push("/dashboard")
+      router.replace("/dashboard")
+      router.refresh()
     } catch (err) {
       console.error("Login error:", err)
       setError("An unexpected error occurred")

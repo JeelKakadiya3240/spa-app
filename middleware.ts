@@ -24,25 +24,31 @@ export async function middleware(request: NextRequest) {
     },
   )
 
+  // Avoid redirect loops during prefetches — only enforce on real navigations.
+  const isPrefetch =
+    request.headers.get("purpose") === "prefetch" ||
+    request.headers.get("x-middleware-prefetch") === "1" ||
+    request.headers.get("next-router-prefetch") === "1"
+
+  const path = request.nextUrl.pathname
+  const isLogin = path === "/login"
+  const protectedPrefixes = ["/dashboard"] // add "/admin" etc. if needed
+  const isProtected = protectedPrefixes.some((p) => path.startsWith(p))
+
   // Try to load the current user from Supabase cookies
   const {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const path = request.nextUrl.pathname
-  const isLogin = path === "/login"
-  const protectedPrefixes = ["/dashboard"] // add others like "/admin" if desired
-  const isProtected = protectedPrefixes.some((p) => path.startsWith(p))
-
   // If visiting protected routes without a session, redirect to /login
-  if (isProtected && !user) {
+  if (!isPrefetch && isProtected && !user) {
     const url = request.nextUrl.clone()
     url.pathname = "/login"
     return NextResponse.redirect(url)
   }
 
   // If visiting /login with a session, redirect to /dashboard
-  if (isLogin && user) {
+  if (!isPrefetch && isLogin && user) {
     const url = request.nextUrl.clone()
     url.pathname = "/dashboard"
     return NextResponse.redirect(url)
