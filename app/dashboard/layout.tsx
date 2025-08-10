@@ -6,6 +6,9 @@ import { redirect } from "next/navigation"
 import { createServerClient } from "@supabase/ssr"
 import { AdminLayout } from "@/components/admin-layout"
 
+// Ensure this layout is always dynamic so session is revalidated on refresh.
+export const dynamic = "force-dynamic"
+
 export default async function DashboardLayout({
   children,
 }: {
@@ -18,25 +21,33 @@ export default async function DashboardLayout({
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll: () => cookieStore.getAll(),
-        // We don't need to set cookies during the guard read.
-        setAll: () => {},
+        // Read current cookies from the request
+        getAll() {
+          return cookieStore.getAll()
+        },
+        // IMPORTANT: Allow Supabase to set refreshed cookies on the response
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value, options }) => {
+            cookieStore.set(name, value, options)
+          })
+        },
       },
     },
   )
 
-  // Authoritative guard: if no user, redirect to login.
-  const { data: userRes, error } = await supabase.auth.getUser()
+  // Authoritative guard using HttpOnly cookies (will refresh if needed)
+  const { data, error } = await supabase.auth.getUser()
+  const user = data?.user
 
-  if (error || !userRes?.user) {
+  if (error || !user) {
     redirect("/login")
   }
 
-  // Optional profile enforcement (uncomment if needed):
+  // Optional: enforce active profile
   // const { data: profile } = await supabase
   //   .from("user_profiles")
   //   .select("id,is_active")
-  //   .eq("id", userRes.user.id)
+  //   .eq("id", user.id)
   //   .single()
   // if (!profile?.is_active) redirect("/login")
 
