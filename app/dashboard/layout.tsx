@@ -1,12 +1,17 @@
 import type React from "react"
 import "server-only"
 
-import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
+import { cookies } from "next/headers"
 import { createServerClient } from "@supabase/ssr"
 import { AdminLayout } from "@/components/admin-layout"
 
-// Ensure this layout is always dynamic so session is revalidated on refresh.
+/**
+ * Authoritative guard for the dashboard segment:
+ * - Always dynamic so a hard refresh re-checks auth.
+ * - Reads session from HttpOnly cookies.
+ * - Redirects to /login when no valid session.
+ */
 export const dynamic = "force-dynamic"
 
 export default async function DashboardLayout({
@@ -14,28 +19,24 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode
 }) {
-  const cookieStore = await cookies()
+  const cookieStore = cookies()
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        // Read current cookies from the request
+        // Layouts/pages can READ cookies; setting cookies is handled by middleware.
         getAll() {
           return cookieStore.getAll()
         },
-        // IMPORTANT: Allow Supabase to set refreshed cookies on the response
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            cookieStore.set(name, value, options)
-          })
+        setAll() {
+          // no-op in RSC; middleware performs refresh and sets cookies
         },
       },
     },
   )
 
-  // Authoritative guard using HttpOnly cookies (will refresh if needed)
   const { data, error } = await supabase.auth.getUser()
   const user = data?.user
 
@@ -43,13 +44,6 @@ export default async function DashboardLayout({
     redirect("/login")
   }
 
-  // Optional: enforce active profile
-  // const { data: profile } = await supabase
-  //   .from("user_profiles")
-  //   .select("id,is_active")
-  //   .eq("id", user.id)
-  //   .single()
-  // if (!profile?.is_active) redirect("/login")
-
+  // Optional: enforce active profile or role here if desired.
   return <AdminLayout>{children}</AdminLayout>
 }
