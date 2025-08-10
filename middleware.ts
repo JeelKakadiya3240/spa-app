@@ -1,66 +1,63 @@
-import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
+import { createServerClient } from "@supabase/ssr"
 
-export async function middleware(request: NextRequest) {
-  // This response will carry any Set-Cookie headers Supabase needs to set.
-  const response = NextResponse.next()
+// Protect these prefixes. Adjust as needed.
+const PROTECTED_PREFIXES = ["/dashboard", "/admin"]
 
-  // Create a Supabase server client that reads cookies from the request
-  // and writes any updates to the response (cookie bridge).
+// Routes that should not be accessed if already authenticated.
+const AUTH_ROUTES = ["/login", "/client-login"]
+
+export async function middleware(req: NextRequest) {
+  const res = NextResponse.next()
+
+  // Bridge Supabase cookies: read from the request, write to the same response.
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll() {
-          return request.cookies.getAll()
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            response.cookies.set(name, value, options)
-          })
+        getAll: () => req.cookies.getAll(),
+        setAll: (cookies) => {
+          for (const { name, value, options } of cookies) {
+            res.cookies.set(name, value, options)
+          }
         },
       },
     },
   )
 
-  // Avoid redirect loops during prefetches — only enforce on real navigations.
-  const isPrefetch =
-    request.headers.get("purpose") === "prefetch" ||
-    request.headers.get("x-middleware-prefetch") === "1" ||
-    request.headers.get("next-router-prefetch") === "1"
-
-  const path = request.nextUrl.pathname
-  const isLogin = path === "/login"
-  const protectedPrefixes = ["/dashboard"] // add "/admin" etc. if needed
-  const isProtected = protectedPrefixes.some((p) => path.startsWith(p))
-
-  // Try to load the current user from Supabase cookies
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  // If visiting protected routes without a session, redirect to /login
-  if (!isPrefetch && isProtected && !user) {
-    const url = request.nextUrl.clone()
-    url.pathname = "/login"
-    return NextResponse.redirect(url)
+  // Avoid redirect logic on prefetch so we don't cause white screens/loops.
+  if (req.headers.get("x-middleware-prefetch") === "1") {
+    return res
   }
 
-  // If visiting /login with a session, redirect to /dashboard
-  if (!isPrefetch && isLogin && user) {
-    const url = request.nextUrl.clone()
-    url.pathname = "/dashboard"
-    return NextResponse.redirect(url)
+  const { data } = await supabase.auth.getSession()
+  const session = data?.session ?? null
+
+  const url = req.nextUrl
+  const pathname = url.pathname
+
+  const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p))
+  const isAuthRoute = AUTH_ROUTES.some((p) => pathname.startsWith(p))
+
+  // If not logged in and hitting protected route -> go to login.
+  if (isProtected && !session) {
+    const to = new URL("/login", url)
+    to.searchParams.set("redirect", pathname + url.search)
+    return NextResponse.redirect(to)
   }
 
-  // Return the response carrying any updated cookies
-  return response
+  // If logged in and on login page -> send to dashboard.
+  if (isAuthRoute && session) {
+    return NextResponse.redirect(new URL("/dashboard", url))
+  }
+
+  return res
 }
 
+// Exclude next internals, assets and public files from middleware.
 export const config = {
   matcher: [
-    // Run on all routes except static assets and images.
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|api|images|fonts|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)).*)",
   ],
 }
