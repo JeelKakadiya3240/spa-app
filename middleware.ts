@@ -1,12 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { createServerClient } from "@supabase/ssr"
 
-/**
- * Session refresher middleware:
- * - Does not redirect.
- * - Ensures Supabase can rotate/refresh cookies on every navigation and hard reload.
- * This avoids redirect loops and lets server layouts/pages be the source of truth. [^3][^4]
- */
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next()
 
@@ -26,10 +20,10 @@ export async function middleware(req: NextRequest) {
   )
 
   try {
-    // This will refresh cookies if needed and write them to `res`.
+    // This will refresh cookies if needed and write them to `res`
     await supabase.auth.getUser()
   } catch {
-    // Ignore; server layouts/pages enforce auth.
+    // Ignore; server layouts/pages enforce auth
   }
 
   return res

@@ -1,17 +1,9 @@
 import type React from "react"
-import "server-only"
-
 import { redirect } from "next/navigation"
 import { cookies } from "next/headers"
 import { createServerClient } from "@supabase/ssr"
 import { AdminLayout } from "@/components/admin-layout"
 
-/**
- * Authoritative guard for the dashboard segment:
- * - Always dynamic so a hard refresh re-checks auth.
- * - Reads session from HttpOnly cookies.
- * - Redirects to /login when no valid session. [^3][^4]
- */
 export const dynamic = "force-dynamic"
 
 export default async function DashboardLayout({
@@ -19,26 +11,37 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode
 }) {
-  const cookieStore = cookies()
+  const cookieStore = await cookies()
 
+  // Use IDENTICAL Supabase client config as the session API
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        // Read-only in RSC; Middleware handles refresh/set.
         getAll: () => cookieStore.getAll(),
-        setAll: () => {},
+        setAll: (cookies) => {
+          // Allow Supabase to set cookies in the layout too
+          cookies.forEach(({ name, value, options }) => {
+            cookieStore.set(name, value, options)
+          })
+        },
       },
     },
   )
 
-  const { data, error } = await supabase.auth.getUser()
-  if (error || !data?.user) {
+  try {
+    const { data, error } = await supabase.auth.getUser()
+
+    if (error || !data?.user) {
+      console.log("Dashboard layout: No user found, redirecting to login")
+      redirect("/login")
+    }
+
+    console.log("Dashboard layout: User authenticated:", data.user.id)
+    return <AdminLayout>{children}</AdminLayout>
+  } catch (err) {
+    console.log("Dashboard layout: Error checking auth:", err)
     redirect("/login")
   }
-
-  // Optional: enforce active profile or roles here via a SELECT if needed.
-
-  return <AdminLayout>{children}</AdminLayout>
 }

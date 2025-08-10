@@ -1,11 +1,11 @@
+import { Loader2 } from "lucide-react"
+
 export default function DashboardLoading() {
   return (
-    <div className="p-6">
-      <div className="h-8 w-40 animate-pulse rounded bg-muted/60" />
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="h-40 rounded-lg border bg-background shadow-sm" />
-        ))}
+    <div className="min-h-screen flex items-center justify-center">
+      <div className="flex flex-col items-center space-y-4">
+        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+        <p className="text-sm text-gray-600">Loading dashboard...</p>
       </div>
     </div>
   )
