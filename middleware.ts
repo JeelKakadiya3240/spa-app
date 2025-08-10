@@ -3,23 +3,20 @@ import { createServerClient } from "@supabase/ssr"
 
 /**
  * Session refresher middleware:
- * - No redirects here. Let server layouts/pages enforce authorization.
- * - Ensures Supabase can rotate/refresh cookies on navigation and hard reloads.
+ * - Does not redirect.
+ * - Ensures Supabase can rotate/refresh cookies on every navigation and hard reload.
+ * This avoids redirect loops and lets server layouts/pages be the source of truth. [^3][^4]
  */
 export async function middleware(req: NextRequest) {
-  // Response that will carry any Set-Cookie updates from Supabase SSR.
   const res = NextResponse.next()
 
-  // Bridge cookies between request and response for Supabase.
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll() {
-          return req.cookies.getAll()
-        },
-        setAll(cookies) {
+        getAll: () => req.cookies.getAll(),
+        setAll: (cookies) => {
           for (const { name, value, options } of cookies) {
             res.cookies.set(name, value, options)
           }
@@ -28,20 +25,16 @@ export async function middleware(req: NextRequest) {
     },
   )
 
-  // Skip any redirect logic; just ensure cookies are up to date.
-  // This will refresh the session if needed and write Set-Cookie on `res`.
   try {
+    // This will refresh cookies if needed and write them to `res`.
     await supabase.auth.getUser()
   } catch {
-    // Swallow; the server layout will handle unauthorized redirects.
+    // Ignore; server layouts/pages enforce auth.
   }
 
   return res
 }
 
-/**
- * Run on app routes and pages; skip static assets and APIs.
- */
 export const config = {
   matcher: [
     "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|api|images|fonts|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)).*)",

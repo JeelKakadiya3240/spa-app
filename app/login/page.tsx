@@ -24,42 +24,29 @@ export default function LoginPage() {
     setError("")
 
     try {
-      const emailValue = typeof email === "string" ? email.trim() : ""
-      const passwordValue = typeof password === "string" ? password.trim() : ""
-
-      if (!emailValue) {
-        setError("Email is required")
-        setIsLoading(false)
-        return
-      }
-      if (!passwordValue) {
-        setError("Password is required")
-        setIsLoading(false)
-        return
-      }
+      const emailValue = email.trim()
+      const passwordValue = password.trim()
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailRegex.test(emailValue)) {
-        setError("Please enter a valid email address")
-        setIsLoading(false)
-        return
-      }
 
-      // Call server Route Handler so it can set HttpOnly cookies
+      if (!emailValue) return setError("Email is required"), setIsLoading(false)
+      if (!emailRegex.test(emailValue)) return setError("Please enter a valid email address"), setIsLoading(false)
+      if (!passwordValue) return setError("Password is required"), setIsLoading(false)
+
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({ email: emailValue, password: passwordValue }),
       })
 
       const data = (await res.json()) as { success: boolean; error?: string }
-
       if (!res.ok || !data?.success) {
         setError(data?.error || "Login failed")
         setIsLoading(false)
         return
       }
 
-      // Cookies are now set by the server; navigate to dashboard
+      // Navigate and trigger a fresh server render that reads HttpOnly cookies.
       router.replace("/dashboard")
       router.refresh()
     } catch (err) {
