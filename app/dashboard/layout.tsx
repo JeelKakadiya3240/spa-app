@@ -1,8 +1,8 @@
 import type React from "react"
-import { redirect } from "next/navigation"
 import { cookies } from "next/headers"
 import { createServerClient } from "@supabase/ssr"
 import { AdminLayout } from "@/components/admin-layout"
+import { redirect } from "next/navigation"
 
 export const dynamic = "force-dynamic"
 
@@ -13,18 +13,24 @@ export default async function DashboardLayout({
 }) {
   const cookieStore = await cookies()
 
-  // Use IDENTICAL Supabase client config as the session API
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cookies) => {
-          // Allow Supabase to set cookies in the layout too
-          cookies.forEach(({ name, value, options }) => {
-            cookieStore.set(name, value, options)
-          })
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieStore.set(name, value, options)
+            })
+          } catch {
+            // The `setAll` method was called from a Server Component.
+            // This can be ignored if you have middleware refreshing
+            // user sessions.
+          }
         },
       },
     },
@@ -32,6 +38,13 @@ export default async function DashboardLayout({
 
   try {
     const { data, error } = await supabase.auth.getUser()
+
+    console.log("Dashboard layout: Auth check result:", {
+      hasUser: !!data?.user,
+      userId: data?.user?.id,
+      error: error?.message,
+      cookieCount: cookieStore.getAll().filter((c) => c.name.startsWith("sb-")).length,
+    })
 
     if (error || !data?.user) {
       console.log("Dashboard layout: No user found, redirecting to login")
@@ -41,7 +54,7 @@ export default async function DashboardLayout({
     console.log("Dashboard layout: User authenticated:", data.user.id)
     return <AdminLayout>{children}</AdminLayout>
   } catch (err) {
-    console.log("Dashboard layout: Error checking auth:", err)
+    console.log("Dashboard layout: Caught error:", err)
     redirect("/login")
   }
 }

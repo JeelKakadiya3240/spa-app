@@ -17,7 +17,15 @@ export async function GET(request: NextRequest) {
     },
   )
 
+  console.log("Session API: Cookie count:", request.cookies.getAll().filter((c) => c.name.startsWith("sb-")).length)
+
   const { data, error } = await supabase.auth.getUser()
+
+  console.log("Session API: Auth result:", {
+    hasUser: !!data?.user,
+    userId: data?.user?.id,
+    error: error?.message,
+  })
 
   if (error || !data?.user) {
     const res = NextResponse.json({ success: false, error: "No active session" }, { status: 401 })
@@ -25,11 +33,7 @@ export async function GET(request: NextRequest) {
     return res
   }
 
-  const { data: profile } = await supabase
-    .from("user_profiles")
-    .select("id,role,is_active,full_name,email")
-    .eq("id", data.user.id)
-    .maybeSingle()
+  const { data: profile } = await supabase.from("user_profiles").select("*").eq("id", data.user.id).maybeSingle()
 
   if (profile && profile.is_active === false) {
     const res = NextResponse.json({ success: false, error: "Inactive profile" }, { status: 403 })
