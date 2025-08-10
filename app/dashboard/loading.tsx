@@ -1,11 +1,14 @@
 export default function DashboardLoading() {
   return (
-    <div className="flex min-h-[60vh] items-center justify-center">
-      <div className="flex items-center gap-3 text-sm text-muted-foreground">
-        <div className="size-3 animate-pulse rounded-full bg-muted-foreground/30" />
-        <div className="size-3 animate-pulse rounded-full bg-muted-foreground/50" />
-        <div className="size-3 animate-pulse rounded-full bg-muted-foreground/30" />
-        <span>Loading dashboard…</span>
+    <div className="p-6">
+      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="h-24 animate-pulse rounded-lg bg-muted" />
+        <div className="h-24 animate-pulse rounded-lg bg-muted" />
+        <div className="h-24 animate-pulse rounded-lg bg-muted" />
+      </div>
+      <div className="mx-auto mt-6 grid max-w-5xl grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="h-64 animate-pulse rounded-lg bg-muted" />
+        <div className="h-64 animate-pulse rounded-lg bg-muted" />
       </div>
     </div>
   )
