@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server"
 import { createServiceRoleClient } from "@/lib/supabase/service-role"
 
 export async function login(formData: FormData) {
-  const supabase = await createClient()
+  const supabase = createClient()
 
   // Safely extract form data with proper validation
   const emailValue = formData.get("email")
@@ -67,7 +67,7 @@ export async function login(formData: FormData) {
 }
 
 export async function signup(formData: FormData) {
-  const supabase = await createClient()
+  const supabase = createClient()
 
   // Safely extract form data with proper validation
   const emailValue = formData.get("email")
@@ -115,7 +115,7 @@ export async function signup(formData: FormData) {
 }
 
 export async function signout() {
-  const supabase = await createClient()
+  const supabase = createClient()
   await supabase.auth.signOut()
   revalidatePath("/", "layout")
   redirect("/login")
