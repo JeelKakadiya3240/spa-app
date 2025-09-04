@@ -39,15 +39,40 @@ export default function LoginPage() {
         body: JSON.stringify({ email: emailValue, password: passwordValue }),
       })
 
-      const data = (await res.json()) as { success: boolean; error?: string }
+      const data = (await res.json()) as { 
+        success: boolean; 
+        error?: string; 
+        profile?: { role: string } 
+      }
       if (!res.ok || !data?.success) {
         setError(data?.error || "Login failed")
         setIsLoading(false)
         return
       }
 
+      // Redirect based on user role
+      const role = data.profile?.role || "staff"
+      let redirectPath = "/dashboard"
+      
+      switch (role) {
+        case "admin":
+          redirectPath = "/admin/dashboard"
+          break
+        case "manager":
+          redirectPath = "/dashboard/manager"
+          break
+        case "staff":
+        case "office":
+        case "aesthetician":
+        case "consultant":
+          redirectPath = "/dashboard/staff"
+          break
+        default:
+          redirectPath = "/dashboard"
+      }
+
       // Navigate and trigger a fresh server render that reads HttpOnly cookies.
-      router.replace("/dashboard")
+      router.replace(redirectPath)
       router.refresh()
     } catch (err) {
       console.error("Login error:", err)

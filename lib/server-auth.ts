@@ -1,5 +1,6 @@
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server"
 import { redirect } from "next/navigation"
+import type { Database } from "@/types/database"
 
 export interface ServerUser {
   id: string
@@ -12,7 +13,7 @@ export interface ServerUser {
 
 export async function getServerUser(): Promise<ServerUser | null> {
   try {
-    const supabase = createClient()
+    const supabase = await createClient()
 
     const {
       data: { user },
@@ -55,7 +56,20 @@ export async function requireRole(allowedRoles: string[]): Promise<ServerUser> {
   const user = await requireAuth()
 
   if (!allowedRoles.includes(user.role)) {
-    redirect("/dashboard")
+    // Redirect based on user role to appropriate dashboard
+    switch (user.role) {
+      case "admin":
+        redirect("/admin/dashboard")
+      case "manager":
+        redirect("/dashboard/manager")
+      case "staff":
+      case "office":
+      case "aesthetician":
+      case "consultant":
+        redirect("/dashboard/staff")
+      default:
+        redirect("/dashboard")
+    }
   }
 
   return user
@@ -71,7 +85,7 @@ export async function requireManagerOrAdmin(): Promise<ServerUser> {
 
 export async function getServerSession() {
   try {
-    const supabase = createClient()
+    const supabase = await createClient()
     const {
       data: { session },
       error,
@@ -93,7 +107,7 @@ export async function getServerSession() {
 // Admin functions using service role client
 export async function getAllUsersAsAdmin() {
   try {
-    const supabase = createServiceRoleClient()
+    const supabase = createServiceRoleClient() as any
 
     const { data, error } = await supabase.from("user_profiles").select("*").order("full_name")
 
@@ -119,7 +133,7 @@ export async function createUserAsAdmin(userData: {
   location_id?: string
 }) {
   try {
-    const supabase = createServiceRoleClient()
+    const supabase = createServiceRoleClient() as any
 
     // Create auth user
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
@@ -140,7 +154,7 @@ export async function createUserAsAdmin(userData: {
         email: userData.email,
         full_name: userData.full_name,
         role: userData.role,
-        location_id: userData.location_id,
+        current_location_id: userData.location_id || null,
         is_active: true,
       })
       .select()
@@ -166,12 +180,12 @@ export async function updateUserAsAdmin(
   updates: {
     full_name?: string
     role?: string
-    location_id?: string
+    current_location_id?: string
     is_active?: boolean
   },
 ) {
   try {
-    const supabase = createServiceRoleClient()
+    const supabase = createServiceRoleClient() as any
 
     const { data, error } = await supabase
       .from("user_profiles")
@@ -198,10 +212,13 @@ export async function updateUserAsAdmin(
 
 export async function deleteUserAsAdmin(userId: string) {
   try {
-    const supabase = createServiceRoleClient()
+    const supabase = createServiceRoleClient() as any
 
     // Soft delete user profile
-    const { error: profileError } = await supabase.from("user_profiles").update({ is_active: false }).eq("id", userId)
+    const { error: profileError } = await supabase
+      .from("user_profiles")
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .eq("id", userId)
 
     if (profileError) {
       return { success: false, error: profileError.message }

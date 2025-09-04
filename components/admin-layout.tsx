@@ -18,7 +18,7 @@ interface NavItem {
 const mainNavItems: NavItem[] = [
   {
     title: "Dashboard",
-    href: "/dashboard",
+    href: "/admin/dashboard",
     icon: Home,
     description: "Overview and analytics"
   },
@@ -136,7 +136,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
       <div className="hidden border-r bg-muted/40 md:block">
         <div className="flex h-full max-h-screen flex-col gap-2">
           <div className="flex h-14 items-center border-b px-4 lg:h-[60px] lg:px-6">
-            <Link href="/dashboard" className="flex items-center gap-2 font-semibold">
+            <Link href="/admin/dashboard" className="flex items-center gap-2 font-semibold">
               <Sparkles className="h-6 w-6" />
               <span>JSO Spa Admin</span>
             </Link>
@@ -167,10 +167,10 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="flex flex-col">
-              <div className="flex items-center gap-2 font-semibold mb-4">
+              <Link href="/admin/dashboard" className="flex items-center gap-2 font-semibold mb-4">
                 <Sparkles className="h-6 w-6" />
                 <span>JSO Spa Admin</span>
-              </div>
+              </Link>
               <nav className="grid gap-2 text-lg font-medium flex-1">
                 <div className="space-y-4">
                   <div>
@@ -183,10 +183,10 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
               </nav>
             </SheetContent>
           </Sheet>
-          <div className="flex items-center gap-2 font-semibold">
+          <Link href="/admin/dashboard" className="flex items-center gap-2 font-semibold">
             <Sparkles className="h-6 w-6" />
             <span>JSO Spa Admin</span>
-          </div>
+          </Link>
         </header>
         <main className="flex flex-1 flex-col gap-4 p-4 lg:gap-6 lg:p-6">
           <div className="w-full max-w-none">
