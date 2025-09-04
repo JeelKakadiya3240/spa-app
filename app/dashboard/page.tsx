@@ -11,7 +11,7 @@ export default async function DashboardPage() {
     // Redirect based on role
     switch (user.role) {
       case "admin":
-        redirect("/dashboard/admin")
+        redirect("/admin/dashboard")
       case "manager":
         redirect("/dashboard/manager")
       case "staff":
